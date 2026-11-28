@@ -29,6 +29,7 @@ import {
 } from "./accept-tabular-cloud.mjs";
 import { callerIdentity, selectedFunctions } from "./closed-backend.mjs";
 import { inspectEvidence } from "./check-beta-evidence.mjs";
+import { recordBetaReview } from "./record-beta-review.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
@@ -443,6 +444,44 @@ async function reviewEvidence(t, mode) {
   assert.equal(finalized.verification.verified, true);
   return { directory, gitCommit, reports, results };
 }
+
+test("records an explicit human decision only for its verified case and preserves the original evidence", async t => {
+  const { directory, gitCommit, reports } = await reviewEvidence(t, "smoke");
+  const [entry] = reports;
+  const reviewPath = join(directory, entry.humanReviewFile);
+  const pending = JSON.parse(readFileSync(reviewPath, "utf8"));
+  const originalManifest = readFileSync(join(directory, "acceptance.json"), "utf8");
+  const originalRuns = readFileSync(join(directory, "runs.json"), "utf8");
+  const draftPath = join(directory, "review-draft.json");
+  const args = { input: directory, expectedCommit: gitCommit, caseId: entry.caseId, decisionPath: draftPath };
+  const draft = { decision: "approved", reportSha256: entry.reportSha256, reviewedAt: "2026-11-28T10:00:00Z",
+    criteria: Object.fromEntries(Object.keys(pending.criteria).map(key => [key, "pass"])), reviewerNote: "" };
+  writePrivateJson(draftPath, draft);
+  assert.throws(() => recordBetaReview({ ...args, expectedCommit: "b".repeat(40) }), /revizyon/);
+  assert.throws(() => recordBetaReview({ ...args, caseId: "another-case" }), /Vaka/);
+  writePrivateJson(draftPath, { ...draft, reportSha256: "a".repeat(64) });
+  assert.throws(() => recordBetaReview(args), /farklı bir rapora/);
+  writePrivateJson(draftPath, { ...draft, decision: "rejected" });
+  assert.throws(() => recordBetaReview(args), /başarısız ölçüt ve açıklama/);
+  writePrivateJson(draftPath, { ...draft, criteria: {} });
+  assert.throws(() => recordBetaReview(args), /ölçütleri/);
+  writePrivateJson(draftPath, { ...draft, reviewerNote: "contact@example.test" });
+  assert.throws(() => recordBetaReview(args), /gizli veri/);
+  writeFileSync(draftPath, JSON.stringify({ ...draft, reviewerNote: "contact@example.test" }).replace("@", "\\u0040"));
+  assert.throws(() => recordBetaReview(args), /gizli veri/);
+  assert.deepEqual(JSON.parse(readFileSync(reviewPath, "utf8")), pending);
+
+  writePrivateJson(draftPath, draft);
+  const lockPath = join(directory, ".human-review.lock");
+  writeFileSync(lockPath, "");
+  assert.throws(() => recordBetaReview(args), /başka bir inceleme/);
+  rmSync(lockPath);
+  assert.deepEqual(recordBetaReview(args), { caseId: entry.caseId, status: "approved", gitCommit, humanReviewFile: entry.humanReviewFile });
+  assert.equal(verifyAcceptanceEvidence(directory, { expectedCommit: gitCommit }).reviews[0].status, "approved");
+  assert.throws(() => recordBetaReview(args), /zaten kaydedilmiş/);
+  assert.equal(readFileSync(join(directory, "acceptance.json"), "utf8"), originalManifest);
+  assert.equal(readFileSync(join(directory, "runs.json"), "utf8"), originalRuns);
+});
 
 test("rejects changed anchors, arithmetic and chart bindings even when record hashes are consistent", async t => {
   const { directory, gitCommit, reports, results } = await reviewEvidence(t, "smoke");

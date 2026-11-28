@@ -7,6 +7,14 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### Furkan / Codex — TASK-0018, tablo ön kontrolü ve insan incelemesi
+
+- [x] Sahip: Furkan — 1–4. CSV ve XLSX örneklerinde kısaltılan hücreler işaretlenir. Daralan UTF-8 bütçesi işaretleri ve kaynak satırlarını korur. Eski kataloglar okunabilir.
+- [x] Sahip: Furkan — 5–12. Örnek ölçüm, biçim, gruplama ve parasal hassasiyet uyarıları kaynak konumuyla güncellenir. Boş satır, sayım ve kısaltılmış hücreler sınandı. Masaüstü CSV uyarı/sayım ve çok sayfalı XLSX tarayıcı akışı geçti.
+- [x] Sahip: Furkan — 13–18. Örnek uyarısı ve dayanak sayfası kontrolleri altı dilde. Uzak dayanak sayfaları arasında doğrudan geçiş, düğme odağı ve arama etkileşimi bileşen testinde doğrulandı.
+- [x] Sahip: Furkan — 19–25. `acceptance:review` insan kararını doğrulanmış koşu, SHA ve rapora bağlar. Yanlış kanıt, eşzamanlı yazım, tamamlanmış karar ve özel veri denetimleri geçti. [İnceleme komutları](docs/TESTING.md)
+- [~] Sahip: Furkan — 26–32. Tam kalite kapıları ve paket bütçesi, GitHub dal eşliği ve Quality, Netlify, kapalı Firebase ve çağrısız canlı ön kontrol. Gerçek rapor ve beta operasyon kabulü TASK-0013’te.
+
 ### Furkan / Codex — TASK-0017, beta adayının ürün ve yayın kabulü
 
 - [x] Sahip: Furkan — 1–4. TASK-0014–0016 teslimi devralındı. Eksik Firebase uç kümesi, kısmi geri kapatma özeti ve aynı SHA’da doğrulanmış smoke ön koşulu test edildi. Yanlış smoke girdisi canlı ön kontrolden önce reddediliyor.
@@ -14,7 +22,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — 9–12. Ağ hatası gerçek kapalı moddan ayrıldı, seçim korunuyor ve geçersiz yenilenme zamanı kota uyarısını gizlemiyor. Ölçüm açıklaması altı dilde Python davranışını anlatıyor.
 - [x] Sahip: Furkan — 13–16. Kaynak aramasını klavye veya düğmeyle temizlemek fiziksel dayanak sayfasına dönüyor. Odak geri dönüşü doğrulandı. Python/rapor testleri, kaynak sır taraması ve derleme bütçesi geçti.
 - [x] Sahip: Furkan — 17. Firebase emülatöründe 17 entegrasyon testi geçti.
-- [~] Sahip: Furkan — 18–22. Masaüstü/mobil yayın adayı, iki Git dalı ve Quality, Netlify kapalı paket, kapalı Functions ve ücretli olmayan yayın ön kontrolü. Canlı doğrulama sonuçları TASK-0017 devir kaydında tutulur.
+- [x] Sahip: Furkan — 18–22. `05206b5` masaüstü/mobil tarayıcı, iki Git dalı ve Quality, Netlify kapalı paket, kapalı Functions ve sıfır model çağrılı canlı ön kontrol doğrulandı. [Quality koşusu](https://github.com/tarik-taskin/Incagen/actions/runs/46144177857)
 - [!] Sahip: Furkan — TASK-0013. Mevcut anahtarla tek sabit Gemini 3.8 Flash bağlantısı ve test hesabı temizliği geçti. Rapor kabulü ve davetli açılış için bütçe görünürlüğü HTTP 403 nedeniyle doğrulanamadı. Monitoring uyarı politikası ve bildirim kanalı görünmüyor. İnsan incelemesi, saklama süresi ve ilk kohort kararı açık.
 
 ### 2026-11-28 — Furkan / Antigravity: TASK-0016 üç P1/P2 kapatma, CSV/XLSX akış sertleştirmesi ve tam yerel kabul

@@ -196,7 +196,13 @@ npm run acceptance:check -- --input <koşu-dizini>
 npm run acceptance:check -- --input <koşu-dizini> --expected-commit <tam-sha> --require-ready
 ```
 
-İlk komut mekanik bütünlüğü, dil bazında karar durumunu ve ölçüm kapsamını gösterir. İncelenecek rapor ve karar dosyaları çıktıda belirtilir. İnsan incelemesi için [ölçüt tablosunu](TABULAR-ANALYSIS.md#gerçek-rapor-insan-incelemesi-tablosu) kullanın. İlgili `human-review-*.json` dosyasında altı ölçütü `pass` veya `fail` olarak doldurup `reviewedAt` alanına ISO tarihini girin. Tüm ölçütler geçtiyse karar `approved` olur. Ret için `rejected`, en az bir `fail` ve kısa gerekçe gerekir. Kimlik, kaynak ve rapor özetleri koşu dosyasında üretilen değerleri korur. Karar notlarına belge içeriği veya kimlik bilgisi yazılmaz.
+İlk komut mekanik bütünlüğü, dil bazında karar durumunu ve ölçüm kapsamını gösterir. Çıktı, vaka kimliğini ve incelenecek raporu verir. İnsan incelemesinde [ölçüt tablosunu](TABULAR-ANALYSIS.md#gerçek-rapor-insan-incelemesi-tablosu) kullanın. Yerel karar taslağına `human-review-*.json` dosyasındaki `reportSha256` ve `criteria` alanlarını alın. Altı ölçütü `pass` veya `fail` olarak doldurup `reviewedAt` alanına ISO tarihini girin. `decision` alanında tüm ölçütler geçtiyse `approved` seçin. Ret için `rejected`, en az bir `fail` ve `reviewerNote` alanında kısa gerekçe gerekir. Onayda `reviewerNote` boş kalabilir. Karar notlarına belge içeriği veya kimlik bilgisi yazılmaz.
+
+```bash
+npm run acceptance:review -- --input <koşu-dizini> --expected-commit <tam-sha> --case <vaka-kimliği> --decision-file <yerel-taslak.json>
+```
+
+Komut rapor, kaynak, commit ve dil bağını yerelde doğrulayıp ilgili bekleyen kararı kaydeder. Aynı anda yalnız bir karar yazılır. Tamamlanmış kararın üzerine yazılmaz. Karar dosyaları ve taslaklar `.incagen-local/` altında kalır.
 
 İkinci komut, beklenen commit’e ait altı CSV/XLSX vakasının dosya, model, insan onayı ve pozitif süre/token ölçümleri doğrulanınca `evidenceReady: true` döndürür. Kapalı mod ve tek vakalı smoke bunun için tek başına yeterli değildir. `blockers` başarısız kontrolü gösterir. `reviews` her vaka için dili, dosya biçimini ve eksik, geçersiz veya sıfır ölçümleri belirtir. `usage:summarize` yalnız tanımlı ve bir kez verilen argümanları kabul eder. `--pricing` verilirse tarife tarihi gerçek bir takvim günü olmalıdır. Paket yerel dosyalardan değerlendirilir. Canlı kabul koşusu, bulut dağıtımı ve [operasyon kararları](BETA-ACCEPTANCE.md#ilk-beta-için-kalan-kabul) kendi kanıtlarıyla tamamlanır. Süre ve token ayrıntısı için `npm run usage:summarize` kullanılır.
 

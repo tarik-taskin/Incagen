@@ -30,6 +30,7 @@
     "backend:worker:refresh": "node scripts/refresh-private-worker.mjs",
     "backend:check": "node scripts/closed-backend.mjs",
     "acceptance:check": "node scripts/check-beta-evidence.mjs",
+    "acceptance:review": "node scripts/record-beta-review.mjs",
     "usage:summarize": "node scripts/summarize-usage-acceptance.mjs",
     "test:e2e": "playwright test",
     "build:functions": "npm --prefix functions run build",

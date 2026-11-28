@@ -458,7 +458,7 @@ function verifyClosedChecks(acceptance) {
 }
 
 // Kanıt JSON’unu dosya türü, içerik ve hata güvenliği denetimiyle okur.
-function readEvidenceJson(root, fileName, label) {
+export function readEvidenceJson(root, fileName, label) {
   const path = join(root, fileName);
   let bytes;
   let descriptor;
@@ -486,11 +486,14 @@ function readEvidenceJson(root, fileName, label) {
   try { text = exactUtf8.decode(bytes); }
   catch { throw new Error(`${label} geçerli UTF-8 değil.`); }
   if (SECRET_LEAK_PATTERN.test(text)) throw new Error(`${label} gizli veri içeriyor.`);
+  let value;
   try {
-    return { bytes, value: JSON.parse(text) };
+    value = JSON.parse(text);
   } catch {
     throw new Error(`${label} geçerli JSON değil.`);
   }
+  if (SECRET_LEAK_PATTERN.test(JSON.stringify(value))) throw new Error(`${label} gizli veri içeriyor.`);
+  return { bytes, value };
 }
 
 // Kanıt girişleri koşu dizininin doğrudan üyesidir. Bir dosya tek bir rol veya vakaya aittir.
