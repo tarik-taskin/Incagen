@@ -100,6 +100,8 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
     expect(q1.sampleRows).toHaveLength(5);
     expect(q1.sampleRows![0].row).toBe(2);
     expect(String(q1.sampleRows![0].values[1]).length).toBeLessThanOrEqual(120);
+    expect(q1.sampleRows![0].clippedColumns).toEqual([1]);
+    expect(q1.sampleRows![1].clippedColumns).toBeUndefined();
 
     const q2 = tables.find(item => item.sourceId === "file-0" && item.sheet === "Q2")!;
     expect(q2.unavailableReason).toBe("empty-table");
@@ -202,6 +204,16 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
       expect(table.columns).toHaveLength(columnCount);
       expect(table.rows).toBe(5);
     }
+
+    expect(multibyteTables[0].sampleRows?.[0].clippedColumns).toContain(0);
+
+    // Önizleme bütçesi tekrar daraldığında yeni ve mevcut işaretler birlikte kalır.
+    const sample = parseCsvTablePreview(Buffer.from(`A,B,C\nx,${"中".repeat(100)},${"ü".repeat(50)}\n`), { id: "file-0", name: "sample.csv" });
+    expect(sample.sampleRows?.[0].clippedColumns).toEqual([1]);
+    const [fitted] = fitAnalysisTablesBudget([sample], 390);
+    expect(fitted.sampleRows?.[0]?.clippedColumns).toEqual([1, 2]);
+    expect(fitted.sampleRows?.[0]?.values[0]).toBe("x");
+    expect(fitted.sampleRows?.[0]?.row).toBe(2);
 
     // Örnekler bütçeye hiç sığmadığında sampleRows temizlenir ama tablo ve sütun bilgileri korunur
     const tight = fitAnalysisTablesBudget(asciiTables, 20 * 1024);

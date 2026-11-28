@@ -82,6 +82,23 @@ function previewCell(cell: string | number | boolean | null | undefined, maxChar
   return cell;
 }
 
+// Kısaltılmış hücreyi özgün değer gibi değerlendirmemek için sütun işaretlerini her bütçe adımında taşır.
+function previewRow(
+  row: number,
+  cells: NonNullable<AnalysisTable["sampleRows"]>[number]["values"],
+  clippedColumns: readonly number[] = [],
+  maxChars = SAMPLE_CELL_MAX_LENGTH,
+  maxBytes = SAMPLE_CELL_MAX_BYTES,
+) {
+  const clipped = new Set(clippedColumns);
+  const values = cells.map((cell, index) => {
+    const value = previewCell(cell, maxChars, maxBytes);
+    if (typeof cell === "string" && value !== cell) clipped.add(index);
+    return value;
+  });
+  return { row, values, ...(clipped.size > 0 ? { clippedColumns: [...clipped] } : {}) };
+}
+
 // Python str.strip() ile aynı boşluk kümesini kullanarak rapor ve önizlemede dolu satırı belirler.
 function hasCellValue(cell: unknown) {
   // eslint-disable-next-line no-control-regex -- Python also strips the four ASCII separators.
@@ -131,8 +148,8 @@ export function parseCsvTablePreview(data: Buffer, source: Pick<Report["sources"
         if (table.rows > PARSING_LIMITS.tableRows || table.rows * width > PARSING_LIMITS.tableCells) throw new Error("table-limit");
         if (!blank && entry.record.some(hasCellValue)) table.nonEmptyRows! += 1;
         if (table.sampleRows!.length < SAMPLE_ROW_LIMIT) {
-          const values = blank ? Array<null>(width).fill(null) : entry.record.map(cell => previewCell(cell));
-          table.sampleRows!.push({ row: startLine, values });
+          const values = blank ? Array<null>(width).fill(null) : entry.record;
+          table.sampleRows!.push(previewRow(startLine, values));
         }
         return null;
       },
@@ -168,10 +185,7 @@ export function fitAnalysisTablesBudget(tables: AnalysisTable[], maxBytes = ANAL
       table.sampleRows && table.sampleRows.length > 0
         ? {
           ...table,
-          sampleRows: table.sampleRows.map(sample => ({
-            row: sample.row,
-            values: sample.values.map(cell => previewCell(cell, maxChars, maxCellBytes)),
-          })),
+          sampleRows: table.sampleRows.map(sample => previewRow(sample.row, sample.values, sample.clippedColumns, maxChars, maxCellBytes)),
         }
         : table
     ));
@@ -235,7 +249,7 @@ export async function buildAnalysisTables(
         const hasContent = row.some(hasCellValue);
         if (hasContent) table.nonEmptyRows = (table.nonEmptyRows ?? 0) + 1;
         if ((table.sampleRows?.length ?? 0) < SAMPLE_ROW_LIMIT) {
-          table.sampleRows!.push({ row: rowStart + offset, values: row.map(cell => previewCell(cell)) });
+          table.sampleRows!.push(previewRow(rowStart + offset, row));
         }
       }
     }
