@@ -331,3 +331,28 @@ it("uzun tabloda ileriki bir sayfaya düşen dayanağa doğrudan gider ve 'Tüm 
   expect(search).toHaveFocus();
   expect(screen.getByRole("rowheader", { name: "40, dayanak" })).toBeVisible();
 });
+
+it("birden fazla dayanak sayfası arasında atlar, odağı korur ve aramada bu gezinmeyi gizler", async () => {
+  const user = userEvent.setup();
+  const sha256 = "d".repeat(64);
+  const source: ReportSource = {
+    sourceId: "file-0", fileName: "uzun.csv", sha256,
+    chunks: [{ id: "table", locator: { rowStart: 2, rowEnd: 101 }, table: {
+      columns: ["record_id"], rows: Array.from({ length: 100 }, (_, index) => [`ROW-${index + 2}`]),
+    } }],
+  };
+  const evidence = [2, 90].map(row => ({ sourceId: "file-0", sha256, chunkId: "table", locator: { rowStart: row, rowEnd: row } }));
+  render(<SourceDialog selection={{ title: "Dayanak", evidence }} sources={[source]} translateContent={false} onClose={() => {}} />);
+  await user.click(screen.getByRole("checkbox"));
+  const next = screen.getByRole("button", { name: "Sonraki dayanak sayfası" });
+  await user.click(next);
+  expect(screen.getByText("4 / 4")).toBeVisible();
+  expect(screen.getByRole("rowheader", { name: "90, dayanak" })).toBeVisible();
+  expect(next).toHaveFocus();
+  expect(next).toHaveAttribute("aria-disabled", "true");
+  await user.click(screen.getByRole("button", { name: "Önceki dayanak sayfası" }));
+  expect(screen.getByText("1 / 4")).toBeVisible();
+  await user.type(screen.getByRole("textbox", { name: "Kaynak satırlarında ara" }), "ROW-90");
+  expect(screen.queryByRole("button", { name: "Sonraki dayanak sayfası" })).not.toBeInTheDocument();
+  expect(screen.getByRole("rowheader", { name: "90, dayanak" })).toBeVisible();
+});

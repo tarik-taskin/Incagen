@@ -1216,5 +1216,12 @@
   "Tablo analizi erişimi doğrulanamadı. Yeniden kontrol edin.": "Der Zugriff auf die Tabellenanalyse konnte nicht geprüft werden. Prüfen Sie den Zugriff erneut.",
   "Her dolu satırda geçerli bir ölçüm değeri gerekir. Sayı biçimi ondalık ve binlik ayracını belirler.": "Jede ausgefüllte Zeile benötigt einen gültigen Messwert. Das Zahlenformat bestimmt die Dezimal- und Tausendertrennzeichen.",
   "Yeniden deneme {0} itibarıyla açılacak; işlem kendiliğinden başlamaz.": "Erneuter Versuch ab {0} verfügbar; die Analyse startet nicht automatisch.",
-  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Das Kontingent wird ab {0} zurückgesetzt; die Analyse startet nicht automatisch."
+  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Das Kontingent wird ab {0} zurückgesetzt; die Analyse startet nicht automatisch.",
+  "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Einige Beispielwerte sollten geprüft werden.",
+  "Ölçüm değeri eksik veya geçersiz.": "Der Messwert fehlt oder ist ungültig.",
+  "Ölçüm seçilen sayı biçimine uymuyor.": "Der Messwert entspricht nicht dem gewählten Zahlenformat.",
+  "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "Der Messwert hat für diese Währung mehr als zwei Nachkommastellen.",
+  "Gruplama değeri eksik veya geçersiz.": "Der Gruppenwert fehlt oder ist ungültig.",
+  "Önceki dayanak sayfası": "Vorherige Belegseite",
+  "Sonraki dayanak sayfası": "Nächste Belegseite"
 }

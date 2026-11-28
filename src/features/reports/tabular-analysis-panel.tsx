@@ -13,6 +13,7 @@ import { Table } from "../../components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
+import { inspectTableSample } from "./tabular-sample";
 
 const LiveAnalysisReport = lazy(() => import("./live-analysis-report"));
 const defaults: TableSelection = { sheet: null, valueColumn: null, groupColumn: null, aggregation: "sum", numberFormat: "plain", unit: "number" };
@@ -169,6 +170,27 @@ function getValidationIssue(selected: AnalysisTable | undefined, selection: Tabl
     return { field: "group", message: t("Ölçüm ve gruplama için farklı alanlar seçin.") };
   }
   return null;
+}
+
+const sampleIssueLabels = {
+  measure: "Ölçüm değeri eksik veya geçersiz.",
+  format: "Ölçüm seçilen sayı biçimine uymuyor.",
+  precision: "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.",
+  group: "Gruplama değeri eksik veya geçersiz.",
+};
+
+// Örnekten görülen sorunları konumuyla gösterir. Uyarı, gönderimi veya sunucu erişimini değiştirmez.
+function SampleIssues({ table, selection }: { table: AnalysisTable; selection: TableSelection }) {
+  const issues = inspectTableSample(table, selection);
+  if (!issues.length) return null;
+  const number = new Intl.NumberFormat(localeTag(), { useGrouping: false });
+  const location = t(table.sampleRowNumbering === "file-line" ? "Dosya satırı" : "Kayıt sırası");
+  return <div className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm" role="status">
+    <p className="flex items-start gap-2 font-medium"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />{t("Örnek satırlarda kontrol edilmesi gereken değerler var.")}</p>
+    <ul className="mt-2 space-y-1 text-xs leading-6 text-muted-foreground">
+      {issues.map(({ code, row }) => <li key={code}><strong className="font-medium text-foreground">{location} {number.format(row)} · </strong>{t(sampleIssueLabels[code])}</li>)}
+    </ul>
+  </div>;
 }
 
 // Hesaplamadan önce seçili tablonun sütunlarını ve küçük satır örneğini gösterir; Python veya model çağrısı başlatmaz.
@@ -482,6 +504,8 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
           </div>
         </div>
       )}
+
+      {selected && valid && <SampleIssues table={selected} selection={normalizedSelection} />}
 
       {/* Alt Eylem ve Durum Çubuğu */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">

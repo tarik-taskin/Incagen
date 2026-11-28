@@ -124,9 +124,14 @@ test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; altı dil ve özg
 test("kayıt sayımı ölçüm seçmeden çalışır; hatalı ölçümden kontrollü yeniden deneme", async ({ page }) => {
   await prepare(page, "Channel,Revenue\nWeb,invalid\nStore,20\n");
   await select(page, "Ölçüm alanı", "Revenue");
+  const sampleWarning = page.getByRole("status").filter({ hasText: "Örnek satırlarda kontrol edilmesi gereken değerler var." });
+  await expect(sampleWarning).toContainText("Dosya satırı 2");
+  await expect(sampleWarning).toContainText("Ölçüm seçilen sayı biçimine uymuyor.");
+  await expect(page.getByRole("button", { name: "Analizi oluştur", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Analizi oluştur", exact: true }).click();
   await expect(page.getByText("Seçilen sayı biçimi bu sütundaki değerlerle uyuşmuyor. Sayı biçimini (1234.56 / 1.234,56 / 1,234.56) değiştirip yeniden deneyin.", { exact: true })).toBeVisible({ timeout: 30_000 });
   await select(page, "Hesaplama", "Kayıt sayısı");
+  await expect(sampleWarning).toHaveCount(0);
   await expect(page.getByLabel("Ölçüm alanı", { exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Yeniden dene", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Yeniden dene", exact: true }).click();

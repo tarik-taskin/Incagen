@@ -1216,5 +1216,12 @@
   "Tablo analizi erişimi doğrulanamadı. Yeniden kontrol edin.": "Tablo analizi erişimi doğrulanamadı. Yeniden kontrol edin.",
   "Her dolu satırda geçerli bir ölçüm değeri gerekir. Sayı biçimi ondalık ve binlik ayracını belirler.": "Her dolu satırda geçerli bir ölçüm değeri gerekir. Sayı biçimi ondalık ve binlik ayracını belirler.",
   "Yeniden deneme {0} itibarıyla açılacak; işlem kendiliğinden başlamaz.": "Yeniden deneme {0} itibarıyla açılacak; işlem kendiliğinden başlamaz.",
-  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz."
+  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.",
+  "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Örnek satırlarda kontrol edilmesi gereken değerler var.",
+  "Ölçüm değeri eksik veya geçersiz.": "Ölçüm değeri eksik veya geçersiz.",
+  "Ölçüm seçilen sayı biçimine uymuyor.": "Ölçüm seçilen sayı biçimine uymuyor.",
+  "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.",
+  "Gruplama değeri eksik veya geçersiz.": "Gruplama değeri eksik veya geçersiz.",
+  "Önceki dayanak sayfası": "Önceki dayanak sayfası",
+  "Sonraki dayanak sayfası": "Sonraki dayanak sayfası"
 }

@@ -1216,5 +1216,12 @@
   "Tablo analizi erişimi doğrulanamadı. Yeniden kontrol edin.": "Table analysis access could not be verified. Check access again.",
   "Her dolu satırda geçerli bir ölçüm değeri gerekir. Sayı biçimi ondalık ve binlik ayracını belirler.": "Each non-empty row needs a valid measure value. The number format sets the decimal and thousands separators.",
   "Yeniden deneme {0} itibarıyla açılacak; işlem kendiliğinden başlamaz.": "Retry will unlock at {0}; the analysis will not start automatically.",
-  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Quota resets at {0}; the analysis will not start automatically."
+  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "Quota resets at {0}; the analysis will not start automatically.",
+  "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Some sample values need attention.",
+  "Ölçüm değeri eksik veya geçersiz.": "The measure value is missing or invalid.",
+  "Ölçüm seçilen sayı biçimine uymuyor.": "The measure does not match the selected number format.",
+  "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "The measure has more than two decimal places for this currency.",
+  "Gruplama değeri eksik veya geçersiz.": "The group value is missing or invalid.",
+  "Önceki dayanak sayfası": "Previous evidence page",
+  "Sonraki dayanak sayfası": "Next evidence page"
 }

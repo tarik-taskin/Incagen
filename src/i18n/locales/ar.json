@@ -1216,5 +1216,12 @@
   "Tablo analizi erişimi doğrulanamadı. Yeniden kontrol edin.": "تعذّر التحقق من صلاحية تحليل الجداول. تحقّق مرة أخرى.",
   "Her dolu satırda geçerli bir ölçüm değeri gerekir. Sayı biçimi ondalık ve binlik ayracını belirler.": "يجب أن يحتوي كل صف غير فارغ على قيمة قياس صالحة. يحدد تنسيق الأرقام الفاصل العشري وفاصل الآلاف.",
   "Yeniden deneme {0} itibarıyla açılacak; işlem kendiliğinden başlamaz.": "ستُتاح إعادة المحاولة اعتبارًا من {0}؛ ولن يبدأ التحليل تلقائيًا.",
-  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "تُجدَّد الحصة اعتبارًا من {0}؛ ولن يبدأ التحليل تلقائيًا."
+  "Kota {0} itibarıyla yenilenir; işlem kendiliğinden başlamaz.": "تُجدَّد الحصة اعتبارًا من {0}؛ ولن يبدأ التحليل تلقائيًا.",
+  "Örnek satırlarda kontrol edilmesi gereken değerler var.": "تحتاج بعض قيم العينة إلى المراجعة.",
+  "Ölçüm değeri eksik veya geçersiz.": "قيمة القياس مفقودة أو غير صالحة.",
+  "Ölçüm seçilen sayı biçimine uymuyor.": "قيمة القياس لا تطابق تنسيق الأرقام المحدد.",
+  "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "تحتوي قيمة القياس على أكثر من منزلتين عشريتين لهذه العملة.",
+  "Gruplama değeri eksik veya geçersiz.": "قيمة التجميع مفقودة أو غير صالحة.",
+  "Önceki dayanak sayfası": "صفحة الأدلة السابقة",
+  "Sonraki dayanak sayfası": "صفحة الأدلة التالية"
 }
