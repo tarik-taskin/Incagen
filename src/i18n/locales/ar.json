@@ -1220,6 +1220,7 @@
   "Örnek satırlarda kontrol edilmesi gereken değerler var.": "تحتاج بعض قيم العينة إلى المراجعة.",
   "Ölçüm değeri eksik veya geçersiz.": "قيمة القياس مفقودة أو غير صالحة.",
   "Ölçüm seçilen sayı biçimine uymuyor.": "قيمة القياس لا تطابق تنسيق الأرقام المحدد.",
+  "Ölçüm desteklenen sayı aralığını aşıyor.": "قيمة القياس خارج النطاق العددي المدعوم.",
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "تحتوي قيمة القياس على أكثر من منزلتين عشريتين لهذه العملة.",
   "Gruplama değeri eksik veya geçersiz.": "قيمة التجميع مفقودة أو غير صالحة.",
   "Önceki dayanak sayfası": "صفحة الأدلة السابقة",

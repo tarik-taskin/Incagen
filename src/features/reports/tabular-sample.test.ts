@@ -45,4 +45,19 @@ describe("tablo örneği denetimi", () => {
     expect(inspect(rows, { aggregation: "count", valueColumn: null, unit: "count" })).toEqual([{ code: "group", row: 3 }]);
     expect(inspect(undefined)).toEqual([]);
   });
+
+  it("Unicode para hassasiyetini ve yuvarlamadan önceki kesin sayı sınırını gösterir", () => {
+    expect(inspect([
+      { row: 2, values: ["East", "−12"], clippedColumns: [1] },
+      { row: 3, values: ["East", "-𝟙𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘.٠٠"] },
+      { row: 4, values: ["East", "١٢٣.٤٠١"] },
+      { row: 8, values: ["East", "0001000000000000.000000000000000000001"] },
+    ], { numberFormat: "plain" })).toEqual([{ code: "precision", row: 4 }, { code: "range", row: 8 }]);
+    expect(inspect([{ row: 2, values: ["East", -1000000000001] }])).toEqual([{ code: "range", row: 2 }]);
+  });
+
+  it("sunucu tam olduğunu belirttiğinde kaynakta bulunan üç noktayı kısaltma saymaz", () => {
+    expect(inspect([{ row: 2, values: ["East", "123…"], clippedColumns: [] }])).toEqual([{ code: "format", row: 2 }]);
+    expect(inspect([{ row: 2, values: ["East", "123…"] }])).toEqual([]);
+  });
 });

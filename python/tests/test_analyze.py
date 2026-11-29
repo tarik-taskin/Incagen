@@ -34,6 +34,16 @@ def test_mean_is_weighted_from_rows_not_group_means(tmp_path):
     assert [point["value"] for point in result["points"]] == [90, 15]
 
 
+def test_unicode_currency_digits_and_precise_measure_range(tmp_path):
+    options = selection(numberFormat="plain")
+    valid = analyze_table(document(tmp_path, "Group,Value\nA,-𝟙𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘𝟘.٠٠\n"), options)
+    assert valid["metrics"][1]["value"] == -1_000_000_000_000
+    with pytest.raises(CalculationError, match="currency-precision"):
+        analyze_table(document(tmp_path, "Group,Value\nA,١٢٣.٤٠١\n"), options)
+    with pytest.raises(CalculationError, match="number-out-of-range"):
+        analyze_table(document(tmp_path, "Group,Value\nA,0001000000000000.000000000000000000001\n"), options)
+
+
 @pytest.mark.parametrize("text,changes", [
     ('G;V\nA;\n', {}), ('G;V\nA;abc\n', {}), ('G;V\nA;1,23\n', {"numberFormat": "en"}),
     ('G;V\nA;1,234\n', {}), ('G;V\n;10\n', {}), ('G;V\nA;NaN\n', {"numberFormat": "plain"}),

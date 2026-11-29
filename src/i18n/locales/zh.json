@@ -1220,6 +1220,7 @@
   "Örnek satırlarda kontrol edilmesi gereken değerler var.": "部分示例值需要检查。",
   "Ölçüm değeri eksik veya geçersiz.": "度量值缺失或无效。",
   "Ölçüm seçilen sayı biçimine uymuyor.": "度量值与所选数字格式不符。",
+  "Ölçüm desteklenen sayı aralığını aşıyor.": "度量值超出支持的数值范围。",
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "此货币的度量值超过两位小数。",
   "Gruplama değeri eksik veya geçersiz.": "分组值缺失或无效。",
   "Önceki dayanak sayfası": "上一证据页",

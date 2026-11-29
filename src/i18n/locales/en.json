@@ -1220,6 +1220,7 @@
   "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Some sample values need attention.",
   "Ölçüm değeri eksik veya geçersiz.": "The measure value is missing or invalid.",
   "Ölçüm seçilen sayı biçimine uymuyor.": "The measure does not match the selected number format.",
+  "Ölçüm desteklenen sayı aralığını aşıyor.": "The measure is outside the supported numeric range.",
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "The measure has more than two decimal places for this currency.",
   "Gruplama değeri eksik veya geçersiz.": "The group value is missing or invalid.",
   "Önceki dayanak sayfası": "Previous evidence page",

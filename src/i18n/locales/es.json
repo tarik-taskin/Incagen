@@ -1220,6 +1220,7 @@
   "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Algunos valores de muestra requieren revisión.",
   "Ölçüm değeri eksik veya geçersiz.": "El valor de medida falta o no es válido.",
   "Ölçüm seçilen sayı biçimine uymuyor.": "La medida no coincide con el formato numérico seleccionado.",
+  "Ölçüm desteklenen sayı aralığını aşıyor.": "El valor de medida está fuera del intervalo numérico admitido.",
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "La medida tiene más de dos decimales para esta moneda.",
   "Gruplama değeri eksik veya geçersiz.": "El valor de agrupación falta o no es válido.",
   "Önceki dayanak sayfası": "Página anterior con evidencia",

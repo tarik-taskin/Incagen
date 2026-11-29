@@ -7,13 +7,21 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### Furkan / Codex — TASK-0019, beta kanıtı ve dayanıklı yayın
+
+- [x] Sahip: Furkan — 1–10. Netlify canlı doğrulamasının bağlantı, gövde, geçici HTTP durumu, hash, yönlendirme ve HTML türü davranışı test edildi. Geçici GET bir kez yinelenir. Hata dosya/rota bağlamıyla görünür.
+- [x] Sahip: Furkan — 11–22. Salt okunur beta operasyon aracı ve sayfalama/yetki ayrımı test edildi. Canlıda faturalama etkin, bütçe sorgusu HTTP 403, Monitoring politika/kanal, TTL ve lifecycle sayıları 0. Soft delete yedi gün. [Beta operasyon durumu](docs/BETA-ACCEPTANCE.md#sınırlı-beta-operasyon-durumu-ve-ekip-karar-matrisi)
+- [x] Sahip: Furkan — 23–32. Doğrulanmış vaka için özel onaysız karar taslağı, rapor/commit eşliği, çakışma koruması, kabul ölçütleri, ölçüm özeti ve kullanım rehberi doğrulandı.
+- [x] Sahip: Furkan — 33–42. Unicode ondalıklar, para ölçeği ve ölçüm sınırı TypeScript/Python regresyonlarıyla sınandı. Kırpma ve eski katalog davranışı, sayım, boş değer ve altı dil korundu. Masaüstünde gerçek CSV, XLSX ve 320 px RTL regresyonları geçti.
+- [~] Sahip: Furkan — 43–50. Lint ve birim/script, Python ve derleme, entegrasyon, masaüstü/mobil, sır taraması, GitHub dal eşliği ve Quality, Netlify eşliği, Firebase kapalı canlı kabul.
+
 ### Furkan / Codex — TASK-0018, tablo ön kontrolü ve insan incelemesi
 
 - [x] Sahip: Furkan — 1–4. CSV ve XLSX örneklerinde kısaltılan hücreler işaretlenir. Daralan UTF-8 bütçesi işaretleri ve kaynak satırlarını korur. Eski kataloglar okunabilir.
 - [x] Sahip: Furkan — 5–12. Örnek ölçüm, biçim, gruplama ve parasal hassasiyet uyarıları kaynak konumuyla güncellenir. Boş satır, sayım ve kısaltılmış hücreler sınandı. Masaüstü CSV uyarı/sayım ve çok sayfalı XLSX tarayıcı akışı geçti.
 - [x] Sahip: Furkan — 13–18. Örnek uyarısı ve dayanak sayfası kontrolleri altı dilde. Uzak dayanak sayfaları arasında doğrudan geçiş, düğme odağı ve arama etkileşimi bileşen testinde doğrulandı.
 - [x] Sahip: Furkan — 19–25. `acceptance:review` insan kararını doğrulanmış koşu, SHA ve rapora bağlar. Yanlış kanıt, eşzamanlı yazım, tamamlanmış karar ve özel veri denetimleri geçti. [İnceleme komutları](docs/TESTING.md)
-- [~] Sahip: Furkan — 26–32. Tam kalite kapıları ve paket bütçesi, GitHub dal eşliği ve Quality, Netlify, kapalı Firebase ve çağrısız canlı ön kontrol. Gerçek rapor ve beta operasyon kabulü TASK-0013’te.
+- [x] Sahip: Furkan — 26–32. `e71b262` için tam kalite kapıları, paket bütçesi, GitHub dal eşliği, Netlify, kapalı Firebase ve çağrısız canlı ön kontrol doğrulandı. [Quality koşusu](https://github.com/tarik-taskin/Incagen/actions/runs/46159843403)
 
 ### Furkan / Codex — TASK-0017, beta adayının ürün ve yayın kabulü
 

@@ -1220,6 +1220,7 @@
   "Örnek satırlarda kontrol edilmesi gereken değerler var.": "Einige Beispielwerte sollten geprüft werden.",
   "Ölçüm değeri eksik veya geçersiz.": "Der Messwert fehlt oder ist ungültig.",
   "Ölçüm seçilen sayı biçimine uymuyor.": "Der Messwert entspricht nicht dem gewählten Zahlenformat.",
+  "Ölçüm desteklenen sayı aralığını aşıyor.": "Der Messwert liegt außerhalb des unterstützten Zahlenbereichs.",
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "Der Messwert hat für diese Währung mehr als zwei Nachkommastellen.",
   "Gruplama değeri eksik veya geçersiz.": "Der Gruppenwert fehlt oder ist ungültig.",
   "Önceki dayanak sayfası": "Vorherige Belegseite",

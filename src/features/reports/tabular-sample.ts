@@ -6,7 +6,9 @@ const formats: Record<TableSelection["numberFormat"], RegExp> = {
   en: /^[+-]?(?:\p{Nd}+|\p{Nd}{1,3}(?:,\p{Nd}{3})+)(?:\.\p{Nd}+)?$/u,
 };
 
-type SampleIssueCode = "measure" | "format" | "precision" | "group";
+type SampleIssueCode = "measure" | "format" | "range" | "precision" | "group";
+const decimalDigit = /\p{Nd}/u;
+const maximumMeasure = "1000000000000";
 
 // Python'un boşluk kümesini kullanır. U+FEFF dosya içinde anlamlı bir karakterdir.
 function trimCell(value: string) {
@@ -17,18 +19,20 @@ function trimCell(value: string) {
 // Eski katalog ve yeni kısaltma işareti için yalnız tam örnek hücreyi denetler.
 function isClipped(row: TableSampleRow, column: number) {
   const value = row.values[column];
-  return row.clippedColumns?.includes(column) || (typeof value === "string" && value.endsWith("…"));
+  return row.clippedColumns?.includes(column) ?? (typeof value === "string" && value.endsWith("…"));
 }
 
-// Negatif sayıları ve Excel'in bilimsel gösterimini ondalık basamak kaybetmeden inceler.
-function hasCurrencyPrecisionIssue(value: string | number, format: TableSelection["numberFormat"]) {
-  let ascii = String(value);
-  if (typeof value === "string" && format === "tr") ascii = value.replace(/\./g, "").replace(",", ".");
-  if (typeof value === "string" && format === "en") ascii = value.replace(/,/g, "");
-  const parts = /^[+-]?\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(ascii);
-  if (!parts) return false;
-  const significant = (parts[1] ?? "").replace(/0+$/, "");
-  return significant.length - Number(parts[2] ?? 0) > 2;
+// Unicode Nd rakamları aralıksız 0–9 dizileri halinde kodlanır. Python Decimal ile aynı değeri alır.
+function asciiDecimal(value: string, format: TableSelection["numberFormat"]) {
+  const normalized = format === "tr" ? value.replace(/\./g, "").replace(",", ".")
+    : format === "en" ? value.replace(/,/g, "") : value;
+  return normalized.replace(/\p{Nd}/gu, digit => {
+    if (/^[0-9]$/.test(digit)) return digit;
+    const point = digit.codePointAt(0)!;
+    let start = point;
+    while (decimalDigit.test(String.fromCodePoint(start - 1))) start -= 1;
+    return String((point - start) % 10);
+  });
 }
 
 // Seçime göre ilk bilinen problemi döndürür. Son karar tüm satırlarda çalışan Python'a aittir.
@@ -37,7 +41,16 @@ function measureIssue(value: TableSampleRow["values"][number] | undefined, selec
   if (typeof value === "string" && [...value].length > 100) return "measure";
   if ((typeof text !== "string" && typeof text !== "number") || value === "") return "measure";
   if (typeof text === "string" && !formats[selection.numberFormat].test(text)) return "format";
-  if (["TRY", "USD", "EUR"].includes(selection.unit) && hasCurrencyPrecisionIssue(text, selection.numberFormat)) return "precision";
+  if (typeof text === "number" && (!Number.isFinite(text) || Math.abs(text) > Number(maximumMeasure))) return "range";
+  const decimal = typeof text === "string" ? asciiDecimal(text, selection.numberFormat) : String(text);
+  const parts = /^[+-]?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(decimal)!;
+  const significant = (parts[2] ?? "").replace(/0+$/, "");
+  if (typeof text === "string") {
+    const integer = parts[1].replace(/^0+/, "");
+    if (integer.length > maximumMeasure.length
+      || (integer.length === maximumMeasure.length && (integer > maximumMeasure || (integer === maximumMeasure && significant)))) return "range";
+  }
+  if (["TRY", "USD", "EUR"].includes(selection.unit) && significant.length - Number(parts[3] ?? 0) > 2) return "precision";
   return null;
 }
 

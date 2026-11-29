@@ -168,6 +168,14 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
     });
   });
 
+  it("kaynak metnin gerçek üç noktasını kısaltma işaretinden ayırır", () => {
+    const source = { id: "file-0", name: "data.csv" };
+    const table = parseCsvTablePreview(Buffer.from(`A,B\n123…,${"中".repeat(100)}\n456…,ok\n`), source);
+    expect(table.sampleRows?.[0]?.clippedColumns).toEqual([1]);
+    expect(table.sampleRows?.[0]?.values[0]).toBe("123…");
+    expect(table.sampleRows?.[1]).toEqual({ row: 3, values: ["456…", "ok"], clippedColumns: [] });
+  });
+
   it("5 geçerli geniş CSV ve çok baytlı UTF-8 hücrelerle 512 KiB JSON byte bütçesini aşmadan tablo ve sütunları döndürür", async () => {
     const columnCount = 200;
     const columns = Array.from({ length: columnCount }, (_, i) => `Kolon_${i + 1}`);

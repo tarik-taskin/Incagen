@@ -62,7 +62,7 @@ Oturumlu özgün belge indirmesi seçili belge kimliği/hash'ine bağlıdır. Ay
 
 Tamamlanmış tablo raporunda etkin hesap, **Hesapları CSV olarak indir** ile açık raporun metriklerini ve kaynak konumlarını alabilir. Müşteri deneyimi örneği de aynı biçimi sunar. Her metrik bir satırdır. Eksik değer boş hücre ve durum açıklamasıyla temsil edilir. Birimler ayrı sütunda kalır. CSV, ham belge satırları veya model anlatısı içermeden tarayıcıda üretilir. Özgün belge indirmesi ayrı eylemdir.
 
-Tablo ayarlarında örnek satırlar seçilen ölçüm, sayı biçimi, parasal hassasiyet ve gruplama için incelenir. Bilinen sorun fiziksel dosya satırı veya eski kataloglarda veri kaydı sırasıyla gösterilir. Kısaltılan hücreler atlanır. Kullanıcı seçimi değiştirdiğinde uyarılar güncellenir. Tam veri denetimi hesaplama sırasında Python’da yapılır. Kaynak penceresinde tüm satırlar görünürken ve arama yokken, birden fazla sayfaya yayılan dayanaklar arasında doğrudan geçiş yapılabilir.
+Tablo ayarlarında örnek satırlar seçilen ölçüm, sayı biçimi, parasal hassasiyet ve gruplama için incelenir. Bilinen sorun fiziksel dosya satırı veya eski kataloglarda veri kaydı sırasıyla gösterilir. Kısaltılan hücreler atlanır. Eksiksiz örneklerde Unicode ondalık rakamları, sonu sıfır olan parasal değerler ve Python’un ölçüm üst sınırı dikkate alınır. Kullanıcı seçimi değiştirdiğinde uyarılar güncellenir. Tam veri denetimi hesaplama sırasında Python’da yapılır. Kaynak penceresinde tüm satırlar görünürken ve arama yokken, birden fazla sayfaya yayılan dayanaklar arasında doğrudan geçiş yapılabilir.
 
 ## Free ve Premium
 

@@ -96,7 +96,8 @@ function previewRow(
     if (typeof cell === "string" && value !== cell) clipped.add(index);
     return value;
   });
-  return { row, values, ...(clipped.size > 0 ? { clippedColumns: [...clipped] } : {}) };
+  const hasEllipsis = values.some(value => typeof value === "string" && value.endsWith("…"));
+  return { row, values, ...(clipped.size > 0 || hasEllipsis ? { clippedColumns: [...clipped] } : {}) };
 }
 
 // Python str.strip() ile aynı boşluk kümesini kullanarak rapor ve önizlemede dolu satırı belirler.

@@ -175,6 +175,7 @@ function getValidationIssue(selected: AnalysisTable | undefined, selection: Tabl
 const sampleIssueLabels = {
   measure: "Ölçüm değeri eksik veya geçersiz.",
   format: "Ölçüm seçilen sayı biçimine uymuyor.",
+  range: "Ölçüm desteklenen sayı aralığını aşıyor.",
   precision: "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.",
   group: "Gruplama değeri eksik veya geçersiz.",
 };
