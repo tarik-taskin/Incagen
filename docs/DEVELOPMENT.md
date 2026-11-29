@@ -78,6 +78,8 @@ Son commit'in GitHub Quality koşusu başarılı olduktan sonra aynı `dist` mev
 npm run verify:release
 ```
 
+Canlı dosya ve rota doğrulamasında geçici bağlantı kesintisi, zaman aşımı ve belirli geçici HTTP durumlarında bir ek GET yapılır. Kalıcı hatada ilgili dosya veya rota görünür. İçerik hash'i, yönlendirme ve SPA HTML kontrolleri ilk tutarsızlıkta durur.
+
 Tam kabul manifest dosyası dahil bütün sunulan dosyaları, lazy paketleri, fontları ve örnek belgeleri canlıdan indirerek karşılaştırır. Yedi SPA rotası aynı doğrulanmış `index.html` içeriğini sunmalıdır. Yalnız Incagen için birebir bilinen statik Netlify hosting yorumu ayrılır; geniş HTML/whitespace normalizasyonu yapılmaz. Redirect, farklı origin, başlık/gövde timeout'u ve hash farkı başarısızlıktır. `_headers`/`_redirects` hosting kontrol dosyaları public asset diye istenmez. Yeni commit veya yeniden build sonrasında eski paket kabulü kullanılamaz.
 
 Paket taraması sunulan metin dosyalarında belirli backend/özel anahtar işaretlerini arar; kaynak credential kontrolünden ayrı katmandır ve bütün sır türlerinin yokluğu garantisi değildir. Firebase web yapılandırması public istemci bilgisidir, Gemini anahtarı değildir. Test fixture'larına gerçek proje anahtarı kopyalanmaz. Tarama kapatılmaz; geçmişteki GitHub uyarısının kapanması dosyadan literal kaldırmakla otomatik kanıtlanmış sayılmaz.

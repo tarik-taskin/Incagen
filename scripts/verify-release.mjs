@@ -13,6 +13,8 @@ export const SPA_ROUTES = ["/", "/ornek-rapor", "/ornek-rapor/musteri-deneyimi",
 const controlFiles = new Set(["_redirects", "_headers"]);
 const textExtensions = new Set([".js", ".css", ".html", ".json", ".map", ".svg", ".txt", ".md", ".xml", ".csv"]);
 const hashPattern = /^[a-f0-9]{64}$/;
+const retryableHttp = new Set([408, 429, 502, 503, 504]);
+const retryableTransport = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 export const HOSTING_COMMENT = "<!-- This site is hosted on Netlify. Anyone can build and deploy a site\n     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=9a03e44c-44d8-4c0b-8443-91fba5b9abf9\n     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->\n";
 export const FORBIDDEN_SECRET_PATTERNS = [/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/, /GEMINI_API_KEY|SecretManagerServiceClient|@google\/genai|AI_GATEWAY_TOKEN/, /["']type["']\s*:\s*["']service_account["']/, /["'](?:private_key|client_secret)["']\s*:/, /ya29\.[A-Za-z0-9_-]{20,}/];
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -84,6 +86,14 @@ export function verifyDistDirectory(directory = "dist", revision, { inviteBeta =
 // Yalnız birebir bilinen statik Netlify yorumu ayrılır; diğer HTML ve whitespace korunur.
 export function normalizeHtmlForComparison(html) { return html.replace(HOSTING_COMMENT, ""); }
 
+class ReleaseReadError extends Error {
+  constructor(code, message, retryable = false) {
+    super(message);
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
 // Timeout başlıklarla bitmez: gövde okumasını da kapsar; redirect ve origin kayması reddedilir.
 export async function fetchWithTimeout(url, { timeoutMs = 15000, fetchFn = globalThis.fetch } = {}) {
   const target = new URL(url);
@@ -93,8 +103,8 @@ export async function fetchWithTimeout(url, { timeoutMs = 15000, fetchFn = globa
   let reader;
   try {
     const response = await fetchFn(target.href, { signal: controller.signal, redirect: "error" });
-    assert.equal(response.status, 200, "Yayın dosyası HTTP 200 dönmedi.");
     if (response.url) assert.equal(new URL(response.url).origin, target.origin, "Yayın yanıtı başka origin'e yönlendi.");
+    if (response.status !== 200) throw new ReleaseReadError("http", `HTTP 200 bekleniyordu, ${response.status} alındı.`, retryableHttp.has(response.status));
     assert.ok(Number(response.headers.get("content-length") ?? 0) <= 64 * 1024 * 1024, "Yayın yanıtı boyut sınırını aşıyor.");
     const parts = []; let size = 0;
     reader = response.body?.getReader();
@@ -103,8 +113,26 @@ export async function fetchWithTimeout(url, { timeoutMs = 15000, fetchFn = globa
       size += value.byteLength; assert.ok(size <= 64 * 1024 * 1024, "Yayın yanıtı boyut sınırını aşıyor."); parts.push(Buffer.from(value));
     }
     return { bytes: Buffer.concat(parts), contentType: response.headers.get("content-type") ?? "" };
-  } catch (error) { controller.abort(); throw error; }
+  } catch (error) {
+    const timedOut = controller.signal.aborted;
+    controller.abort();
+    if (timedOut) throw new ReleaseReadError("timeout", "Yayın isteği zaman aşımında durduruldu (aborted).", true);
+    if (retryableTransport.has(error?.cause?.code)) throw new ReleaseReadError("transport", "Yayın bağlantısı kesildi.", true);
+    throw error;
+  }
   finally { clearTimeout(timer); if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); } }
+}
+
+// Yalnız salt okunur yayındaki geçici ağ hatası ikinci bir istek alır.
+async function readLiveFile(url, label, options) {
+  for (const attempt of [1, 2]) {
+    try { return await fetchWithTimeout(url, options); }
+    catch (error) {
+      if (attempt === 1 && error instanceof ReleaseReadError && error.retryable) continue;
+      const reason = error instanceof ReleaseReadError ? error.message : "Geçersiz bağlantı, yanıt veya dosya boyutu.";
+      throw new Error(`${label}: ${reason}`);
+    }
+  }
 }
 
 // Lazy JS, fontlar, örnek belgeler ve manifest dahil bütün public dosyalar karşılaştırılır.
@@ -112,7 +140,7 @@ export async function verifyLiveAssets(baseUrl, manifest, options = {}) {
   const files = Object.keys(manifest).filter(name => !controlFiles.has(name));
   for (let start = 0; start < files.length; start += 4) await Promise.all(files.slice(start, start + 4).map(async name => {
     const url = new URL(`/${name.split("/").map(encodeURIComponent).join("/")}`, baseUrl);
-    const { bytes } = await fetchWithTimeout(url, options);
+    const { bytes } = await readLiveFile(url, `Canlı dosya ${name}`, options);
     const actual = name === "index.html" ? digest(normalizeHtmlForComparison(bytes.toString("utf8"))) : digest(bytes);
     assert.equal(actual, manifest[name], `Canlı dosya hash uyuşmazlığı: ${name}`);
   }));
@@ -123,8 +151,8 @@ export async function verifyLiveAssets(baseUrl, manifest, options = {}) {
 export async function verifyLiveRoutes(baseUrl, manifest, options = {}) {
   assert.ok(manifest["index.html"], "Beklenen index.html hash'i gerekli.");
   for (const route of SPA_ROUTES) {
-    const { bytes, contentType } = await fetchWithTimeout(new URL(route, baseUrl), options);
-    assert.ok(contentType.includes("text/html"), `SPA rotası HTML dönmedi: ${route}`);
+    const { bytes, contentType } = await readLiveFile(new URL(route, baseUrl), `Canlı rota ${route}`, options);
+    assert.equal(contentType.split(";", 1)[0].trim().toLowerCase(), "text/html", `SPA rotası HTML dönmedi: ${route}`);
     assert.equal(digest(normalizeHtmlForComparison(bytes.toString("utf8"))), manifest["index.html"], `SPA rota içeriği eşleşmiyor: ${route}`);
   }
   return { verifiedRoutes: SPA_ROUTES.length };

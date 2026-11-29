@@ -161,6 +161,39 @@ test("real transport timeout covers both connection headers and stalled response
   for (const path of ["/headers", "/body"]) await assert.rejects(fetchWithTimeout(base + path, { timeoutMs: 50 }), /abort/i);
 });
 
+test("live reading retries a transient GET once and still requires exact bytes", async () => {
+  const manifest = { "index.html": digest(html) };
+  let attempts = 0;
+  await verifyLiveAssets("https://release.test", manifest, { fetchFn: async () => {
+    attempts += 1;
+    return attempts === 1 ? new Response(null, { status: 503 }) : new Response(html);
+  } });
+  assert.equal(attempts, 2);
+
+  attempts = 0;
+  await assert.rejects(verifyLiveAssets("https://release.test", manifest, { timeoutMs: 20, fetchFn: async (_url, { signal }) => {
+    attempts += 1;
+    if (attempts === 1) await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    return new Response("bad bytes");
+  } }), /hash uyuşmazlığı/);
+  assert.equal(attempts, 2);
+});
+
+test("persistent network errors identify the public asset while HTTP 404 and redirects stop immediately", async () => {
+  const manifest = { "assets/script.js": digest("actual") };
+  for (const [status, count] of [[503, 2], [404, 1], [302, 1]]) {
+    let attempts = 0;
+    await assert.rejects(verifyLiveAssets("https://release.test", manifest, { fetchFn: async () => {
+      attempts += 1;
+      return new Response(null, { status });
+    } }), new RegExp(`assets/script\\.js.*${status}`));
+    assert.equal(attempts, count);
+  }
+  await assert.rejects(verifyLiveRoutes("https://release.test", { "index.html": digest(html) }, {
+    fetchFn: async () => new Response(html, { headers: { "content-type": "application/not-text/html" } }),
+  }), /SPA rotası HTML dönmedi/);
+});
+
 
 test("release CLI captures Git stderr without printing credential-shaped paths", t => {
   const cwd = mkdtempSync(join(tmpdir(), "incagen-release-git-stderr-"));
