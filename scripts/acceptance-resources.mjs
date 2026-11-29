@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, chmodSync, lstatSync, writeFileSync, renameSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, chmodSync, lstatSync, writeFileSync, renameSync, linkSync, rmSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 
@@ -20,12 +20,13 @@ function isTabularAcceptanceEmail(email) {
     && ID.test(email.slice(tabularEmailPrefix.length, -tabularEmailDomain.length));
 }
 
-// Özel JSON'u aynı dizinde atomik olarak değiştirir.
-export function writePrivateJson(path, data) {
+// Özel JSON'u aynı dizinde atomik olarak yayımlar. İlk oluşturma var olan dosyayı korur.
+export function writePrivateJson(path, data, { createOnly = false } = {}) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-    renameSync(temporary, path);
+    if (createOnly) linkSync(temporary, path);
+    else renameSync(temporary, path);
   } finally { rmSync(temporary, { force: true }); }
 }
 

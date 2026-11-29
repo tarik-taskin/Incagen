@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -29,7 +29,7 @@ import {
 } from "./accept-tabular-cloud.mjs";
 import { callerIdentity, selectedFunctions } from "./closed-backend.mjs";
 import { inspectEvidence } from "./check-beta-evidence.mjs";
-import { recordBetaReview } from "./record-beta-review.mjs";
+import { draftBetaReview, recordBetaReview } from "./record-beta-review.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
@@ -444,6 +444,30 @@ async function reviewEvidence(t, mode) {
   assert.equal(finalized.verification.verified, true);
   return { directory, gitCommit, reports, results };
 }
+
+test("creates an exclusive private draft for the verified pending case and never fills a human decision", async t => {
+  const { directory, gitCommit, reports } = await reviewEvidence(t, "smoke");
+  const [entry] = reports;
+  const args = { input: directory, expectedCommit: gitCommit, caseId: entry.caseId };
+  assert.throws(() => draftBetaReview({ ...args, expectedCommit: "a".repeat(40) }), /revizyon/);
+  assert.throws(() => draftBetaReview({ ...args, caseId: "another-case" }), /Vaka/);
+  const result = draftBetaReview(args);
+  const path = join(directory, result.decisionFile);
+  assert.equal(result.reportFile, entry.reportFile);
+  assert.equal(result.measurementStatus, "measured");
+  assert.equal(result.measurement.totalTokens, 30);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  const draft = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(draft.decision, "pending");
+  assert.equal(draft.reviewedAt, null);
+  assert.equal(draft.reportSha256, entry.reportSha256);
+  assert.deepEqual(Object.values(draft.criteria), Array(6).fill("pending"));
+  assert.throws(() => draftBetaReview(args), /zaten bir inceleme taslağı/);
+  assert.throws(() => recordBetaReview({ ...args, decisionPath: path }), /insanın tamamladığı/);
+  assert.equal(verifyAcceptanceEvidence(directory, { expectedCommit: gitCommit }).reviews[0].status, "pending");
+  writeFileSync(join(directory, entry.reportFile), "{}");
+  assert.throws(() => draftBetaReview(args), /revizyon/);
+});
 
 test("records an explicit human decision only for its verified case and preserves the original evidence", async t => {
   const { directory, gitCommit, reports } = await reviewEvidence(t, "smoke");
