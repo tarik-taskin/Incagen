@@ -9,6 +9,7 @@ export type PreparationPhase = "idle" | "creating" | "uploading" | "preparing";
 export interface UploadingFile { name: string; index: number; total: number }
 export type PreparationOutcome =
   | { kind: "processing"; id: string }
+  | { kind: "tracking-unavailable"; id: string }
   | { kind: "ready"; id: string }
   | { kind: "review"; id: string }
   | { kind: "cancelled"; id?: string; message: string }

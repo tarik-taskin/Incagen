@@ -353,17 +353,20 @@ async function setupPendingPrepareEmulator(page: Page) {
 // Bekleyen işi lease süresini aşmış gibi güncelleyip gerçek Functions emülatöründe tamamlar.
 async function completePendingPrepareEmulator({ capturedAuth, capturedUid, capturedAnalysisId }: { capturedAuth: string; capturedUid: string; capturedAnalysisId: string }) {
   const expireUrl = `http://127.0.0.1:${ports.firestore}/v1/projects/demo-incagen/databases/(default)/documents/users/${capturedUid}/analyses/${capturedAnalysisId}?updateMask.fieldPaths=updatedAt`;
-  await fetch(expireUrl, {
+  const expired = await fetch(expireUrl, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
     body: JSON.stringify({ fields: { updatedAt: { integerValue: "1" } } }),
   });
+  expect(expired.ok).toBe(true);
   const fnResponse = await fetch(`http://127.0.0.1:${ports.functions}/demo-incagen/europe-west1/prepareAnalysis`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: capturedAuth },
     body: JSON.stringify({ data: { id: capturedAnalysisId } }),
   });
   expect(fnResponse.ok).toBe(true);
+  const { result } = await fnResponse.json() as { result?: { id: string; ready: boolean } };
+  expect(result).toMatchObject({ id: capturedAnalysisId, ready: true });
 }
 
 test("ready: false bekleme bildirimi Geçmiş ekranında kayıt emülatörde tamamlanınca otomatik hazır sonucuna geçer", async ({ page }, testInfo) => {
@@ -383,7 +386,7 @@ test("ready: false bekleme bildirimi Geçmiş ekranında kayıt emülatörde tam
   });
 
   const pending = await setupPendingPrepareEmulator(page);
-  const prepareResponsePromise = page.waitForResponse("**/prepareAnalysis");
+  const prepareResponsePromise = page.waitForResponse(response => response.url().endsWith("/prepareAnalysis") && response.request().method() === "POST");
   try {
     await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
     await pending.prepareSeen;
@@ -394,7 +397,8 @@ test("ready: false bekleme bildirimi Geçmiş ekranında kayıt emülatörde tam
     await expect(page).toHaveURL(/\/app\/history$/);
 
     pending.releasePrepare();
-    await prepareResponsePromise;
+    const { result } = await (await prepareResponsePromise).json();
+    expect(result).toMatchObject({ id: pending.state().capturedAnalysisId, ready: false });
   } finally {
     pending.releasePrepare();
   }
@@ -477,7 +481,7 @@ test("Geçmişteki İşlemi izle ile açılan bekleyen rapor tamamlanınca dön�
   });
 
   const pending = await setupPendingPrepareEmulator(page);
-  const prepareResponsePromise = page.waitForResponse("**/prepareAnalysis");
+  const prepareResponsePromise = page.waitForResponse(response => response.url().endsWith("/prepareAnalysis") && response.request().method() === "POST");
   try {
     await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
     await pending.prepareSeen;
@@ -487,7 +491,8 @@ test("Geçmişteki İşlemi izle ile açılan bekleyen rapor tamamlanınca dön�
     await expect(page).toHaveURL(/\/app\/history$/);
 
     pending.releasePrepare();
-    await prepareResponsePromise;
+    const { result } = await (await prepareResponsePromise).json();
+    expect(result).toMatchObject({ id: pending.state().capturedAnalysisId, ready: false });
   } finally {
     pending.releasePrepare();
   }

@@ -6,14 +6,14 @@ import { WorkspaceProvider } from "./workspace-provider";
 import { PreparationProgress } from "./upload/preparation-progress";
 import { useWorkspace } from "../lib/workspace-context";
 
+type Snapshot = { exists: () => boolean; data: () => Record<string, unknown>; metadata?: { fromCache: boolean; hasPendingWrites: boolean } };
 const api = vi.hoisted(() => ({
   create: vi.fn(),
   prepare: vi.fn(),
   upload: vi.fn(),
-  afterPrepareStatus: "" as string,
-  docError: "",
-  docExists: true,
-  listeners: new Set<(snap: { exists: () => boolean; data: () => Record<string, unknown> }) => void>(),
+  read: vi.fn(),
+  listeners: new Set<(snap: Snapshot) => void>(),
+  listenerErrors: new Set<() => void>(),
   unsubscribedCount: 0,
 }));
 vi.mock("../lib/deployment-mode", () => ({ authOnlyPreview: false }));
@@ -21,14 +21,15 @@ vi.mock("../lib/firebase", () => ({ getServices: () => ({ auth: { currentUser: {
 vi.mock("firebase/functions", () => ({ httpsCallable: (_service: unknown, name: string) => name === "createAnalysis" ? api.create : api.prepare }));
 vi.mock("firebase/firestore", () => ({
   doc: vi.fn((_db: unknown, ...segments: string[]) => segments.join("/")),
-  getDoc: async () => {
-    const status = api.prepare.mock.calls.length > 0 && api.afterPrepareStatus ? api.afterPrepareStatus : "uploading";
-    return { exists: () => api.docExists, data: () => ({ status, error: api.docError }) };
-  },
-  onSnapshot: (_ref: unknown, onNext: (snap: { exists: () => boolean; data: () => Record<string, unknown> }) => void) => {
-    api.listeners.add(onNext);
+  getDoc: api.read,
+  onSnapshot: (_ref: unknown, options: { includeMetadataChanges: boolean }, onNext: (snap: Snapshot) => void, onError: () => void) => {
+    expect(options.includeMetadataChanges).toBe(true);
+    const deliver = (snap: Snapshot) => onNext({ metadata: { fromCache: false, hasPendingWrites: false }, ...snap });
+    api.listeners.add(deliver);
+    api.listenerErrors.add(onError);
     return () => {
-      api.listeners.delete(onNext);
+      api.listeners.delete(deliver);
+      api.listenerErrors.delete(onError);
       api.unsubscribedCount++;
     };
   },
@@ -87,8 +88,8 @@ function leavingIsPrevented() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.afterPrepareStatus = ""; api.docError = ""; api.docExists = true;
-  api.listeners.clear(); api.unsubscribedCount = 0;
+  api.read.mockResolvedValue({ exists: () => true, data: () => ({ status: "uploading" }) });
+  api.listeners.clear(); api.listenerErrors.clear(); api.unsubscribedCount = 0;
   create = deferred(); prepare = deferred(); uploads = [];
   api.create.mockImplementation(() => create.promise);
   api.prepare.mockImplementation(() => prepare.promise);
@@ -277,7 +278,6 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
 
   it("ready: false yanıtında needsReview yokken körü körüne inceleme göstermez; gerçek iş kaydına göre davranır", async () => {
     const { user } = await setup(true);
-    api.afterPrepareStatus = "processing";
     await user.click(screen.getByText("Start"));
     await act(async () => create.resolve({ data: { id: "proc-1", paths: ["path-1"] } }));
     await waitFor(() => expect(uploads).toHaveLength(1));
@@ -288,18 +288,29 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     expect(screen.queryByRole("link", { name: "İncelemeyi aç" })).not.toBeInTheDocument();
     expect(screen.queryByText("Belgeleriniz hazır")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "İşlemi izle" })).toHaveAttribute("href", "/app/analyses/proc-1");
+    expect(api.read).toHaveBeenCalledTimes(1);
+    // Sunucu callable ile kabul ettikten sonra eski cache yokluğu ve yerel yazım sonucu dikkate alınmaz.
+    await act(async () => {
+      for (const listen of api.listeners) {
+        listen({ exists: () => false, data: () => ({}), metadata: { fromCache: true, hasPendingWrites: false } });
+        listen({ exists: () => true, data: () => ({ status: "completed" }), metadata: { fromCache: false, hasPendingWrites: true } });
+      }
+    });
+    expect(screen.getByRole("link", { name: "İşlemi izle" })).toBeVisible();
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
 
     // Kayıt gerçekten failed durumundaysa failed olarak bildirilir.
     create = deferred();
     prepare = deferred();
     api.prepare.mockClear();
-    api.afterPrepareStatus = "failed";
-    api.docError = "Sunucu ayrıştırması tamamlanamadı.";
     await user.click(screen.getByText("Start"));
     await act(async () => create.resolve({ data: { id: "failed-2", paths: ["path-1"] } }));
     await waitFor(() => expect(uploads).toHaveLength(2));
     await act(async () => uploads[1].finish());
     await act(async () => prepare.resolve({ data: { ready: false } }));
+    await act(async () => {
+      for (const listen of api.listeners) listen({ exists: () => true, data: () => ({ status: "failed", error: "Sunucu ayrıştırması tamamlanamadı." }) });
+    });
     expect(screen.getByText("Belgeler hazırlanamadı")).toBeVisible();
     expect(screen.getByRole("link", { name: "Yeni analize dön" })).toHaveAttribute("href", "/app/new-analysis");
     expect(screen.queryByText("Bazı belgeler inceleme bekliyor")).not.toBeInTheDocument();
@@ -308,15 +319,33 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     create = deferred();
     prepare = deferred();
     api.prepare.mockClear();
-    api.afterPrepareStatus = "review";
-    api.docError = "";
     await user.click(screen.getByText("Start"));
     await act(async () => create.resolve({ data: { id: "review-3", paths: ["path-1"] } }));
     await waitFor(() => expect(uploads).toHaveLength(3));
     await act(async () => uploads[2].finish());
     await act(async () => prepare.resolve({ data: { ready: false } }));
+    await act(async () => {
+      for (const listen of api.listeners) listen({ exists: () => true, data: () => ({ status: "review" }) });
+    });
     expect(screen.getByText("Bazı belgeler inceleme bekliyor")).toBeVisible();
     expect(screen.getByRole("link", { name: "İncelemeyi aç" })).toHaveAttribute("href", "/app/analyses/review-3");
+  });
+
+  it("takip hatasında işi kayıp veya başarısız saymaz ve geç terminal veriyi yok sayar", async () => {
+    const { user } = await setup(true);
+    await user.click(screen.getByText("Start"));
+    await act(async () => create.resolve({ data: { id: "track-1", paths: ["path-1"] } }));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0].finish());
+    await act(async () => prepare.resolve({ data: { ready: false } }));
+    const [stale] = api.listeners;
+    await act(async () => { for (const error of api.listenerErrors) error(); });
+    await act(async () => { stale({ exists: () => true, data: () => ({ status: "completed" }) }); });
+    expect(screen.getByText("Hazırlama durumu alınamadı")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Çalışmayı aç" })).toHaveAttribute("href", "/app/analyses/track-1");
+    expect(screen.queryByText("Belgeler hazırlanamadı")).not.toBeInTheDocument();
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+    expect(api.listeners.size).toBe(0);
   });
 
   it("B hazırlama hatasından sonra tümü temizlenip aynı A dosyaları ve başlık/hedef yeniden seçildiğinde eski A onayı yeni taslağı temizlemez", async () => {
@@ -358,7 +387,6 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
 
   it("bekleme bildirimini canlı Firestore kaydıyla günceller ve sonuç, silinme, kapatma ile unmount sonrasında dinleyiciyi bırakır", async () => {
     const { user, unmount } = await setup(true);
-    api.afterPrepareStatus = "processing";
     await user.click(screen.getByText("Start"));
     await act(async () => create.resolve({ data: { id: "proc-live-1", paths: ["path-1"] } }));
     await waitFor(() => expect(uploads).toHaveLength(1));
@@ -434,7 +462,6 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     await user.click(screen.getByText("Fill"));
     await user.upload(screen.getByLabelText("files"), sharedFile);
 
-    api.afterPrepareStatus = "processing";
     await user.click(screen.getByText("Start"));
     await act(async () => create.resolve({ data: { id: "proc-open-1", paths: ["path-1"] } }));
     await waitFor(() => expect(uploads).toHaveLength(1));

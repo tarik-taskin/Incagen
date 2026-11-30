@@ -92,6 +92,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // Kullanıcı bildirimi "Kapat" ile açıkça kapattığında bildirimi gizler ve sürmekte olan Firestore takibini durdurur.
   function closeOutcome() {
+    jobSeqRef.current += 1;
     setOutcome(null);
     setPendingJob(null);
   }
@@ -145,14 +146,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const services = getServices();
     const uid = services.auth.currentUser?.uid;
     if (!uid) return;
-    const clearPending = () => setPendingJob(current => current?.id === pendingJobId && current.seq === pendingJobSeq ? null : current);
+    let watching = true;
+    const isCurrentWatch = () => watching && active.current && services.auth.currentUser?.uid === uid && jobSeqRef.current === pendingJobSeq;
+    const clearPending = () => {
+      watching = false;
+      setPendingJob(current => current?.id === pendingJobId && current.seq === pendingJobSeq ? null : current);
+    };
     const clearProcessingOutcome = (nextOutcome: PreparationOutcome | null) => {
       setOutcome(current => current?.kind === "processing" && current.id === pendingJobId ? nextOutcome : current);
     };
     const unsubscribe = onSnapshot(
       doc(services.db, "users", uid, "analyses", pendingJobId),
+      { includeMetadataChanges: true },
       snap => {
-        if (!active.current || getServices().auth.currentUser?.uid !== uid || jobSeqRef.current !== pendingJobSeq) return;
+        // Geçici cache yokluğu veya eski bir terminal durum, kabul edilen sunucu işini kapatamaz.
+        if (!isCurrentWatch() || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
         if (!snap.exists()) {
           jobDraftBindingsRef.current.delete(pendingJobId);
           clearPending();
@@ -192,12 +200,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       },
       () => {
-        if (!active.current || getServices().auth.currentUser?.uid !== uid || jobSeqRef.current !== pendingJobSeq) return;
+        if (!isCurrentWatch()) return;
         clearPending();
-        clearProcessingOutcome(null);
+        clearProcessingOutcome({ kind: "tracking-unavailable", id: pendingJobId });
       },
     );
     return () => {
+      watching = false;
       unsubscribe();
     };
   }, [pendingJobId, pendingJobSeq]);
@@ -298,28 +307,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setOutcome({ kind: "review", id: createdId });
         return { id: createdId, ready: false };
       }
-      // ready: false açık needsReview taşımıyorsa mevcut iş kaydını tek kez okuyup gerçek sunucu durumunu yansıtır.
-      const latest = await getDoc(doc(services.db, "users", uid, "analyses", createdId));
-      if (!isSameSession()) return;
-      const latestStatus = latest.exists() ? latest.data()?.status : undefined;
-      if (latestStatus === "completed") {
-        jobDraftBindingsRef.current.delete(createdId);
-        clearMatchedDraft(submittedInstanceId, signature);
-        setOutcome({ kind: "ready", id: createdId });
-        return { id: createdId, ready: true };
-      }
-      if (latestStatus === "review") {
-        setOutcome({ kind: "review", id: createdId });
-      } else if (latestStatus === "failed") {
-        const message = typeof latest.data()?.error === "string" && latest.data()?.error ? latest.data()!.error : "Belgeler hazırlanamadı.";
-        setError(message);
-        setOutcome({ kind: "failed", id: createdId, message });
-      } else if (latestStatus === "processing" || latestStatus === "uploading") {
-        setOutcome({ kind: "processing", id: createdId });
-        setPendingJob({ id: createdId, seq: submittedSeq });
-      } else {
-        setOutcome(null);
-      }
+      // Kabul edilen işin sonucunu tek abonelikten al. Bir kerelik önbellek okuması takibi engellemesin.
+      setOutcome({ kind: "processing", id: createdId });
+      setPendingJob({ id: createdId, seq: submittedSeq });
       return { id: createdId, ready: false };
     } catch (e) {
       if (!isSameSession()) return;

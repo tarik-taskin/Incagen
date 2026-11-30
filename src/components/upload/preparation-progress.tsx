@@ -35,12 +35,15 @@ export function PreparationProgress({ compact = false }: { compact?: boolean }) 
 
   if (!outcome) return null;
   // Kullanıcı zaten ilgili kaydın sayfasındaysa veya Yeni analiz hata uyarısını gösteriyorsa çift duyuru yapmaz.
-  if ((outcome.kind === "processing" || outcome.kind === "ready" || outcome.kind === "review") && location.pathname === `/app/analyses/${outcome.id}`) return null;
+  const linksToReport = outcome.kind === "processing" || outcome.kind === "ready" || outcome.kind === "review" || outcome.kind === "tracking-unavailable";
+  if (linksToReport && location.pathname === `/app/analyses/${outcome.id}`) return null;
   if (!compact && (outcome.kind === "failed" || outcome.kind === "cancelled")) return null;
 
   const isProcessing = outcome.kind === "processing";
   const isReady = outcome.kind === "ready";
   const isReview = outcome.kind === "review";
+  const trackingUnavailable = outcome.kind === "tracking-unavailable";
+  const needsAttention = isReview || trackingUnavailable;
   const isError = outcome.kind === "failed" || outcome.kind === "cancelled";
   const Icon = isProcessing ? LoaderCircle : isReady ? CheckCircle2 : AlertTriangle;
 
@@ -50,7 +53,9 @@ export function PreparationProgress({ compact = false }: { compact?: boolean }) 
       ? "Belgeleriniz hazır"
       : isReview
         ? "Bazı belgeler inceleme bekliyor"
-        : outcome.kind === "cancelled"
+        : trackingUnavailable
+          ? "Hazırlama durumu alınamadı"
+          : outcome.kind === "cancelled"
           ? "Hazırlama durduruldu"
           : "Belgeler hazırlanamadı";
 
@@ -60,16 +65,18 @@ export function PreparationProgress({ compact = false }: { compact?: boolean }) 
       ? t("Hazırlık özeti oluşturuldu. İsterseniz şimdi inceleyebilirsiniz.")
       : isReview
         ? t("Bazı dosyalar hazırlanamadı; hazır olanlarla devam etmek için açık onayınız gerekir.")
-        : t(outcome.message);
+        : trackingUnavailable
+          ? t("Kaydınızı açarak hazırlama durumunu kontrol edebilirsiniz.")
+          : t(outcome.message);
 
-  const actionPath = isProcessing || isReady || isReview ? `/app/analyses/${outcome.id}` : "/app/new-analysis";
+  const actionPath = linksToReport ? `/app/analyses/${outcome.id}` : "/app/new-analysis";
   const actionLabel = isProcessing
     ? "İşlemi izle"
     : isReady
       ? "Hazırlık özetini aç"
       : isReview
         ? "İncelemeyi aç"
-        : "Yeni analize dön";
+        : trackingUnavailable ? "Çalışmayı aç" : "Yeni analize dön";
 
   return (
     <section
@@ -77,7 +84,7 @@ export function PreparationProgress({ compact = false }: { compact?: boolean }) 
       className={`${compact ? "mb-5" : "mt-5"} rounded-2xl border p-4 ${
         isError
           ? "border-red-500/25 bg-red-500/[0.04]"
-          : isReview
+          : needsAttention
             ? "border-amber-500/25 bg-amber-500/[0.05]"
             : isProcessing
               ? "border-primary/15 bg-primary/[0.035] dark:border-secondary/20 dark:bg-secondary/[0.04]"
@@ -89,7 +96,7 @@ export function PreparationProgress({ compact = false }: { compact?: boolean }) 
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card ${
             isError
               ? "text-red-700 dark:text-red-300"
-              : isReview
+              : needsAttention
                 ? "text-amber-700 dark:text-amber-300"
                 : isProcessing
                   ? "text-primary dark:text-secondary"
