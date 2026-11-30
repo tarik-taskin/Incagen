@@ -7,6 +7,16 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### Furkan / Codex — TASK-0022, davetli beta açılış kanıtı
+
+- [x] Sahip: Furkan — 1–12. `924a17f` dal ve kapalı yayın kanıtı doğrulandı. Canlı envanter faturalama bağlantısı, bütçe HTTP 403, sıfır izleme politikası ve kanalı, TTL/lifecycle yokluğu ve yedi günlük soft delete durumunu gösterdi. Önceki altı dilli koşunun kabul ve ölçüm durumu güncel SHA’dan ayrı tutuldu.
+- [x] Sahip: Furkan — 13–26. `acceptance:check --launch` mekanik, insan, canlı eşlik, operasyon envanteri ve proje sahibinin kararını birlikte değerlendirir. Karar proje, SHA ve kabul manifestinin baytlarına bağlı. Eksik, kısmi, bekleyen, reddedilen ve hazır durumlar sınandı.
+- [x] Sahip: Furkan — 27–37. `--draft-all` altı vaka için onaysız özel taslak çıkarır. Mevcut kararlar ve düzenlemeler korunur. Eski SHA, hatalı taslak ve ölçümsüz vaka ayrı görünür. Yalıtılmış eski gerçek koşu kopyasında altı taslak doğrulandı.
+- [x] Sahip: Furkan — 38–44. Rapor provası Markdown biçimini, kayıtlı dili, hesap/birimi, fiziksel satırları ve XLSX sayfasını sınar. Bu kontrol iki Chromium görünümünde gerçek dosya indirmesiyle çalıştı. Excel prova amacı tarif edilen satır ve grup ortalamalarına eşlendi.
+- [x] Sahip: Furkan — 45. Lint, ön yüz/Functions ve script testleri, Python, iki derleme, 19 Firebase entegrasyonu, 107 Chromium testi ve üç mevcut platform atlaması doğrulandı.
+- [~] Sahip: Furkan — 46–50. Sır taraması, dal eşliği, GitHub Quality, kapalı yayın kanıtı ve güncel açılış engelleri.
+- [!] Sahip: Furkan — Gerçek sağlayıcı kabulü ve davetli açılış TASK-0013 kapsamında. Beklenen karar ve kanıt bütçe görünürlüğü, uyarı teslimi, saklama ve kohort.
+
 ### Furkan / Codex — TASK-0021, kesintiden dönüş ve kaynaklı rapor paylaşımı
 
 - [x] Sahip: Furkan — 1–8. Ortak hazırlık süresi ve sınır anı birim testlerinde doğrulandı. Aktif işin tekrar ve silme kuralları, aynı gün ve eski gün kota rezervasyonu Firebase emülatöründe geçti. Eski denemenin terminal yanıtı yalnız işlemi kendisi kaydettiğinde yayınlanır.
@@ -15,7 +25,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — 25–33. Markdown raporu amaç, kapsam, özet, metrik ve yöntem, bulgulara bağlı öneriler, sınırlamalar ve kaynakları içerir. Sıfır ve eksik değer ayrı kalır. CSV/XLSX indirmeleri iki Chromium görünümünde geçti.
 - [x] Sahip: Furkan — 34–42. Raporun kayıtlı dili, fiziksel satırlar, XLSX çalışma sayfası, eski CSV kayıt sırası, tekrar etmeyen dayanaklar ve metin kaçışı doğrulandı. Oturum veya rota uyuşmazlığında indirme engellenir. Kaynak doğrulaması başarısızsa kontrollü hata görünür.
 - [x] Sahip: Furkan — 43–47. Lint, 316 ön yüz, 198 Functions, 116 script, 52 Python ve 9 rapor testi geçti. İki derleme başarılı. Firebase entegrasyonu 19/19, Chromium 107 başarılı ve üç mevcut platform atlaması. Bağımsız Vite önbellekleri paralel tarayıcı koşularının birbirini etkilemesini engeller.
-- [~] Sahip: Furkan — 48–50. Stage sonrası sır taraması, aynı SHA'da GitHub Quality ve kapalı yayın doğrulaması.
+- [x] Sahip: Furkan — 48–50. `924a17f` üzerinde 398 dosyada sır bulgusu yok. Canlı Netlify 80 dosya ve yedi rota, aynı SHA’da beş Firebase ucu ve kapalı CSV/XLSX sentetik kabul doğrulandı. [Quality](https://github.com/tarik-taskin/Incagen/actions/runs/46458643941)
 
 ### Furkan / Codex — TASK-0020, hazırlık takibi ve GitHub kalite kapısı
 

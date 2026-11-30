@@ -42,9 +42,11 @@ INCAGEN_LIVE_MODEL_ACCEPTANCE=1 INCAGEN_ACCEPTANCE_ROUTE=synthetic \
   INCAGEN_ACCEPTANCE_URL=https://incagen.netlify.app node scripts/accept-tabular-cloud.mjs --smoke
 ```
 
-İlk gerçek CSV koşusu geçince `--smoke` kaldırılarak altı dilli mekanik paket alınabilir. Her vaka gerçek yükleme, hazırlık, kaynak satırı, iş rezervasyonu, aynı üretim Gemini adaptörü, saklanan sonuç, tekrar okuma ve temizlik kullanır. CSV ve XLSX raporlarının tarayıcıda açılması, kaynak indirmesinin SHA eşliği ve yenilemede yeni model isteği çıkmaması ayrıca doğrulanır. Altı vakalı mekanik koşuda en fazla altı model isteği vardır. İlk hatada koşu durur. Geçici claim bir kez başarısız olan vaka için yeni deneme hakkı vermez.
+İlk gerçek CSV koşusu geçince aynı SHA’nın `--smoke-evidence` diziniyle altı dilli mekanik paket alınabilir. Her vaka gerçek yükleme, hazırlık, kaynak satırı, iş rezervasyonu, aynı üretim Gemini adaptörü, saklanan sonuç, tekrar okuma ve temizlik kullanır. CSV ve XLSX raporlarının tarayıcıda açılması, kaynak indirmesinin SHA eşliği ve yenilemede yeni model isteği çıkmaması ayrıca doğrulanır. Markdown indirmesinde kaydedilmiş rapor dili, beklenen toplam veya ortalama, birim, fiziksel satır ve çalışma sayfası doğrulanır. Altı vakalı mekanik koşuda en fazla altı model isteği vardır. İlk hatada koşu durur. Geçici claim bir kez başarısız olan vaka için yeni deneme hakkı vermez.
 
 Bu kanıtla birlikte `npm run acceptance:check` çıktısındaki insan incelemesi ve operasyon koşulları açık kaldığı sürece genel analiz kapalıdır.
+
+[Açılış denetimi](TESTING.md#yerel-beta-kanıtını-kontrol-etme) mekanik kabulü ve insan incelemesini güncel canlı eşlikle birlikte doğrular. Operasyon envanteri bütçe ve izleme kurallarının varlığını gösterir. Bildirimin ulaştığı, silme davranışının kanıtlandığı, kohortun belirlendiği ve geri kapatmanın sınandığına ilişkin kararlar ayrıca kaydedilir. Karar dosyası SHA ve kabul manifestine bağlıdır.
 
 ## İnsan incelemesi kabul tablosu ve karar kaydı
 

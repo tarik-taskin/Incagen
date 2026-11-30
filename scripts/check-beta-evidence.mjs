@@ -1,9 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { verifyAcceptanceEvidence } from "./accept-tabular-cloud.mjs";
+import { verifyAcceptanceEvidence, verifySyntheticRelease } from "./accept-tabular-cloud.mjs";
 import { cloudRequest } from "./closed-backend.mjs";
 import { inspectBetaOperations } from "./check-beta-operations.mjs";
+import { draftLaunchDecision, inspectLaunchReadiness } from "./beta-launch-readiness.mjs";
 import { summarizeSingleRun, summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
+import { DEFAULT_SITE_URL } from "./verify-release.mjs";
 
 const fullCommit = /^[a-f0-9]{40}$/;
 // Her vaka için eksik, tutarsız ve gerçekten sıfır ölçümleri birbirinden ayırır.
@@ -53,6 +55,7 @@ export function inspectEvidence(directory, expectedCommit) {
     mode: evidence.mode ?? evidence.readOnlySummary?.mode ?? null,
     ...(evidence.route ? { route: evidence.route } : {}),
     gitCommit: evidence.gitCommit ?? null,
+    acceptanceSha256: evidence.acceptanceSha256 ?? null,
     commitMatched,
     reviews,
     closedChecks: evidence.verified ? evidence.closedChecks : [],
@@ -92,15 +95,32 @@ async function checkEvidence(args) {
       "expected-commit": { type: "string" },
       "require-ready": { type: "boolean" },
       "live-operations": { type: "boolean" },
+      "launch": { type: "boolean" },
+      "draft-launch": { type: "boolean" },
     },
   });
   const expectedCommit = values["expected-commit"];
+  const modes = ["live-operations", "launch", "draft-launch"].filter(mode => values[mode]);
   if (new Set(tokens.map(token => token.name)).size !== tokens.length
-    || !values.input?.trim() || (expectedCommit !== undefined && !fullCommit.test(expectedCommit))) {
+    || !values.input?.trim() || (expectedCommit !== undefined && !fullCommit.test(expectedCommit))
+    || modes.length > 1 || (modes.length > 0 && !expectedCommit)
+    || ((values.launch || values["draft-launch"]) && values["require-ready"])) {
     throw new Error("Kanıt dizini ve isteğe bağlı tam Git commit SHA’sı gereklidir.");
   }
 
   const report = values["live-operations"] ? await inspectCandidateOperations(values.input, expectedCommit) : inspectEvidence(values.input, expectedCommit);
+  if (values["draft-launch"]) {
+    console.log(JSON.stringify(draftLaunchDecision(values.input, report)));
+    return 0;
+  }
+  if (values.launch) {
+    const launch = await inspectLaunchReadiness(values.input, report, {
+      verifyRelease: commit => verifySyntheticRelease({ url: DEFAULT_SITE_URL }, commit),
+      readOperations: () => inspectBetaOperations(cloudRequest()),
+    });
+    console.log(JSON.stringify({ ...report, launch }, null, 2));
+    return launch.status === "ready" ? 0 : 1;
+  }
   console.log(JSON.stringify(report, null, 2));
   return report.mechanicalVerified && (!values["require-ready"] || report.evidenceReady) && report.operationRead !== "partial" ? 0 : 1;
 }

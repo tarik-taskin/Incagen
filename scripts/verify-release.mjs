@@ -159,7 +159,7 @@ export async function verifyLiveRoutes(baseUrl, manifest, options = {}) {
 }
 
 // Doğrulama salt okunurdur; yerel-only sonuç canlı yayın kabulü diye etiketlenmez.
-export async function runReleaseVerification(args = process.argv.slice(2), { cwd = process.cwd(), fetchFn = globalThis.fetch } = {}) {
+export async function runReleaseVerification(args = process.argv.slice(2), { cwd = process.cwd(), fetchFn = globalThis.fetch, log = console.log } = {}) {
   assert.ok(args.every(arg => arg === "--skip-live" || arg === "--invite-beta" || /^--site-url=.+$/.test(arg)), "Bilinmeyen seçenek; dirty-tree bypass desteklenmez.");
   const git = verifyGitStatus({ cwd }), directory = resolve(cwd, "dist");
   assert.equal(checkSourceCredentials({ cwd }).findings.length, 0, "Takip edilen kaynaklarda credential kalıbı bulundu; yayın reddedildi.");
@@ -172,8 +172,8 @@ export async function runReleaseVerification(args = process.argv.slice(2), { cwd
     Object.assign(result, await verifyLiveAssets(site, manifest, { fetchFn }), await verifyLiveRoutes(site, manifest, { fetchFn }));
     result.liveVerified = true;
   }
-  console.log(JSON.stringify(result));
-  console.log(live ? "Yerel paket ve canlı yayın dosya eşliği doğrulandı." : "Yalnız yerel paket doğrulandı; canlı yayın kontrol edilmedi.");
+  log(JSON.stringify(result));
+  log(live ? "Yerel paket ve canlı yayın dosya eşliği doğrulandı." : "Yalnız yerel paket doğrulandı; canlı yayın kontrol edilmedi.");
   return result;
 }
 

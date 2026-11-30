@@ -19,12 +19,17 @@ function hasExactFields(value, fields) {
     && Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
 }
 
-// Her iki işlem aynı kanıtı ve aynı bekleyen vakayı kullanır.
-function requireReviewCase(root, expectedCommit, caseId) {
-  assert.ok(typeof expectedCommit === "string" && commitSha.test(expectedCommit) && typeof caseId === "string" && caseId.trim().length,
-    "Tam Git SHA ve vaka kimliği gereklidir.");
+// İnceleme işlemleri yalnız beklenen revizyona ait doğrulanmış kanıtı kullanır.
+function requireReviewEvidence(root, expectedCommit) {
+  assert.ok(typeof expectedCommit === "string" && commitSha.test(expectedCommit), "Tam Git SHA gereklidir.");
   const evidence = verifyAcceptanceEvidence(root, { expectedCommit });
   assert.ok(evidence.verified, "Koşu kanıtı beklenen revizyon için doğrulanamadı.");
+  return evidence;
+}
+
+// Tek rapor işlemleri bekleyen vaka ile sınırlıdır.
+function requireReviewCase(root, expectedCommit, caseId) {
+  const evidence = requireReviewEvidence(root, expectedCommit);
   const entry = evidence.verifiedReports.find(item => item.caseId === caseId);
   const review = evidence.reviews.find(item => item.caseId === caseId);
   assert.ok(entry && review?.status === "pending", "Vaka bulunamadı veya karar zaten kaydedilmiş.");
@@ -46,25 +51,51 @@ function withReviewLock(input, write) {
   finally { closeSync(descriptor); unlinkSync(lock); }
 }
 
-// Doğrulanmış rapor için onaysız ve özel bir taslak çıkarır. Aynı dosya üzerine yazılmaz.
+// Özel dosyaya önceden işaretlenmiş karar veya ölçüt yazmadan bir inceleme taslağı çıkarır.
+function writeDraft(root, evidence, entry, allowExisting = false) {
+  const decisionFile = `${entry.humanReviewFile.slice(0, -5)}.draft.json`;
+  const pending = createHumanReviewRecord(entry);
+  const draft = Object.fromEntries(decisionFields.map(field => [field, pending[field]]));
+  const usage = summarizeSingleRun(evidence.runs.find(run => run.caseId === entry.caseId));
+  const measurement = inspectMeasurement(usage);
+  let status = "pending";
+  try { writePrivateJson(join(root, decisionFile), draft, { createOnly: true }); }
+  catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+    if (!allowExisting) throw new Error("Bu vaka için zaten bir inceleme taslağı var.");
+    try {
+      const { value } = readEvidenceJson(root, decisionFile, "Mevcut inceleme taslağı");
+      status = hasExactFields(value, decisionFields) && value.reportSha256 === entry.reportSha256
+        ? "existing" : "conflict";
+    } catch {
+      status = "conflict";
+    }
+  }
+  return { caseId: entry.caseId, locale: entry.locale, format: entry.format, gitCommit: evidence.gitCommit,
+    reportFile: entry.reportFile, decisionFile, status, measurementStatus: usage.measurementStatus,
+    measurement: measurement.ready
+      ? { calculationMs: usage.calculationMs, modelMs: usage.modelMs, totalDurationMs: usage.totalDurationMs, totalTokens: usage.usage.totalTokens }
+      : null };
+}
+
+// Tek raporun incelemesini hazırlamak için eski komut davranışını korur.
 export function draftBetaReview({ input, expectedCommit, caseId }) {
   return withReviewLock(input, root => {
-    const { evidence, entry, pending } = requireReviewCase(root, expectedCommit, caseId);
-    const decisionFile = `${entry.humanReviewFile.slice(0, -5)}.draft.json`;
-    const draft = Object.fromEntries(decisionFields.map(field => [field, pending[field]]));
-    const run = evidence.runs.find(run => run.caseId === caseId);
-    const usage = summarizeSingleRun(run);
-    const measurement = inspectMeasurement(usage);
-    try { writePrivateJson(join(root, decisionFile), draft, { createOnly: true }); }
-    catch (error) {
-      if (error?.code === "EEXIST") throw new Error("Bu vaka için zaten bir inceleme taslağı var.");
-      throw error;
-    }
-    return { caseId, locale: entry.locale, format: entry.format, gitCommit: evidence.gitCommit,
-      reportFile: entry.reportFile, decisionFile, status: "pending", measurementStatus: usage.measurementStatus,
-      measurement: measurement.ready
-        ? { calculationMs: usage.calculationMs, modelMs: usage.modelMs, totalDurationMs: usage.totalDurationMs, totalTokens: usage.usage.totalTokens }
-        : null };
+    const { evidence, entry } = requireReviewCase(root, expectedCommit, caseId);
+    return writeDraft(root, evidence, entry);
+  });
+}
+
+// Aynı kilit altında bütün bekleyen vakaları hazırlar ve mevcut karar ve taslakları korur.
+export function draftAllBetaReviews({ input, expectedCommit }) {
+  return withReviewLock(input, root => {
+    const evidence = requireReviewEvidence(root, expectedCommit);
+    assert.equal(evidence.mode, "full", "Toplu taslak için altı vakalı tam kabul gerekli.");
+    const reviews = evidence.verifiedReports.map(entry => {
+      const review = evidence.reviews.find(item => item.caseId === entry.caseId);
+      return review.status === "pending" ? writeDraft(root, evidence, entry, true) : review;
+    });
+    return { gitCommit: evidence.gitCommit, status: reviews.some(review => review.status === "conflict") ? "conflict" : "prepared", reviews };
   });
 }
 
@@ -95,7 +126,14 @@ function main(args) {
     case: { type: "string" },
     "decision-file": { type: "string" },
     draft: { type: "boolean" },
+    "draft-all": { type: "boolean" },
   } });
+  if (values["draft-all"]) {
+    assert.ok(tokens.length === 3 && new Set(tokens.map(token => token.name)).size === 3
+      && values.input?.trim() && values["expected-commit"]?.trim(),
+    "Toplu taslak için yalnız --input, --expected-commit ve --draft-all kullanılır.");
+    return draftAllBetaReviews({ input: values.input, expectedCommit: values["expected-commit"] });
+  }
   assert.ok(tokens.length === 4 && new Set(tokens.map(token => token.name)).size === 4
     && [values.input, values["expected-commit"], values.case].every(value => value?.trim())
     && (values.draft === true || values["decision-file"]?.trim()),
@@ -105,7 +143,11 @@ function main(args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { console.log(JSON.stringify(main(process.argv.slice(2)))); }
+  try {
+    const result = main(process.argv.slice(2));
+    console.log(JSON.stringify(result));
+    if (result.status === "conflict") process.exitCode = 1;
+  }
   catch (error) {
     console.error(JSON.stringify({ status: "failed",
       reason: error?.code && error.code !== "ERR_ASSERTION" ? "İnceleme dosyası okunamadı veya yazılamadı." : error?.message }));

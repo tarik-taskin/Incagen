@@ -19,6 +19,42 @@ const locales = ["tr", "en", "de", "es", "zh", "ar"];
 const closedFormats = ["csv", "xlsx"];
 const analysisFailures = new Set(["invalid-data", "invalid-number-format", "currency-precision", "invalid-measure", "invalid-group", "empty-table", "row-limit", "scope-limit", "configuration", "provider", "provider-busy", "provider-rate-limit", "validation", "timeout"]);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const catalogs = new Map();
+
+// İndirilen dosyayı arayüzün dili yerine saklanan raporun diline ve bağımsız sentetik cevaba bağlar.
+export function assertSyntheticMarkdown(markdown, input, locale, aggregateLabel) {
+  assert.ok(locales.includes(locale), "Markdown report locale is unsupported.");
+  if (!catalogs.has(locale)) {
+    catalogs.set(locale, JSON.parse(readFileSync(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), "utf8")));
+  }
+  const catalog = catalogs.get(locale);
+  assert.ok(markdown.startsWith(`# ${catalog["Analiz raporu"]}\n`), "Markdown report language differs.");
+  const metricsStart = markdown.indexOf(`\n## ${catalog["Rapor metrikleri"]}\n\n`);
+  const metricsEnd = markdown.indexOf(`\n## ${catalog["Bulgular"]}\n`, metricsStart);
+  assert.ok(metricsStart >= 0 && metricsEnd > metricsStart, "Markdown metrics section is missing.");
+  const aggregatePrefix = `- \` ${aggregateLabel} \` · ${input.total} · \` ${input.selection.unit} \` (`;
+  assert.ok(typeof aggregateLabel === "string" && aggregateLabel.length > 0
+    && markdown.slice(metricsStart, metricsEnd).split("\n").some(line => line.startsWith(aggregatePrefix)),
+  "Markdown aggregate or unit differs.");
+  const marker = `\n## ${catalog["Kaynaklar"]}\n\n`;
+  const sourceStart = markdown.lastIndexOf(marker);
+  assert.ok(sourceStart > metricsEnd, "Markdown sources section is missing.");
+  const lines = markdown.slice(sourceStart + marker.length).trim().split("\n");
+  const locationPrefix = `\` ${input.name} \` · ${input.selection.sheet ? `\` ${input.selection.sheet} \` · ` : ""}${catalog["Dosya satırı"]} `;
+  const seen = new Set();
+  const rows = new Set();
+  for (const [index, line] of lines.entries()) {
+    const prefix = `${index + 1}. ${locationPrefix}`;
+    assert.ok(line.startsWith(prefix), "Markdown source file or worksheet differs.");
+    const match = /^(\d+)(?:–(\d+))?$/.exec(line.slice(prefix.length));
+    assert.ok(match && !seen.has(match[0]), "Markdown source range is invalid or repeated.");
+    seen.add(match[0]);
+    const first = Number(match[1]), last = Number(match[2] ?? match[1]);
+    assert.ok(first >= 2 && last >= first && last <= input.rows + 1, "Markdown physical source row is outside the selected table.");
+    for (let row = first; row <= last; row += 1) rows.add(row);
+  }
+  assert.equal(rows.size, input.rows, "Markdown physical source coverage is incomplete.");
+}
 
 // Kapalı, ön kontrol ve ücretli kabul ayrı opt-in gerektirir. Ücretli koşu yalnız yerel arayüz veya dağıtım önizlemesini kabul eder.
 export function configuration(mode, env = process.env, readEnvFile = () => readFileSync(".env.cloud-preview.local", "utf8")) {
@@ -509,10 +545,13 @@ export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
   const root = resolve(outputDirectory);
   const failed = error => ({ verified: false, status: "failed", legacy: false, errors: [error], verifiedReports: [] });
   let acceptance;
+  let acceptanceSha256;
   let runs;
   try {
     if (!existsSync(root) || !lstatSync(root).isDirectory()) return failed("Kabul kanıt dizini bulunamadı veya geçersiz.");
-    acceptance = readEvidenceJson(root, "acceptance.json", "acceptance.json").value;
+    const manifest = readEvidenceJson(root, "acceptance.json", "acceptance.json");
+    acceptance = manifest.value;
+    acceptanceSha256 = createHash("sha256").update(manifest.bytes).digest("hex");
     if (!acceptance || typeof acceptance !== "object" || Array.isArray(acceptance)) return failed("acceptance.json bir nesne olmalıdır.");
     const legacy = acceptance.schemaVersion === undefined || acceptance.schemaVersion === 1;
     runs = legacy && !existsSync(join(root, "runs.json")) ? [] : readEvidenceJson(root, "runs.json", "runs.json").value;
@@ -630,6 +669,7 @@ export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
     status: verified ? "verified" : "failed",
     legacy: false,
     gitCommit: commitIsValid ? acceptance.gitCommit : null,
+    acceptanceSha256: verified ? acceptanceSha256 : null,
     mode: acceptance.mode,
     ...(acceptance.route ? { route: acceptance.route } : {}),
     reportCount: acceptance.reports.length,
@@ -697,6 +737,11 @@ async function checkBrowser(account, baseURL, { closed, outputDirectory, format 
     assert.equal(createHash("sha256").update(readFileSync(await download.path())).digest("hex"), expectedHash);
     await page.keyboard.press("Escape"); await page.reload(); await report.waitFor({ timeout: 30000 });
     assert.match(await report.innerText(), expectedMetric);
+    const markdownDownload = page.waitForEvent("download", { timeout: 30000 });
+    await report.getByRole("button", { name: "Raporu indir (.md)", exact: true }).click();
+    const markdown = await markdownDownload;
+    assert.equal(markdown.suggestedFilename(), "incagen-analysis-report.md");
+    assertSyntheticMarkdown(exactUtf8.decode(readFileSync(await markdown.path())), input, account.reportLocale, account.aggregateLabel);
     assert.equal(modelRequests, 0, "Stored report viewing must not start another model call.");
     await page.screenshot({ path: join(outputDirectory, format === "csv" ? "report.png" : "report-xlsx.png"), fullPage: true });
     console.log(JSON.stringify({ browser: "real-source-report-reload", format, modelRequests, status: "passed" }));
@@ -712,7 +757,7 @@ export async function verifySyntheticRelease(config, gitCommit, deps = {}) {
   const { workerOrigin } = inspectClosedEnvironment(readClosedEnv());
 
   const [frontResult, backendResult, diagnosticResult] = await Promise.all([
-    Promise.resolve().then(() => verifyFront([`--site-url=${config.url}`])).then(
+    Promise.resolve().then(() => verifyFront([`--site-url=${config.url}`], { log: () => {} })).then(
       value => ({ ok: true, value }),
       () => ({ ok: false, reason: "frontend-verification-failed" }),
     ),
@@ -928,7 +973,6 @@ async function main(args) {
         assert.equal(claims.incagenDeveloper, undefined);
         await checkAdmission("closed", catalog.access, request, ordinaryStart);
         assert.equal((await getDoc(doc(getFirestore(account.app), `users/${account.uid}/analyses/${created.id}`))).data().ai, undefined);
-        account.sourceSha256 = sourceSha256;
       }
       const start = synthetic ? async () => (await call(account, "checkGemini", { syntheticReportId: created.id })).data
         : () => ordinaryStart(request);
@@ -969,15 +1013,18 @@ async function main(args) {
       results.push(usageRecord({ runId, gitCommit, caseId, locale, format, sourceSha256, reportFile, reportSha256, job, passed: true }));
       reports.push({ runId, gitCommit, caseId, format, locale, sourceSha256, reportId: created.id, reportFile, reportSha256, humanReviewFile, status: "completed" });
       writePrivateJson(join(outputDirectory, "runs.json"), results);
-      if (!browserAccounts.has(format)) browserAccounts.set(format, account);
+      if (!browserAccounts.has(format)) {
+        browserAccounts.set(format, { ...account, sourceSha256, reportLocale: locale,
+          aggregateLabel: artifact.result.metrics.find(metric => metric.id === "aggregate").label });
+      }
       console.log(JSON.stringify({ phase: "real-model-passed", run: index + 1, locale, aggregate: input.total, durationMs: job.durationMs, tokens: job.usage.totalTokens }));
     }
-    if (synthetic) {
-      for (const [format, account] of browserAccounts) await checkBrowser(account, config.url, { closed, outputDirectory, format });
-    } else await checkBrowser(accounts[0], config.url, { closed, outputDirectory });
     if (closed) {
+      await checkBrowser(accounts[0], config.url, { closed, outputDirectory });
       for (const check of closedChecks) check.browserVerified = true;
       console.log(JSON.stringify({ phase: "closed-rollout", formats: closedFormats, paidJobReserved: false, modelCalls: 0, status: "passed" }));
+    } else {
+      for (const [format, account] of browserAccounts) await checkBrowser(account, config.url, { closed, outputDirectory, format });
     }
   } catch (error) { failure = error; }
   finally {

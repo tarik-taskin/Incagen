@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   acceptanceMode,
+  assertSyntheticMarkdown,
   checkAdmission,
   checkResult,
   configuration,
@@ -27,11 +29,31 @@ import {
   writePendingHumanReviewFile,
   writeVerifiedReportFile,
 } from "./accept-tabular-cloud.mjs";
-import { callerIdentity, selectedFunctions } from "./closed-backend.mjs";
+import { callerIdentity, project, selectedFunctions } from "./closed-backend.mjs";
 import { inspectCandidateOperations, inspectEvidence } from "./check-beta-evidence.mjs";
-import { draftBetaReview, recordBetaReview } from "./record-beta-review.mjs";
+import { draftAllBetaReviews, draftBetaReview, recordBetaReview } from "./record-beta-review.mjs";
+import { draftLaunchDecision, inspectLaunchReadiness } from "./beta-launch-readiness.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
+
+const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
+
+test("keeps the production synthetic grant and CLI fixture aligned for both formats", async () => {
+  const { trialFixtures, assertSyntheticSource } = requireFunctions("./lib/analysis/tabular-acceptance");
+  for (const format of ["csv", "xlsx"]) {
+    const expected = await fixture(format);
+    const server = trialFixtures[format];
+    const sha256 = createHash("sha256").update(expected.bytes).digest("hex");
+    const source = { id: "file-0", name: expected.name, sha256, size: expected.bytes.length };
+    const grant = { format, sha256 };
+    const record = { title: "Synthetic service analysis", objective: expected.objective, report: { sources: [source] } };
+    assert.deepEqual(server.selection, expected.selection);
+    assert.equal(server.aggregate, expected.total);
+    assert.deepEqual(server.cells, expected.previews.find(table => table.sheet === expected.selection.sheet).values);
+    assert.doesNotThrow(() => assertSyntheticSource(grant, source, record));
+    assert.throws(() => assertSyntheticSource(grant, source, { ...record, objective: "Different objective" }));
+  }
+});
 
 // Kazanılan test kanıtı için kaynak baytlarını koruyan kısa bir rapor hazırlar.
 async function example(format) {
@@ -1042,4 +1064,125 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
   assert.equal(ready.smokeGate.route, "synthetic-report");
   assert.equal(frontendReads, 1);
   assert.equal(verifyPriorSyntheticSmokeEvidence(validSmoke, gitCommit).gitCommit, gitCommit);
+});
+
+test("batch review drafts preserve decided reports, edits, conflicts and revision binding", async t => {
+  const { directory, gitCommit, reports } = await reviewEvidence(t, "full");
+  completeReview(directory, reports[0]);
+  const input = { input: directory, expectedCommit: gitCommit };
+  assert.throws(() => draftAllBetaReviews({ ...input, expectedCommit: "f".repeat(40) }), /revizyon/);
+  const first = draftAllBetaReviews(input);
+  assert.equal(first.status, "prepared");
+  assert.equal(first.reviews.length, 6);
+  assert.equal(first.reviews[0].status, "approved");
+  const drafts = first.reviews.slice(1);
+  assert.ok(drafts.every(review => review.status === "pending" && review.measurement.totalTokens > 0));
+  const path = join(directory, drafts[0].decisionFile);
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(saved.decision, "pending");
+  assert.ok(Object.values(saved.criteria).every(value => value === "pending"));
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  writePrivateJson(path, { ...saved, reviewerNote: "Unsubmitted human notes" });
+  const cli = spawnSync(process.execPath, ["scripts/record-beta-review.mjs", "--input", directory, "--expected-commit", gitCommit, "--draft-all"], { encoding: "utf8" });
+  assert.equal(cli.status, 0);
+  assert.equal(JSON.parse(cli.stdout).reviews[1].status, "existing");
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).reviewerNote, "Unsubmitted human notes");
+  writePrivateJson(path, { ...saved, reportSha256: "f".repeat(64) });
+  assert.equal(draftAllBetaReviews(input).status, "conflict");
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).reportSha256, "f".repeat(64));
+});
+
+test("strict launch combines deployment parity, live operations, review evidence and explicitly recorded decisions", async t => {
+  const { directory, gitCommit, reports } = await reviewEvidence(t, "full");
+  const read = () => inspectEvidence(directory, gitCommit);
+  const draft = draftLaunchDecision(directory, read());
+  const file = join(directory, draft.fileName);
+  const owner = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(owner.project, project);
+  assert.equal(owner.acceptanceSha256, read().acceptanceSha256);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.throws(() => draftLaunchDecision(directory, read()), { code: "EEXIST" });
+
+  const checks = {
+    billing: { status: "observed", billingEnabled: true, withBoth: 1 },
+    monitoringPolicies: { status: "observed", withEnabledChannel: 3 },
+    monitoringChannels: { status: "observed", enabled: 1 },
+    firestoreTtl: { status: "observed", activeFields: 1 },
+    storageLifecycle: { status: "observed", deleteRules: 1, softDeleteSeconds: 604800 },
+  };
+  const deps = { verifyRelease: async sha => ({ status: "ready", gitCommit: sha }), readOperations: async () => ({ project, checks }),
+    now: Date.parse("2026-12-01T00:00:00.000Z") };
+  const launch = (overrides = {}) => inspectLaunchReadiness(directory, read(), { ...deps, ...overrides });
+  const pending = await launch();
+  assert.ok(pending.blockers.includes("pending-human-review") && pending.blockers.includes("cohort-approval-pending"));
+  for (const report of reports) completeReview(directory, report);
+  const evidenceOnly = read();
+  assert.equal(evidenceOnly.evidenceReady, true);
+  assert.equal((await launch()).status, "blocked");
+
+  const approval = { decision: "approved", reference: "OPS-022", decidedAt: "2026-11-30T21:00:00.000Z" };
+  const approved = { ...owner, checks: Object.fromEntries(draft.checks.map(name => [name, approval])) };
+  writePrivateJson(file, approved);
+  assert.deepEqual(await launch(), { status: "ready", release: "verified", operations: "observed", decision: "approved", blockers: [] });
+  const unhealthy = await launch({
+    verifyRelease: async () => ({ status: "ready", gitCommit: "b".repeat(40) }),
+    readOperations: async () => ({ project, checks: {
+      ...checks, billing: { status: "unreadable", httpStatus: 403 },
+      monitoringPolicies: { status: "observed", withEnabledChannel: 2 },
+      storageLifecycle: { status: "missing" },
+    } }),
+  });
+  assert.deepEqual(unhealthy.blockers, ["closed-release-unverified", "budget-unverified", "monitoring-unverified", "retention-unverified"]);
+  const wrongProject = await launch({ readOperations: async () => ({ project: "other-test-project", checks }) });
+  assert.deepEqual(wrongProject.blockers, ["operations-unreadable"]);
+  const readFailure = await launch({ verifyRelease: async () => { throw new Error("non-public service detail"); } });
+  assert.deepEqual(readFailure.blockers, ["closed-release-unverified"]);
+  assert.ok(!JSON.stringify(readFailure).includes("non-public"));
+
+  writePrivateJson(file, { ...approved, checks: { ...approved.checks, "cohort-approval": { ...approval, decision: "blocked" } } });
+  assert.deepEqual((await launch()).blockers, ["cohort-approval-blocked"]);
+  for (const tampered of [
+    { ...approved, project: "other-test-project" }, { ...approved, gitCommit: "1".repeat(40) },
+    { ...approved, acceptanceSha256: "2".repeat(64) }, { ...approved, unrecognized: true },
+    { ...approved, checks: { ...approved.checks, "cohort-approval": { ...approval, decidedAt: "2026-12-02T00:00:00.000Z" } } },
+  ]) {
+    writePrivateJson(file, tampered);
+    assert.deepEqual((await launch()).blockers, ["launch-decision-invalid"]);
+  }
+  const invalid = await inspectLaunchReadiness(directory, inspectEvidence(directory, "f".repeat(40)), {
+    verifyRelease: () => assert.fail("unexpected release verification"),
+    readOperations: () => assert.fail("unexpected cloud inventory"),
+  });
+  assert.equal(invalid.release, "skipped");
+  assert.deepEqual(invalid.blockers, ["invalid-evidence"]);
+  const strict = checkEvidenceCli(directory, "--expected-commit", "f".repeat(40), "--launch");
+  assert.equal(strict.exitCode, 1);
+  assert.equal(strict.output.launch.status, "blocked");
+});
+
+test("Markdown verifies saved language, aggregate, unit, physical lines and worksheet", async () => {
+  for (const [format, locale, headline, metrics, findings, sources, fileLine] of [
+    ["csv", "tr", "Analiz raporu", "Rapor metrikleri", "Bulgular", "Kaynaklar", "Dosya satırı"],
+    ["xlsx", "en", "Analysis report", "Report metrics", "Findings", "Sources", "File line"],
+  ]) {
+    const input = await fixture(format);
+    const label = "Total selected measure";
+    const scope = input.selection.sheet ? "` " + input.selection.sheet + " ` · " : "";
+    const prefix = "` " + input.name + " ` · " + scope + fileLine + " ";
+    const markdown = [
+      "# " + headline, "", "## " + metrics, "",
+      "- ` " + label + " ` · " + input.total + " · ` " + input.selection.unit + " ` (1)",
+      "", "## " + findings, "", "## " + sources, "", "1. " + prefix + "2–" + (input.rows + 1), "",
+    ].join("\n");
+    const assertReport = value => assertSyntheticMarkdown(value, input, locale, label);
+    assert.doesNotThrow(() => assertReport(markdown));
+    assert.throws(() => assertReport(markdown.replace(headline, "Other language")), /language/);
+    assert.throws(() => assertReport(markdown.replace(input.selection.unit, "GBP")), /aggregate or unit/);
+    assert.throws(() => assertReport(markdown.replace(input.total, 999)), /aggregate or unit/);
+    assert.throws(() => assertReport(markdown.replace(input.name, "other.csv")), /file or worksheet/);
+    assert.throws(() => assertReport(markdown.replace("2–", "1–")), /physical source row/);
+    assert.throws(() => assertReport(markdown.replace("2–", "3–")), /coverage/);
+    assert.throws(() => assertReport(markdown + "2. " + prefix + "2–" + (input.rows + 1)), /repeated/);
+    if (format === "xlsx") assert.throws(() => assertReport(markdown.replace("Services", "Out of scope")), /worksheet/);
+  }
 });

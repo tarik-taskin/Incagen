@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { assertSyntheticMarkdown } from "../scripts/accept-tabular-cloud.mjs";
 import { chooseLanguage, setTheme } from "./ui-helpers";
 import tr from "../src/i18n/locales/tr.json" with { type: "json" };
 import en from "../src/i18n/locales/en.json" with { type: "json" };
@@ -205,7 +206,7 @@ test("çok sayfalı Excel'de önizleme, satır ağırlıklı ortalama, sayfa kay
   }));
   await expect(report).toContainText("Hizmetler");
   const markdown = await downloadMarkdown(page, "Raporu indir (.md)");
-  expect(markdown).toContain("` hizmet-gelir.xlsx ` · ` Hizmetler ` · Dosya satırı 2–5");
+  assertSyntheticMarkdown(markdown, { name: "hizmet-gelir.xlsx", rows: 4, total: 40, selection: { sheet: "Hizmetler", unit: "EUR" } }, "tr", aggregate!.label);
   expect(markdown).not.toContain("999999");
   expect(markdown).not.toContain("Kapsam Dışı");
 

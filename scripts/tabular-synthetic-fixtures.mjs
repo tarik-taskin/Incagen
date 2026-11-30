@@ -38,7 +38,7 @@ export function tabularFixtureContract(kind) {
     total: 40,
     points: [["B", 90], ["A", 15]],
     selection: { sheet: "Services", valueColumn: 1, groupColumn: 0, aggregation: "mean", numberFormat: "plain", unit: "EUR" },
-    objective: "Compare the unweighted average amount per team on the Services worksheet. Explain which business conclusions need additional evidence.",
+    objective: "Compare the mean amount across all selected rows and within each team on the Services worksheet. Explain which business conclusions need additional evidence.",
   };
 }
 

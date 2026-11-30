@@ -20,7 +20,7 @@ export const trialFixtures = {
     measure: "NetRevenue", group: "Service", selection: { ...commonSelection, sheet: null, aggregation: "sum", unit: "USD" },
     cells: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]],
     aggregate: 19000.5, rows: [2, 3, 4, 5], groups: [{ label: "Cloud", value: 11500, rows: [2, 3] }, { label: "Consulting", value: 7500.5, rows: [4, 5] }] },
-  xlsx: { name: "synthetic-service-teams.xlsx", objective: "Compare the unweighted average amount per team on the Services worksheet. Explain which business conclusions need additional evidence.",
+  xlsx: { name: "synthetic-service-teams.xlsx", objective: "Compare the mean amount across all selected rows and within each team on the Services worksheet. Explain which business conclusions need additional evidence.",
     measure: "Amount", group: "Team", selection: { ...commonSelection, sheet: "Services", aggregation: "mean", unit: "EUR" },
     cells: [["A", 10], ["A", 20], ["B", 90]],
     aggregate: 40, rows: [2, 3, 4], groups: [{ label: "B", value: 90, rows: [4] }, { label: "A", value: 15, rows: [2, 3] }] },
