@@ -5,8 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { runIsolated } from "./run-emulator-tests.mjs";
+import { emulatorTestCommand, runIsolated } from "./run-emulator-tests.mjs";
 import { emulatorPorts } from "../src/lib/emulator-ports.ts";
+
+test("the default suite and fixed desktop, mobile and tabular selections retain zero retries", () => {
+  const full = "npm run test:e2e -- --workers=1 --retries=0";
+  assert.equal(emulatorTestCommand(["browser"]), full);
+  assert.equal(emulatorTestCommand(["browser", "--desktop"]), `${full} --project=desktop-chromium`);
+  assert.equal(emulatorTestCommand(["browser", "--mobile"]), `${full} --project=mobile-chromium`);
+  assert.equal(emulatorTestCommand(["browser", "--tabular"]), `${full} e2e/tabular-analysis.spec.ts`);
+  assert.equal(emulatorTestCommand(["integration"]), "node --test integration/*.test.mjs");
+  for (const args of [["integration", "--mobile"], ["browser", "--desktop", "--mobile"], ["browser", "--project=custom"], ["constructor"]]) {
+    assert.throws(() => emulatorTestCommand(args), /Choose integration/);
+  }
+});
 
 test("uses existing default ports or validates an isolated loopback block", () => {
   assert.deepEqual(emulatorPorts(), { auth: 9099, firestore: 8080, storage: 9199, functions: 5001, hub: 4400, logging: 4500, web: 4173,

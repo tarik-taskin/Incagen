@@ -49,16 +49,21 @@ export async function runIsolated(command, args, { env = process.env, stdio = "i
   }
 }
 
-// Sadece sabit demo proje/test komutlarını çalıştırır; gerçek buluta veya kullanıcı girdili kabuk komutuna yönelmez.
-async function main() {
+// Masaüstü ve mobil aynı probu bağımsız koşabilir. CLI değeri kabuğa aktarılmaz.
+export function emulatorTestCommand(args) {
   const commands = { browser: "npm run test:e2e -- --workers=1 --retries=0", integration: "node --test integration/*.test.mjs" };
-  const [mode, option, ...unexpected] = process.argv.slice(2);
+  const browserOptions = { "--tabular": "e2e/tabular-analysis.spec.ts", "--desktop": "--project=desktop-chromium", "--mobile": "--project=mobile-chromium" };
+  const [mode, option, ...unexpected] = args;
   const baseCommand = Object.hasOwn(commands, mode) ? commands[mode] : undefined;
-  const tabularOnly = mode === "browser" && option === "--tabular";
-  if (!baseCommand || unexpected.length || (option !== undefined && !tabularOnly)) {
-    throw new Error("Choose integration, browser or browser --tabular.");
+  if (!baseCommand || unexpected.length || (option !== undefined && (mode !== "browser" || !Object.hasOwn(browserOptions, option)))) {
+    throw new Error("Choose integration or browser [--desktop | --mobile | --tabular].");
   }
-  const command = tabularOnly ? `${baseCommand} e2e/tabular-analysis.spec.ts` : baseCommand;
+  return option === undefined ? baseCommand : `${baseCommand} ${browserOptions[option]}`;
+}
+
+// Sadece sabit demo proje/test komutlarını ve koşuya özel emülatör ayarlarını kullanır.
+async function main() {
+  const command = emulatorTestCommand(process.argv.slice(2));
   const cli = fileURLToPath(new URL("../node_modules/firebase-tools/lib/bin/firebase.js", import.meta.url));
   const base = process.env.INCAGEN_TEST_PORT_BASE;
   const ports = emulatorPorts(base);

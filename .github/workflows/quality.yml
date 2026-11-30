@@ -14,35 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
-    name: Lint, test, build and browser checks
+  core:
+    name: Lint, build and Firebase integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-
+    timeout-minutes: 18
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v6
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - name: Check tracked sources for credentials
-        run: npm run check:secrets
-
-      - name: Install dependencies
-        run: npm ci && npm --prefix functions ci
+      - uses: ./.github/actions/quality-runtime
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high && npm --prefix functions audit --omit=dev --audit-level=high
-
-      - name: Set up Java for Firebase emulators
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
 
       - name: Run lint
         id: lint
@@ -54,51 +38,65 @@ jobs:
 
       - name: Validate Python extraction and source contract
         id: python_tests
-        run: |
-          python3 -m venv python/.venv
-          python/.venv/bin/python -m pip install --require-hashes -r python/requirements.lock
-          npm run build:functions
-          npm run test:python
+        run: npm run test:python
 
       - name: Build production bundle
         id: build
         run: npm run build
 
-      - name: Install Chromium
-        id: chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run browser and accessibility tests
-        id: browser_tests
-        run: npm run test:local
-
       - name: Run Firebase security and lifecycle tests
         id: integration_tests
         run: npm run test:integration
 
-      - name: Collect sanitized failure evidence
-        id: failure_evidence
+      - name: Record the first failed core check
         if: ${{ !cancelled() && failure() }}
+        env:
+          LINT: ${{ steps.lint.outcome }}
+          UNIT_TESTS: ${{ steps.unit_tests.outcome }}
+          PYTHON_TESTS: ${{ steps.python_tests.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          INTEGRATION: ${{ steps.integration_tests.outcome }}
         run: |
-          FAILED_STEP="unknown"
-          for name_pair in \
-            "lint:${{ steps.lint.outcome }}" \
-            "unit_tests:${{ steps.unit_tests.outcome }}" \
-            "python_tests:${{ steps.python_tests.outcome }}" \
-            "build:${{ steps.build.outcome }}" \
-            "chromium:${{ steps.chromium.outcome }}" \
-            "browser_tests:${{ steps.browser_tests.outcome }}" \
-            "integration_tests:${{ steps.integration_tests.outcome }}"; do
-            step_key="${name_pair%%:*}"
-            step_outcome="${name_pair#*:}"
-            if [ "$step_outcome" = "failure" ]; then
-              FAILED_STEP="$step_key"
+          failed_step=setup_or_audit
+          for outcome in "lint:$LINT" "unit_tests:$UNIT_TESTS" "python_tests:$PYTHON_TESTS" "build:$BUILD" "integration_tests:$INTEGRATION"; do
+            if [[ "${outcome#*:}" == failure ]]; then
+              failed_step="${outcome%%:*}"
               break
             fi
           done
+          printf '## Core check failed\n\nStep: `%s`\n' "$failed_step" >> "$GITHUB_STEP_SUMMARY"
+
+  browser:
+    name: Browser and accessibility (${{ matrix.platform }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [desktop, mobile]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/quality-runtime
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser and accessibility tests
+        id: browser_tests
+        env:
+          TEST_PLATFORM: ${{ matrix.platform }}
+        run: npm run test:local -- "--$TEST_PLATFORM"
+
+      - name: Collect sanitized failure evidence
+        id: failure_evidence
+        if: ${{ !cancelled() && steps.browser_tests.outcome == 'failure' }}
+        run: |
           evidence_dir="$(mktemp -d "$RUNNER_TEMP/incagen-evidence.XXXXXXXX")"
           node scripts/collect-ci-evidence.mjs \
-            --failed-step "$FAILED_STEP" \
+            --failed-step browser_tests \
             --playwright-json test-results/playwright-report.json \
             --results-dir test-results \
             --out-dir "$evidence_dir"
@@ -106,10 +104,25 @@ jobs:
           echo "dir=$evidence_dir" >> "$GITHUB_OUTPUT"
 
       - name: Upload sanitized failure summary and allowlisted public screenshots
-        if: ${{ !cancelled() && failure() && steps.failure_evidence.outputs.dir != '' }}
+        if: ${{ !cancelled() && steps.failure_evidence.outputs.dir != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: quality-failure-evidence
+          name: quality-failure-evidence-${{ matrix.platform }}
           path: ${{ steps.failure_evidence.outputs.dir }}
           retention-days: 7
           if-no-files-found: ignore
+
+  quality:
+    name: Lint, test, build and browser checks
+    needs: [core, browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Enforce every required test job
+        env:
+          CORE_RESULT: ${{ needs.core.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          printf 'Core: %s\nDesktop and mobile: %s\n' "$CORE_RESULT" "$BROWSER_RESULT"
+          test "$CORE_RESULT" = success && test "$BROWSER_RESULT" = success

@@ -1,0 +1,28 @@
+name: Prepare Incagen test runtime
+description: Install the locked Node and Python dependencies and Firebase emulator runtime.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+
+    - name: Check tracked sources for credentials
+      shell: bash
+      run: npm run check:secrets
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci && npm --prefix functions ci
+
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+
+    - name: Install verified Python dependencies
+      shell: bash
+      run: |
+        python3 -m venv python/.venv
+        python/.venv/bin/python -m pip install --require-hashes -r python/requirements.lock
