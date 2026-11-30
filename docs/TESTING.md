@@ -116,7 +116,7 @@ INCAGEN_TEST_PORT_BASE=16320 npm run test:integration
 INCAGEN_TEST_PORT_BASE=16340 npm run test:local
 ```
 
-Yalnız tablo akışını iki görünümde çalıştırmak için `npm run test:local -- --tabular` kullanın. GitHub Quality tam tarayıcı paketini çalıştırır.
+Yalnız tablo akışını iki görünümde çalıştırmak için `npm run test:local -- --tabular` kullanın. `npm run test:local -- --desktop` ve `npm run test:local -- --mobile` bir Chromium görünümünü seçer. GitHub Quality iki görünümü bağımsız runner’larda, Firebase entegrasyonunu çekirdek işte çalıştırır. Eski kalite kontrol adı iki tarayıcı ve çekirdek işin sonucunu birlikte denetler. Tarayıcı hata kanıtında platform eki bulunur.
 
 ## Görsel inceleme
 
@@ -194,6 +194,7 @@ Kanıt JSON dosyaları en çok 1 MiB ve geçerli UTF-8 olmalıdır. Özet ve bul
 ```bash
 npm run acceptance:check -- --input <koşu-dizini>
 npm run acceptance:check -- --input <koşu-dizini> --expected-commit <tam-sha> --require-ready
+npm run acceptance:check -- --input <koşu-dizini> --expected-commit <tam-sha> --live-operations
 ```
 
 İlk komut mekanik bütünlüğü, dil bazında karar durumunu ve ölçüm kapsamını gösterir. Çıktı, vaka kimliğini ve incelenecek raporu verir. `--draft` aynı SHA’daki bekleyen vaka için özel bir taslak oluşturur. Çıktı rapor ve taslak dosya adını, dili, biçimi ve ölçüm durumunu verir. Mevcut taslak korunur.
@@ -206,6 +207,8 @@ npm run acceptance:review -- --input <koşu-dizini> --expected-commit <tam-sha> 
 Taslağı [ölçüt tablosuyla](TABULAR-ANALYSIS.md#gerçek-rapor-insan-incelemesi-tablosu) inceleyin. Altı ölçütü `pass` veya `fail` olarak doldurup `reviewedAt` alanına ISO tarihini girin. `decision` alanında tüm ölçütler geçtiyse `approved` seçin. Ret için `rejected`, en az bir `fail` ve `reviewerNote` alanında kısa gerekçe gerekir. Onayda `reviewerNote` boş kalabilir. Karar notlarına belge içeriği veya kimlik bilgisi yazılmaz.
 
 `--decision-file` rapor, kaynak, commit ve dil bağını yerelde doğrulayıp ilgili bekleyen kararı kaydeder. Aynı anda bir inceleme işlemi yazabilir. Tamamlanmış karar korunur. Karar dosyaları ve taslaklar `.incagen-local/` altında kalır.
+
+`--live-operations`, seçilen SHA’nın kanıtı doğrulandıktan sonra salt okunur operasyon gözlemini aynı çıktıya ekler. Yetki eksikliği `operationRead: partial` olarak görünür, mevcut mekanik ve insan incelemesi sonuçları korunur. Operasyon gözlemi manuel çıkış onayından ayrı kalır. Sıfır, eksik ve tutarsız ölçümler inceleme taslağında doğrulanmış süre veya token özeti üretmez.
 
 İkinci komut, beklenen commit’e ait altı CSV/XLSX vakasının dosya, model, insan onayı ve pozitif süre/token ölçümleri doğrulanınca `evidenceReady: true` döndürür. Kapalı mod ve tek vakalı smoke bunun için tek başına yeterli değildir. `blockers` başarısız kontrolü gösterir. `reviews` her vaka için dili, dosya biçimini ve eksik, geçersiz veya sıfır ölçümleri belirtir. `usage:summarize` yalnız tanımlı ve bir kez verilen argümanları kabul eder. `--pricing` verilirse tarife tarihi gerçek bir takvim günü olmalıdır. Paket yerel dosyalardan değerlendirilir. Canlı kabul koşusu, bulut dağıtımı ve [operasyon kararları](BETA-ACCEPTANCE.md#ilk-beta-için-kalan-kabul) kendi kanıtlarıyla tamamlanır. Süre ve token ayrıntısı için `npm run usage:summarize` kullanılır.
 

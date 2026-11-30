@@ -7,6 +7,7 @@ import {
   createHumanReviewRecord, readEvidenceJson, validateHumanReviewDecision, verifyAcceptanceEvidence,
 } from "./accept-tabular-cloud.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
+import { inspectMeasurement } from "./check-beta-evidence.mjs";
 import { summarizeSingleRun } from "./summarize-usage-acceptance.mjs";
 
 const commitSha = /^[a-f0-9]{40}$/;
@@ -51,7 +52,9 @@ export function draftBetaReview({ input, expectedCommit, caseId }) {
     const { evidence, entry, pending } = requireReviewCase(root, expectedCommit, caseId);
     const decisionFile = `${entry.humanReviewFile.slice(0, -5)}.draft.json`;
     const draft = Object.fromEntries(decisionFields.map(field => [field, pending[field]]));
-    const usage = summarizeSingleRun(evidence.runs.find(run => run.caseId === caseId));
+    const run = evidence.runs.find(run => run.caseId === caseId);
+    const usage = summarizeSingleRun(run);
+    const measurement = inspectMeasurement(usage);
     try { writePrivateJson(join(root, decisionFile), draft, { createOnly: true }); }
     catch (error) {
       if (error?.code === "EEXIST") throw new Error("Bu vaka için zaten bir inceleme taslağı var.");
@@ -59,7 +62,7 @@ export function draftBetaReview({ input, expectedCommit, caseId }) {
     }
     return { caseId, locale: entry.locale, format: entry.format, gitCommit: evidence.gitCommit,
       reportFile: entry.reportFile, decisionFile, status: "pending", measurementStatus: usage.measurementStatus,
-      measurement: usage.measurementStatus === "measured"
+      measurement: measurement.ready
         ? { calculationMs: usage.calculationMs, modelMs: usage.modelMs, totalDurationMs: usage.totalDurationMs, totalTokens: usage.usage.totalTokens }
         : null };
   });

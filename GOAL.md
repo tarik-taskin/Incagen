@@ -7,13 +7,21 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### Furkan / Codex — TASK-0020, hazırlık takibi ve GitHub kalite kapısı
+
+- [x] Sahip: Furkan — 1–12. `31c7973` mobil CI hatası incelendi. Tek canlı abonelik, önbellek ve metadata ayrımı, gerçek tamamlanma ve terminal durumlar, geç callback, oturum ve taslak koruması bileşen testlerinde doğrulandı.
+- [x] Sahip: Furkan — 13–23. Takip, izleme hatası ve rapor gezinmesi ayrıldı. Gerçek `ready: false`, tamamlatma ve taslak davranışı üç senaryoda masaüstü ve mobilde ikişer kez geçti. Metinler altı dilde.
+- [x] Sahip: Furkan — 24–35. GitHub yapılandırmasında bağımsız masaüstü, mobil ve çekirdek iş, aynı adlı kalite kapısı, güvenli hata özeti, süre sınırı ve sabit yerel komutlar doğrulandı. Canlı Quality sonucu aşağıdaki teslim maddesinde.
+- [x] Sahip: Furkan — 36–42. Aynı SHA’nın doğrulanmış kanıtına salt okunur operasyon gözlemi eklenir. Tarihsel sentetik kanıtta mekanik kabul, bekleyen insan incelemesi ve bütçe 403 ayrı gösterildi. Yanlış SHA bulut okumasından önce reddedilir. Sıfır veya eksik ölçüm taslak özetine alınmaz.
+- [~] Sahip: Furkan — 43–50. Lint, birim ve script, Python, derleme, entegrasyon/tarayıcı, sır taraması ve dal eşliği, GitHub Quality, kapalı Netlify/Firebase yayını ve sentetik canlı kabul.
+
 ### Furkan / Codex — TASK-0019, beta kanıtı ve dayanıklı yayın
 
 - [x] Sahip: Furkan — 1–10. Netlify canlı doğrulamasının bağlantı, gövde, geçici HTTP durumu, hash, yönlendirme ve HTML türü davranışı test edildi. Geçici GET bir kez yinelenir. Hata dosya/rota bağlamıyla görünür.
 - [x] Sahip: Furkan — 11–22. Salt okunur beta operasyon aracı ve sayfalama/yetki ayrımı test edildi. Canlıda faturalama etkin, bütçe sorgusu HTTP 403, Monitoring politika/kanal, TTL ve lifecycle sayıları 0. Soft delete yedi gün. [Beta operasyon durumu](docs/BETA-ACCEPTANCE.md#sınırlı-beta-operasyon-durumu-ve-ekip-karar-matrisi)
 - [x] Sahip: Furkan — 23–32. Doğrulanmış vaka için özel onaysız karar taslağı, rapor/commit eşliği, çakışma koruması, kabul ölçütleri, ölçüm özeti ve kullanım rehberi doğrulandı.
 - [x] Sahip: Furkan — 33–42. Unicode ondalıklar, para ölçeği ve ölçüm sınırı TypeScript/Python regresyonlarıyla sınandı. Kırpma ve eski katalog davranışı, sayım, boş değer ve altı dil korundu. Masaüstünde gerçek CSV, XLSX ve 320 px RTL regresyonları geçti.
-- [~] Sahip: Furkan — 43–50. Lint ve birim/script, Python ve derleme, entegrasyon, masaüstü/mobil, sır taraması, GitHub dal eşliği ve Quality, Netlify eşliği, Firebase kapalı canlı kabul.
+- [~] Sahip: Furkan — 43–50. `31c7973` GitHub tarayıcı paketinde bir mobil takip hatası verdi. Kapalı yayın ve canlı kabul TASK-0020 altında düzeltmeyle birlikte tamamlanacak. [Başarısız Quality koşusu](https://github.com/tarik-taskin/Incagen/actions/runs/46320027225)
 
 ### Furkan / Codex — TASK-0018, tablo ön kontrolü ve insan incelemesi
 

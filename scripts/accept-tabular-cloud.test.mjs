@@ -28,7 +28,7 @@ import {
   writeVerifiedReportFile,
 } from "./accept-tabular-cloud.mjs";
 import { callerIdentity, selectedFunctions } from "./closed-backend.mjs";
-import { inspectEvidence } from "./check-beta-evidence.mjs";
+import { inspectCandidateOperations, inspectEvidence } from "./check-beta-evidence.mjs";
 import { draftBetaReview, recordBetaReview } from "./record-beta-review.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
@@ -467,6 +467,35 @@ test("creates an exclusive private draft for the verified pending case and never
   assert.equal(verifyAcceptanceEvidence(directory, { expectedCommit: gitCommit }).reviews[0].status, "pending");
   writeFileSync(join(directory, entry.reportFile), "{}");
   assert.throws(() => draftBetaReview(args), /revizyon/);
+});
+
+test("draft measurement omits zero time rather than presenting it as acceptance evidence", async t => {
+  const { directory, gitCommit, reports, results } = await reviewEvidence(t, "smoke");
+  writePrivateJson(join(directory, "runs.json"), results.map(run => ({ ...run, pythonMs: 0 })));
+  const draft = draftBetaReview({ input: directory, expectedCommit: gitCommit, caseId: reports[0].caseId });
+  assert.equal(draft.measurement, null);
+  assert.equal(draft.status, "pending");
+});
+
+test("live operations requires the exact verified revision and cannot approve human or operational gates", async t => {
+  const { directory, gitCommit } = await reviewEvidence(t, "full");
+  let calls = 0;
+  const read = async () => {
+    calls++;
+    return { checks: { billing: { status: "unreadable", httpStatus: 403 }, monitoringPolicies: { status: "missing", count: 0 } } };
+  };
+  await assert.rejects(inspectCandidateOperations(directory, undefined, read), /Git SHA/);
+  const stale = await inspectCandidateOperations(directory, "a".repeat(40), read);
+  assert.equal(stale.operationRead, "skipped-invalid-evidence");
+  assert.equal(calls, 0);
+  const current = await inspectCandidateOperations(directory, gitCommit, read);
+  assert.equal(calls, 1);
+  assert.equal(current.mechanicalVerified, true);
+  assert.equal(current.operationRead, "partial");
+  assert.equal(current.gates.humanReview.status, "pending");
+  assert.equal(current.gates.operations.status, "manual-signoff-required");
+  assert.equal(current.gates.operations.observation.checks.billing.httpStatus, 403);
+  assert.equal(current.evidenceReady, false);
 });
 
 test("records an explicit human decision only for its verified case and preserves the original evidence", async t => {

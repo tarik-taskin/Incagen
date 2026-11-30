@@ -1,11 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { verifyAcceptanceEvidence } from "./accept-tabular-cloud.mjs";
+import { cloudRequest } from "./closed-backend.mjs";
+import { inspectBetaOperations } from "./check-beta-operations.mjs";
 import { summarizeSingleRun, summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
+const fullCommit = /^[a-f0-9]{40}$/;
 // Her vaka için eksik, tutarsız ve gerçekten sıfır ölçümleri birbirinden ayırır.
-function inspectMeasurement(run) {
-  const usage = summarizeSingleRun(run);
+export function inspectMeasurement(usage) {
   const zero = Object.entries({ pythonMs: usage.calculationMs, modelMs: usage.modelMs, durationMs: usage.totalDurationMs,
     promptTokens: usage.usage?.promptTokens, outputTokens: usage.usage?.outputTokens })
     .filter(([, value]) => value === 0).map(([name]) => name);
@@ -22,7 +24,7 @@ export function inspectEvidence(directory, expectedCommit) {
   const evidence = verifyAcceptanceEvidence(directory, { expectedCommit });
   const commitMatched = evidence.verified && expectedCommit !== undefined;
   const runs = evidence.runs ?? [];
-  const measurementByCase = new Map(runs.map(run => [run.caseId, inspectMeasurement(run)]));
+  const measurementByCase = new Map(runs.map(run => [run.caseId, inspectMeasurement(summarizeSingleRun(run))]));
   const measuredRuns = runs.filter(run => measurementByCase.get(run.caseId).ready);
   const usage = measuredRuns.length > 0 ? summarizeUsageAcceptance(measuredRuns) : null;
   const reviews = evidence.verified ? evidence.reviews.map(review => ({
@@ -70,8 +72,18 @@ export function inspectEvidence(directory, expectedCommit) {
   };
 }
 
+// Canlı gözlem yalnız seçilen SHA'nın yerel kanıtı doğrulandıktan sonra okunur ve elle onay şartını kaldırmaz.
+export async function inspectCandidateOperations(directory, expectedCommit, readOperations = () => inspectBetaOperations(cloudRequest())) {
+  if (typeof expectedCommit !== "string" || !fullCommit.test(expectedCommit)) throw new Error("Canlı gözlem için tam Git SHA gereklidir.");
+  const report = inspectEvidence(directory, expectedCommit);
+  if (!report.commitMatched) return { ...report, operationRead: "skipped-invalid-evidence" };
+  const observation = await readOperations();
+  const operationRead = Object.values(observation.checks).some(check => check.status === "unreadable") ? "partial" : "observed";
+  return { ...report, operationRead, gates: { ...report.gates, operations: { ...report.gates.operations, observation } } };
+}
+
 // Varsayılan durum çıktısı bekleyen kararları gösterir. Sıkı mod yalnız tam kanıtta başarılı olur.
-function checkEvidence(args) {
+async function checkEvidence(args) {
   const { values, tokens } = parseArgs({
     args,
     tokens: true,
@@ -79,24 +91,25 @@ function checkEvidence(args) {
       input: { type: "string" },
       "expected-commit": { type: "string" },
       "require-ready": { type: "boolean" },
+      "live-operations": { type: "boolean" },
     },
   });
   const expectedCommit = values["expected-commit"];
   if (new Set(tokens.map(token => token.name)).size !== tokens.length
-    || !values.input?.trim() || (expectedCommit !== undefined && !/^[a-f0-9]{40}$/.test(expectedCommit))) {
+    || !values.input?.trim() || (expectedCommit !== undefined && !fullCommit.test(expectedCommit))) {
     throw new Error("Kanıt dizini ve isteğe bağlı tam Git commit SHA’sı gereklidir.");
   }
 
-  const report = inspectEvidence(values.input, expectedCommit);
+  const report = values["live-operations"] ? await inspectCandidateOperations(values.input, expectedCommit) : inspectEvidence(values.input, expectedCommit);
   console.log(JSON.stringify(report, null, 2));
-  return report.mechanicalVerified && (!values["require-ready"] || report.evidenceReady) ? 0 : 1;
+  return report.mechanicalVerified && (!values["require-ready"] || report.evidenceReady) && report.operationRead !== "partial" ? 0 : 1;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    process.exitCode = checkEvidence(process.argv.slice(2));
+    process.exitCode = await checkEvidence(process.argv.slice(2));
   } catch {
-    console.error("Kullanım: npm run acceptance:check -- --input <kanıt-dizini> [--expected-commit <tam-sha>] [--require-ready]");
+    console.error("Kullanım: npm run acceptance:check -- --input <kanıt-dizini> [--expected-commit <tam-sha>] [--require-ready] [--live-operations]");
     process.exitCode = 1;
   }
 }
