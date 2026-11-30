@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import tr from "../src/i18n/locales/tr.json" with { type: "json" };
@@ -350,8 +350,8 @@ async function setupPendingPrepareEmulator(page: Page) {
   };
 }
 
-// Bekleyen işi lease süresini aşmış gibi güncelleyip gerçek Functions emülatöründe tamamlar.
-async function completePendingPrepareEmulator({ capturedAuth, capturedUid, capturedAnalysisId }: { capturedAuth: string; capturedUid: string; capturedAnalysisId: string }) {
+// Demo veritabanındaki bekleyen kaydı hazırlık süresinin dışına taşır.
+async function expirePendingPrepareEmulator({ capturedUid, capturedAnalysisId }: { capturedUid: string; capturedAnalysisId: string }) {
   const expireUrl = `http://127.0.0.1:${ports.firestore}/v1/projects/demo-incagen/databases/(default)/documents/users/${capturedUid}/analyses/${capturedAnalysisId}?updateMask.fieldPaths=updatedAt`;
   const expired = await fetch(expireUrl, {
     method: "PATCH",
@@ -359,6 +359,12 @@ async function completePendingPrepareEmulator({ capturedAuth, capturedUid, captu
     body: JSON.stringify({ fields: { updatedAt: { integerValue: "1" } } }),
   });
   expect(expired.ok).toBe(true);
+}
+
+// Açık sayfa bir işlem başlatmadan, ayrı istemciden gelen sunucu sonucunu takip eder.
+async function completePendingPrepareEmulator(state: { capturedAuth: string; capturedUid: string; capturedAnalysisId: string }) {
+  const { capturedAuth, capturedAnalysisId } = state;
+  await expirePendingPrepareEmulator(state);
   const fnResponse = await fetch(`http://127.0.0.1:${ports.functions}/demo-incagen/europe-west1/prepareAnalysis`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: capturedAuth },
@@ -422,7 +428,7 @@ test("ready: false bekleme bildirimi Geçmiş ekranında kayıt emülatörde tam
   await expect(page.getByRole("heading", { name: "Belgelerin içeriği ayrıştırıldı" })).toBeVisible();
 });
 
-test("ready: false sonrası otomatik açılan rapor tamamlanınca dönülen Yeni Analiz taslağı temizler ve işletmeyi korur", async ({ page }) => {
+test("süresi dolan CSV/XLSX hazırlığı aynı rapordan yeniden denenir ve yalnız eşleşen taslağı temizler", async ({ page }) => {
   await page.goto("/app/new-analysis");
   await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
   await page.getByLabel("E-posta", { exact: true }).fill(`auto-pending-${crypto.randomUUID()}@example.test`);
@@ -434,9 +440,11 @@ test("ready: false sonrası otomatik açılan rapor tamamlanınca dönülen Yeni
   await page.getByLabel("İşletme adı", { exact: true }).fill("Sentetik İşletme");
   await page.getByLabel("Analiz başlığı", { exact: true }).fill("Otomatik Geçiş");
   await page.getByLabel("Analiz hedefi", { exact: true }).fill("Otomatik geçiş hedefi");
-  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles({
-    name: "oto-takip.txt", mimeType: "text/plain", buffer: Buffer.from("Otomatik geçiş bekleyen belge içeriği."),
-  });
+  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles([
+    { name: "oto-takip.csv", mimeType: "text/csv", buffer: Buffer.from("Team,Amount\nA,10\n") },
+    { name: "oto-takip.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: readFileSync("fixtures/company-example/v3/atlas-butce-2025.xlsx") },
+  ]);
 
   const pending = await setupPendingPrepareEmulator(page);
   try {
@@ -452,15 +460,23 @@ test("ready: false sonrası otomatik açılan rapor tamamlanınca dönülen Yeni
   await expect(page.getByRole("region", { name: "Belge hazırlama durumu", exact: true })).toHaveCount(0);
   await expect(page.getByText("Veriler hesaplanıyor", { exact: true })).toBeVisible();
 
-  await completePendingPrepareEmulator(pending.state());
-  await expect(page.getByRole("heading", { name: "Belgelerin içeriği ayrıştırıldı" })).toBeVisible({ timeout: 20000 });
+  const retry = page.getByRole("button", { name: "Yeniden dene", exact: true });
+  await expect(retry).toHaveCount(0);
+  await expirePendingPrepareEmulator(pending.state());
+  await expect(page.getByText("Belge hazırlığı yeniden denenebilir", { exact: true })).toBeVisible();
+  await retry.click();
+  await expect(page.getByRole("status").filter({ hasText: /^Analize hazır$/ })).toBeVisible({ timeout: 20000 });
+  await page.getByText("Hazırlanan belgeler", { exact: true }).click();
+  const prepared = page.getByRole("list", { name: "Hazırlanan belgeler" });
+  await expect(prepared.getByText("oto-takip.csv", { exact: true })).toBeVisible();
+  await expect(prepared.getByText("oto-takip.xlsx", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Yeni analiz oluştur", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/new-analysis$/);
   await expect(page.getByLabel("Analiz başlığı", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Analiz hedefi", { exact: true })).toHaveValue("");
   await expect(page.getByRole("list", { name: "Seçilen dosyalar" })).toHaveCount(0);
-  await expect(page.getByText("oto-takip.txt", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("oto-takip.csv", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Sentetik İşletme", { exact: true })).toBeVisible();
 });
 

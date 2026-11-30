@@ -44,19 +44,25 @@ if (typeof window !== "undefined") {
 export function useLocale() { return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getLocale, () => "tr" as Locale); }
 // Merkezi metindeki numaralı yer tutucular çeviride yeniden sıralanabilir; React metin kaçışını korur.
 export function t<T>(value: T, ...values: unknown[]): T extends string ? string : T {
+  return translateForLocale(locale, value, ...values);
+}
+
+// İndirilen rapor arayüz dilinden bağımsız olarak kaydedildiği dilde hazırlanabilir.
+export function translateForLocale<T>(target: Locale, value: T, ...values: unknown[]): T extends string ? string : T {
   if (typeof value !== "string") return value as T extends string ? string : T;
-  const pluralKey = typeof values[0] === "number" ? value + "__" + new Intl.PluralRules(localeTag()).select(values[0]) : value;
-  let translated = catalogs[locale]?.[pluralKey] ?? catalogs[locale]?.[value] ?? value;
-  if (locale !== "tr" && !Object.prototype.hasOwnProperty.call(catalogs[locale], value) && values.length === 0) {
+  const tag = languages.find(item => item.code === target)!.tag;
+  const pluralKey = typeof values[0] === "number" ? value + "__" + new Intl.PluralRules(tag).select(values[0]) : value;
+  let translated = catalogs[target][pluralKey] ?? catalogs[target][value] ?? value;
+  if (target !== "tr" && !Object.prototype.hasOwnProperty.call(catalogs[target], value) && values.length === 0) {
     for (const pattern of patterns) {
       const match = pattern.expression.exec(value);
       if (!match) continue;
-      translated = catalogs[locale][pattern.key];
+      translated = catalogs[target][pattern.key];
       const captured: unknown[] = [];
       pattern.indices.forEach((index, n) => { captured[Number(index)] = match[n + 1]; });
       values = captured;
       break;
     }
   }
-  return translated.replace(/\{(\d+)\}/g, (match, index: string) => values[Number(index)] === undefined ? match : (typeof values[Number(index)] === "number" ? new Intl.NumberFormat(localeTag()).format(values[Number(index)] as number) : String(values[Number(index)]))) as T extends string ? string : T;
+  return translated.replace(/\{(\d+)\}/g, (match, index: string) => values[Number(index)] === undefined ? match : (typeof values[Number(index)] === "number" ? new Intl.NumberFormat(tag).format(values[Number(index)] as number) : String(values[Number(index)]))) as T extends string ? string : T;
 }

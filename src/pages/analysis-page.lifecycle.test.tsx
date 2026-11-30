@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Analysis } from "../../functions/src/contracts";
+import { PREPARATION_LEASE_MS } from "../../functions/src/preparation-lease";
 import type { AiJob } from "../../functions/src/analysis/tabular-contract";
 import { AnalysisPage } from "./analysis-page";
 
@@ -56,6 +57,27 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it("offers one manual retry only after preparation expires and clears the matched draft after success", async () => {
+  const startedAt = 5000;
+  vi.useFakeTimers({ now: startedAt + PREPARATION_LEASE_MS - 1000 });
+  state.analyses.a = { ...state.analyses.a, status: "processing", updatedAt: startedAt };
+  state.draftAnalysisId = "a";
+  state.selectionFiles = 1;
+  const response = deferred();
+  state.call.mockReturnValue(response.promise);
+  await act(async () => { mount(); });
+  expect(screen.queryByRole("button", { name: "Yeniden dene" })).not.toBeInTheDocument();
+  act(() => { vi.advanceTimersByTime(1001); });
+  expect(screen.getByText("Belge hazırlığı yeniden denenebilir")).toBeVisible();
+  expect(state.call).not.toHaveBeenCalled();
+  const retry = screen.getByRole("button", { name: "Yeniden dene" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  expect(state.call).toHaveBeenCalledExactlyOnceWith({ id: "a" });
+  await act(async () => { response.resolve({ data: { ready: true } }); });
+  expect(state.completeDraft).toHaveBeenCalledExactlyOnceWith("a");
+});
 
 // Aynı kaynakla farklı lease snapshot'larını üretir; hesaplama veya model başlatmaz.
 function running(leaseUntil: number): AiJob {

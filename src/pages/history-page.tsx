@@ -1,4 +1,5 @@
 import { analysisDisplayStatus } from "../features/reports/analysis-status";
+import { preparationLeaseDeadline } from "../../functions/src/preparation-lease";
 import { AnalysisDeleteDialog } from "../components/analysis-delete-dialog";
 import { PageLoading } from "../components/page-loading";
 import { t, useLocale, localeTag } from "../i18n/runtime";
@@ -94,6 +95,10 @@ export function HistoryPage() {
     const deadlines = rows
       .filter(r => r.status === "completed" && r.ai?.status === "running" && r.ai.leaseUntil > now)
       .map(r => r.ai!.leaseUntil);
+    for (const row of rows) {
+      const deadline = preparationLeaseDeadline(row);
+      if (deadline !== undefined && deadline > now) deadlines.push(deadline);
+    }
 
     if (periodFilter !== "all") {
       const windowMs = Number.parseInt(periodFilter, 10) * 86_400_000;

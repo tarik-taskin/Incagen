@@ -1,0 +1,111 @@
+import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
+import { translateForLocale } from "../../i18n/runtime";
+import type { Evidence } from "./source-dialog";
+import { matchesEvidence } from "./source-view";
+
+// Belge adlarını ve rapor metnini bağlantı, HTML veya Markdown komutu olarak yorumlatmaz.
+function literal(value: string) {
+  const line = value.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim();
+  if (!line) return "—";
+  const ticks = (line.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+  const fence = "`".repeat(ticks + 1);
+  return fence + " " + line + " " + fence;
+}
+
+// Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
+export function createReportMarkdown({ result, sources, scope, locale }: AiArtifact) {
+  const label = (key: string, ...values: unknown[]) => translateForLocale(locale, key, ...values);
+  const sourceById = new Map(sources.map(source => [source.sourceId, source]));
+  const references = new Map<string, { number: number; description: string }>();
+  const findingNumbers = new Map(result.findings.map((finding, index) => [finding.id, index + 1]));
+  const metrics = new Map(result.metrics.map(metric => [metric.id, metric.label]));
+
+  // Aynı konum bir kez listelenir. Katılımcı metninden veya dosya adından kaynak kimliği türetilmez.
+  function cite(evidence: Evidence) {
+    const numbers = evidence.map(item => {
+      const source = sourceById.get(item.sourceId);
+      if (!source || !matchesEvidence(source, item)) throw new Error("invalid-report-evidence");
+      const { page, sheet, slide, section, rowStart, rowEnd } = item.locator;
+      const key = JSON.stringify([item.sourceId, page, sheet, slide, section, rowStart, rowEnd]);
+      const previous = references.get(key);
+      if (previous) return previous.number;
+      const location = [literal(source.fileName)];
+      if (sheet) location.push(literal(sheet));
+      if (page) location.push(label("Sayfa {0}", page));
+      if (slide) location.push(label("Slayt {0}", slide));
+      if (rowStart !== undefined && rowEnd !== undefined) {
+        // Başlıktan önce başlayan eski CSV koordinatları fiziksel dosya satırı olarak sunulmaz.
+        const fileLines = source.extension === "xlsx" || source.chunks.every(chunk => (chunk.locator.rowStart ?? 0) > 1);
+        const range = rowStart === rowEnd ? String(rowStart) : rowStart + "–" + rowEnd;
+        location.push(label(fileLines ? "Dosya satırı" : "Kayıt sırası") + " " + range);
+      } else if (section) {
+        location.push(literal(section));
+      }
+      const number = references.size + 1;
+      references.set(key, { number, description: location.join(" · ") });
+      return number;
+    });
+    return "(" + [...new Set(numbers)].join(", ") + ")";
+  }
+
+  // Bulgu ve özet, metrik adlarını ve dosya konumlarını aynı satırda gösterir.
+  function statementLine(statement: AiArtifact["result"]["summary"][number]) {
+    const names = statement.metricIds.map(id => {
+      const name = metrics.get(id);
+      if (!name) throw new Error("invalid-report-metric");
+      return literal(name);
+    });
+    return "- " + literal(statement.text) + (names.length ? " · " + names.join(", ") : "") + " " + cite(statement.evidence);
+  }
+
+  const lines = [
+    "# " + label("Analiz raporu"),
+    "",
+    "## " + label("Analiz hedefi"),
+    "",
+    literal(result.objective),
+    "",
+    "## " + label("Kapsam ve hesap yöntemleri"),
+    "",
+    "- " + label("{0} kayıt", scope.rows),
+    ...(scope.measure ? ["- " + label("Ölçüm alanı") + " · " + literal(scope.measure)] : []),
+    ...(scope.group ? ["- " + label("Gruplama") + " · " + literal(scope.group)] : []),
+    "",
+    "## " + label("Özet"),
+    "",
+    ...result.summary.map(statementLine),
+  ];
+
+  if (result.metrics.length) {
+    lines.push("", "## " + label("Rapor metrikleri"), "");
+    for (const metric of result.metrics) {
+      const value = metric.status === "available" ? String(metric.value) : "—";
+      lines.push("- " + literal(metric.label) + " · " + value + " · " + literal(metric.unit) + " " + cite(metric.evidence));
+      lines.push("  - " + literal(metric.method));
+      if (metric.status === "unavailable") lines.push("  - " + literal(metric.reason));
+    }
+  }
+
+  lines.push("", "## " + label("Bulgular"));
+  for (const [index, finding] of result.findings.entries()) {
+    lines.push("", "### " + (index + 1) + ". " + literal(finding.title) + " · " + label(finding.kind === "observation" ? "Gözlem" : "Yorum"), "");
+    lines.push(...finding.statements.map(statementLine));
+  }
+
+  if (result.recommendations.length) {
+    lines.push("", "## " + label("Sonraki adımlar"), "");
+    for (const recommendation of result.recommendations) {
+      const basis = recommendation.basisFindingIds.map(id => {
+        const number = findingNumbers.get(id);
+        if (number === undefined) throw new Error("invalid-report-finding");
+        return number;
+      });
+      lines.push("- " + literal(recommendation.action) + " · " + label("Bulgular") + " " + basis.join(", "));
+    }
+  }
+
+  lines.push("", "## " + label("Rapor sınırlamaları"), "", ...result.limitations.map(item => "- " + literal(item)));
+  lines.push("", "## " + label("Kaynaklar"), "");
+  for (const { number, description } of references.values()) lines.push(number + ". " + description);
+  return lines.join("\n") + "\n";
+}

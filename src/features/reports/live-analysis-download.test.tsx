@@ -9,6 +9,7 @@ import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage
 import type { AiResult } from "../../../functions/src/analysis/result-contract";
 import type { ParsedDocument } from "../../../functions/src/contracts";
 import LiveAnalysisReport from "./live-analysis-report";
+import { createReportMarkdown } from "./report-markdown";
 import type { ReportSource } from "./source-dialog";
 
 const mocks = vi.hoisted(() => ({
@@ -185,6 +186,83 @@ function renderOwnedReport(report: React.ReactElement) {
     </AuthContext.Provider>
   ) });
 }
+
+describe("verified Markdown report", () => {
+  const source: ReportSource = {
+    sourceId: "file-0", fileName: "synthetic.csv", sha256: "a".repeat(64),
+    chunks: [{ id: "c1", locator: {}, table: { columns: ["Account", "Amount"], rows: [["RAW-CELL", 10]] } }],
+  };
+
+  it.each([
+    ["tr", "Analiz raporu"], ["en", "Analysis report"], ["de", "Analysebericht"],
+    ["es", "Informe del análisis"], ["zh", "分析报告"], ["ar", "تقرير التحليل"],
+  ] as const)("writes the %s report in its stored language", (locale, heading) => {
+    const artifact = createTestArtifact(source);
+    expect(createReportMarkdown({ ...artifact, locale })).toContain(`# ${heading}\n`);
+  });
+
+  it("uses the stored locale, keeps zero distinct from missing and cites each location once", () => {
+    const artifact = createTestArtifact(source);
+    artifact.locale = "en";
+    const locator = { section: "table", rowStart: 2, rowEnd: 2 };
+    artifact.sources[0].chunks[0].locator = locator;
+    const evidence = [{ sourceId: source.sourceId, sha256: source.sha256, chunkId: "c1", locator }];
+    artifact.result.summary[0] = {
+      text: "A\n# [Injected](https://example.test) <img> `ticks`", evidence, metricIds: ["aggregate"],
+    };
+    const metric = { ...artifact.result.metrics[0], status: "available" as const, value: 0, evidence };
+    artifact.result.metrics = [metric, { ...metric, id: "missing", status: "unavailable", value: null, reason: "Missing field" }];
+    artifact.result.findings = [{ id: "finding", title: "Synthetic finding", kind: "observation", statements: artifact.result.summary }];
+    artifact.result.recommendations = [{ id: "next", action: "Inspect next month", basisFindingIds: ["finding"] }];
+    const markdown = createReportMarkdown(artifact);
+    expect(markdown).toContain("# Analysis report");
+    expect(markdown).toContain("## Report limitations");
+    expect(markdown).toContain("`` A # [Injected](https://example.test) <img> `ticks` ``");
+    expect(markdown).toContain("· 0 ·");
+    expect(markdown).toContain("· — ·");
+    expect(markdown).toContain("· Findings 1");
+    expect(markdown.match(/File line 2/g)).toHaveLength(1);
+    expect(markdown).not.toMatch(/RAW-CELL|analysis-1|file-0/);
+    expect(() => createReportMarkdown({ ...artifact, sources: [] })).toThrow("invalid-report-evidence");
+  });
+
+  it("labels old CSV coordinates as record order and refuses unverified evidence", () => {
+    const artifact = createTestArtifact(source);
+    const locator = { section: "table", rowStart: 1, rowEnd: 1 };
+    artifact.sources[0].chunks[0].locator = locator;
+    for (const statement of [...artifact.result.summary, ...artifact.result.metrics]) statement.evidence[0].locator = locator;
+    expect(createReportMarkdown(artifact)).toContain("Kayıt sırası 1");
+    artifact.result.summary[0].evidence[0].locator = { ...locator, rowEnd: 9 };
+    expect(() => createReportMarkdown(artifact)).toThrow("invalid-report-evidence");
+  });
+
+  it("downloads the owned report locally and blocks an account change at the click", async () => {
+    const user = userEvent.setup();
+    renderOwnedReport(<LiveAnalysisReport artifact={createTestArtifact(source)} job={createJob(source.sourceId)} analysisId="analysis-1" />);
+    const button = screen.getByRole("button", { name: "Raporu indir (.md)" });
+    await user.click(button);
+    expect(mocks.createObjectURLMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "text/markdown;charset=utf-8" }));
+    mocks.currentUser = { uid: "another-account" };
+    await user.click(button);
+    expect(screen.getByRole("alert")).toHaveTextContent("Kullanıcı oturumu bulunamadı.");
+    expect(mocks.createObjectURLMock).toHaveBeenCalledTimes(1);
+    expect(mocks.getBytesMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer export at a mismatched report route", () => {
+    renderOwnedReport(<LiveAnalysisReport artifact={createTestArtifact(source)} job={createJob(source.sourceId)} analysisId="other-route" />);
+    expect(screen.queryByRole("button", { name: "Raporu indir (.md)" })).not.toBeInTheDocument();
+  });
+
+  it("shows a recoverable error instead of producing a file with invalid source links", async () => {
+    const artifact = createTestArtifact(source);
+    artifact.result.summary[0].evidence[0].chunkId = "missing";
+    renderOwnedReport(<LiveAnalysisReport artifact={artifact} job={createJob(source.sourceId)} analysisId="analysis-1" />);
+    await userEvent.click(screen.getByRole("button", { name: "Raporu indir (.md)" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Rapor dosyası hazırlanamadı.");
+    expect(mocks.createObjectURLMock).not.toHaveBeenCalled();
+  });
+});
 
 describe("LiveAnalysisReport - downloadSource oturum ve yaşam döngüsü koordinasyonu", () => {
   it.each(["stale-account", "different-analysis"] as const)("rejects %s before opening Storage", async scenario => {

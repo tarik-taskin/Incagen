@@ -33,6 +33,61 @@ function input() {
   };
 }
 
+// Yaşlandırma ve kota rezervasyonu yalnız demo emülatörünün sentetik kaydına yazılır.
+async function seedPreparationFields(path, fields) {
+  const query = new URLSearchParams(Object.keys(fields).map(field => ["updateMask.fieldPaths", field]));
+  const response = await fetch(`http://127.0.0.1:${ports.firestore}/v1/projects/demo-incagen/databases/(default)/documents/${path}?${query}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify({ fields }),
+  });
+  assert.equal(response.ok, true);
+}
+
+for (const priorDay of [false, true]) {
+  test(`süresi dolan hazırlık rezervasyonu ${priorDay ? "önceki günden taşınır" : "aynı gün çift sayılmaz"}`, { timeout: 60_000 }, async () => {
+    const a = await client();
+    const uid = a.auth.currentUser.uid;
+    const create = httpsCallable(a.functions, "createAnalysis");
+    const prepare = httpsCallable(a.functions, "prepareAnalysis");
+    const remove = httpsCallable(a.functions, "deleteAnalysis");
+    const removeAccount = httpsCallable(a.functions, "deleteAccount");
+    try {
+      const first = (await create(input())).data;
+      await uploadBytes(ref(a.storage, first.paths[0]), documentBody, { contentType: "text/plain" });
+      await prepare({ id: first.id });
+      const today = (await getDoc(doc(a.db, "users", uid, "analyses", first.id))).data().quotaDay;
+
+      const second = (await create(input())).data;
+      const record = doc(a.db, "users", uid, "analyses", second.id);
+      const quota = doc(a.db, "users", uid, "quotas", today);
+      const oldQuota = doc(a.db, "users", uid, "quotas", priorDay ? "2000-01-01" : today);
+      await uploadBytes(ref(a.storage, second.paths[0]), documentBody, { contentType: "text/plain" });
+      await seedPreparationFields(oldQuota.path, { used: { integerValue: priorDay ? "1" : "2" } });
+      await seedPreparationFields(record.path, {
+        status: { stringValue: "processing" }, updatedAt: { integerValue: String(Date.now()) },
+        quotaDay: { stringValue: oldQuota.id }, attempt: { stringValue: "interrupted-attempt" }, attempts: { integerValue: "1" },
+      });
+      assert.equal((await prepare({ id: second.id })).data.ready, false);
+      await assert.rejects(remove({ id: second.id }), { code: "functions/failed-precondition" });
+      await assert.rejects(removeAccount({ confirmation: "HESABIMI SİL" }), { code: "functions/failed-precondition" });
+      assert.equal((await getDoc(record)).data().attempts, 1);
+
+      await seedPreparationFields(record.path, { updatedAt: { integerValue: "1" } });
+      const results = await Promise.all([prepare({ id: second.id }), prepare({ id: second.id })]);
+      assert.ok(results.some(response => response.data.ready));
+      const saved = (await getDoc(record)).data();
+      assert.equal(saved.status, "completed");
+      assert.equal(saved.quotaDay, today);
+      assert.equal(saved.attempts, 2);
+      assert.notEqual(saved.artifactAttempt, "interrupted-attempt");
+      assert.equal((await getDoc(quota)).data().used, 2);
+      if (priorDay) assert.equal((await getDoc(oldQuota)).data().used, 0);
+      assert.equal((await removeAccount({ confirmation: "HESABIMI SİL" })).data.deleted, true);
+    } finally { await deleteApp(a.app); }
+  });
+}
+
 test("belge hazırlığı, izolasyon, idempotency, doğrulama ve silme", { timeout: 120000 }, async () => {
   const a = await client(); const b = await client();
   try {

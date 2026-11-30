@@ -9,12 +9,12 @@ import { z } from "zod";
 import { createSchema, getQuotaDay, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationReview } from "./contracts";
 import { countDocumentCharacters, DocumentParseError, parseDocument } from "./parsing";
 import { AI_JOB_LIMITS } from "./analysis/tabular-contract";
+import { hasActivePreparationLease, PREPARATION_LEASE_MS } from "./preparation-lease";
 
 initializeApp();
 const db = getFirestore();
 const bucket = getStorage().bucket();
 const options = { region: "europe-west1", timeoutSeconds: 300, memory: "1GiB" as const };
-const processingLeaseMs = 330_000;
 const idSchema = z.object({ id: z.string().uuid() }).strict();
 const prepareSchema = z.object({ id: z.string().uuid(), reviewToken: z.string().uuid().optional() }).strict();
 const deleteAccountSchema = z.object({ confirmation: z.literal("HESABIMI SİL") }).strict();
@@ -65,7 +65,7 @@ export const prepareAnalysis = onCall(options, async request => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
     const data = snap.data()!;
-    if (data.status === "completed" || (data.status === "processing" && Date.now() - data.updatedAt < processingLeaseMs)) return null;
+    if (data.status === "completed" || hasActivePreparationLease({ status: data.status, updatedAt: data.updatedAt })) return null;
     if (data.status === "deleting") throw new HttpsError("failed-precondition", "Analiz siliniyor.");
     const review = data.preparationReview as PreparationReview | undefined;
     if (parsed.data.reviewToken && (data.status !== "review" || review?.token !== parsed.data.reviewToken)) {
@@ -138,16 +138,17 @@ export const prepareAnalysis = onCall(options, async request => {
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
     if (failures.length) {
       // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder, yalnız sunucunun reddettiği kapsamı onaylanabilir yapar.
-      await db.runTransaction(async tx => {
+      const committed = await db.runTransaction(async tx => {
         const current = await tx.get(ref);
         const quota = await tx.get(quotaRef);
-        if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return;
+        if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
         const rejected = [...work.excludedSources, ...failures];
         tx.update(ref, { status: "review", preparationReview: { token: attempt, ready: sources.map(({ id, name }) => ({ id, name })), rejected }, preparationFailures: rejected, updatedAt: Date.now() });
         tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
+        return true;
       });
       await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
-      return { id: ref.id, needsReview: true, ready: false };
+      return committed ? { id: ref.id, needsReview: true, ready: false } : { id: ref.id, ready: false };
     }
     const report = { version: 3 as const, fileCount: sources.length, totalBytes, totalChunks, totalCharacters, sources, ...(work.excludedSources.length ? { excludedSources: work.excludedSources } : {}) };
     const committed = await db.runTransaction(async tx => {
@@ -161,13 +162,15 @@ export const prepareAnalysis = onCall(options, async request => {
   } catch (error) {
     const message = error instanceof FileValidationError ? error.message : "Belgeler hazırlanamadı. Dosyaları kontrol edip yeniden deneyin.";
     await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
-    await db.runTransaction(async tx => {
+    const committed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
       const quota = await tx.get(quotaRef);
-      if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return;
+      if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
       tx.update(ref, { status: "failed", error: message, preparationFailures: failures, updatedAt: Date.now() });
       tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
+      return true;
     });
+    if (!committed) return { id: ref.id, ready: false };
     throw new HttpsError(error instanceof FileValidationError ? "invalid-argument" : "internal", message);
   }
 });
@@ -184,7 +187,7 @@ export const deleteAnalysis = onCall(options, async request => {
     const snap = await tx.get(ref);
     if (!snap.exists) return false;
     const data = snap.data()!;
-    if (data.status === "processing" && Date.now() - data.updatedAt < processingLeaseMs) throw new HttpsError("failed-precondition", "İşlem sürerken silinemez.");
+    if (data.status === "processing" && Date.now() - data.updatedAt < PREPARATION_LEASE_MS) throw new HttpsError("failed-precondition", "İşlem sürerken silinemez.");
     if (data.ai?.status === "running" && Date.now() - data.ai.startedAt < AI_JOB_LIMITS.leaseMs) throw new HttpsError("failed-precondition", "Analiz sürerken silinemez.");
     if (data.status === "processing" && data.quotaDay) {
       const quotaRef = db.doc(`users/${uid}/quotas/${data.quotaDay}`);
@@ -215,7 +218,7 @@ export const deleteAccount = onCall(options, async request => {
       tx.get(userRef.collection("analyses").where("status", "==", "processing")),
       tx.get(userRef.collection("analyses").where("ai.status", "==", "running")),
     ]);
-    if (analyses.docs.some(doc => Date.now() - doc.data().updatedAt < processingLeaseMs)
+    if (analyses.docs.some(doc => Date.now() - doc.data().updatedAt < PREPARATION_LEASE_MS)
       || aiAnalyses.docs.some(doc => Date.now() - doc.data().ai.startedAt < AI_JOB_LIMITS.leaseMs)) {
       throw new HttpsError("failed-precondition", "Devam eden analiz bitince hesabınızı silin.");
     }

@@ -3,6 +3,7 @@ import { AnalysisDeleteDialog } from "../components/analysis-delete-dialog";
 import { useWorkspaceDeletion, type DeleteItem } from "../lib/workspace-deletion-context";
 import { OperationStatus } from "../components/operation-status";
 import { analysisDisplayStatus } from "../features/reports/analysis-status";
+import { hasActivePreparationLease, preparationLeaseDeadline } from "../../functions/src/preparation-lease";
 import { PageLoading } from "../components/page-loading";
 import { t, useLocale } from "../i18n/runtime";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -54,6 +55,7 @@ function AnalysisScreen({ id }: { id: string }) {
   const reportTitleRef = useRef<HTMLHeadingElement>(null);
   const backToHistoryRef = useRef<HTMLAnchorElement>(null);
   const visibleAnalysis = analysis ?? deleteSnapshot?.analysis;
+  const preparationExpired = useDeadlineReached(preparationLeaseDeadline(visibleAnalysis));
   const deleteTarget = deleteSnapshot?.items ?? null;
 
   useEffect(() => {
@@ -65,14 +67,14 @@ function AnalysisScreen({ id }: { id: string }) {
 
   // Hazırlığı mevcut kayıt ve çalışma bağlamında yeniden çalıştırır.
   async function prepare(reviewToken?: string) {
-    if (actionPending.current || deleting) return;
+    if (actionPending.current || deleting || (visibleAnalysis && hasActivePreparationLease(visibleAnalysis))) return;
     actionPending.current = true;
     setBusy(true);
     setActionError("");
     try {
       const response = await httpsCallable<unknown, { needsReview?: boolean; ready?: boolean }>(getServices().functions, "prepareAnalysis", { timeout: 310_000 })({ id, ...(reviewToken ? { reviewToken } : {}) });
       if (!context.current) return;
-      if (reviewToken && response.data.ready === true) context.current.completeDraft(id);
+      if (response.data.ready === true) context.current.completeDraft(id);
     } catch (actionFailure) {
       if (!context.current) return;
       setActionError(userError(actionFailure));
@@ -109,6 +111,8 @@ function AnalysisScreen({ id }: { id: string }) {
     const tabular = (import.meta.env.VITE_TABULAR_ANALYSIS_ENABLED === "true" || Boolean(visibleAnalysis.ai))
       && report?.sources.some(source => /\.(csv|xlsx)$/i.test(source.name));
     const status = analysisDisplayStatus(visibleAnalysis).label;
+    const preparing = visibleAnalysis.status === "processing" && !preparationExpired;
+    const canRetry = visibleAnalysis.status === "failed" || (visibleAnalysis.status === "processing" && preparationExpired);
     const readyCount = visibleAnalysis.preparationReview?.ready.length ?? 0;
     const hasOwnedDraft = workspace.draftAnalysisId === id && (workspace.selection?.files.length ?? 0) > 0;
 
@@ -119,7 +123,8 @@ function AnalysisScreen({ id }: { id: string }) {
       {visibleAnalysis.status === "completed" && !tabular && <p className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm dark:border-secondary/20">{t(tr.analysis.disclaimer)}</p>}
       {(visibleAnalysis.error || actionError) && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">{t(actionError || visibleAnalysis.error)}</p>}
       {visibleAnalysis.status === "uploading" && <p className="mt-5 text-sm">{t("Yükleme tamamlanmadıysa Yeni analiz sayfasından aynı belgelerle devam edin.")}</p>}
-      {(busy || visibleAnalysis.status === "processing") && <div className="mt-5"><OperationStatus>{t("Belgelerin içeriği ayrıştırılıyor; sayfadan ayrılabilirsiniz. Beş dakikadan uzun sürerse yeniden denemek güvenlidir.")}</OperationStatus></div>}
+      {(busy || preparing) && <div className="mt-5"><OperationStatus>{t("Belgelerin içeriği ayrıştırılıyor. İşlem sürerken sayfadan ayrılabilirsiniz.")}</OperationStatus></div>}
+      {canRetry && visibleAnalysis.status === "processing" && !busy && <p className="mt-5 rounded-xl border border-border bg-card p-4 text-sm">{t("Belge hazırlığı zamanında tamamlanamadı. Bu kayıttan yeniden deneyebilirsiniz.")}</p>}
       {visibleAnalysis.status === "deleting" && !deleting && !deleteTarget && <div className="mt-5"><OperationStatus>{t("Analiz siliniyor…")}</OperationStatus></div>}
       {visibleAnalysis.status === "review" && visibleAnalysis.preparationReview && <section className="surface mt-6 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7" aria-labelledby="preparation-review-title">
         <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><TriangleAlert className="h-5 w-5" aria-hidden="true" /></span>
@@ -145,7 +150,7 @@ function AnalysisScreen({ id }: { id: string }) {
       </>}
       <div className="mt-6 flex flex-wrap gap-3">
         <Button asChild><Link className="gap-2" to="/app/new-analysis"><FilePlus2 className="h-4 w-4" aria-hidden="true" />  {t("Yeni analiz oluştur")}</Link></Button>
-        {["failed", "processing"].includes(visibleAnalysis.status) && <Button disabled={busy || deleting} onClick={() => prepare()}>{busy ? t("Belgeler hazırlanıyor…") : t(tr.analysis.retry)}</Button>}
+        {canRetry && <Button disabled={busy || deleting} onClick={() => prepare()}>{busy ? t("Belgeler hazırlanıyor…") : t(tr.analysis.retry)}</Button>}
         <Button ref={deleteButtonRef} variant="outline" disabled={busy || accountPending || progress !== null || deleteTarget !== null || visibleAnalysis.status === "deleting"} onClick={() => setDeleteSnapshot({ items: [{ id, title: visibleAnalysis.title }], analysis: visibleAnalysis, opener: deleteButtonRef.current })}>{deleting ? t("Analiz siliniyor…") : t(tr.analysis.delete)}</Button>
       </div>
     </section>;

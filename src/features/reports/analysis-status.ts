@@ -1,4 +1,5 @@
 import type { Analysis } from "../../../functions/src/contracts";
+import { hasActivePreparationLease } from "../../../functions/src/preparation-lease";
 import { tr } from "../../i18n/tr";
 
 export type HistoryStatusCategory = "completed" | "active" | "failed";
@@ -18,6 +19,9 @@ export function analysisDisplayStatus(
   analysis: Analysis,
   now = Date.now()
 ): { state: Analysis["status"]; label: string } {
+  if (analysis.status === "processing" && !hasActivePreparationLease(analysis, now)) {
+    return { state: "failed", label: "Belge hazırlığı yeniden denenebilir" };
+  }
   if (analysis.status !== "completed" || !analysis.ai) {
     return { state: analysis.status, label: tr.status[analysis.status] };
   }

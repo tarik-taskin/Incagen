@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HistoryPage } from "./history-page";
 import type { Analysis } from "../../functions/src/contracts";
+import { PREPARATION_LEASE_MS } from "../../functions/src/preparation-lease";
 import type { AiJob } from "../../functions/src/analysis/tabular-contract";
 
 const mocks = vi.hoisted(() => ({
@@ -75,7 +76,10 @@ describe("HistoryPage - reaktif zaman aşımı ve yaşam döngüsü kabulü", ()
       ai: runningJob,
     };
 
-    mocks.rows = [runningAnalysis];
+    mocks.rows = [runningAnalysis, {
+      id: "pending", title: "Hazırlanan belgeler", business: "Test Ltd",
+      status: "processing", createdAt: 1000, updatedAt: 1000,
+    }];
 
     render(
       <MemoryRouter initialEntries={["/app/history"]}>
@@ -95,6 +99,12 @@ describe("HistoryPage - reaktif zaman aşımı ve yaşam döngüsü kabulü", ()
     // 3. Yeni Firestore snapshot'ı gelmediği halde lease dolduğu için etiket ve sayaç güncellenmeli:
     expect(screen.getAllByText("Analiz yeniden denenebilir").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("Analiz hazırlanıyor")).not.toBeInTheDocument();
+    expect(screen.queryByText("Belge hazırlığı yeniden denenebilir")).not.toBeInTheDocument();
+
+    // İlk zamanlayıcı çalıştıktan sonra belge hazırlığı için ayrı bir sınır planlanır.
+    act(() => { vi.advanceTimersByTime(PREPARATION_LEASE_MS); });
+    expect(screen.getAllByText("Belge hazırlığı yeniden denenebilir").length).toBeGreaterThanOrEqual(1);
+    expect(mocks.call).not.toHaveBeenCalled();
   });
 
   it("deneme hakkı tükenmiş olan işlerde doğru durum etiketi gösterilir", () => {

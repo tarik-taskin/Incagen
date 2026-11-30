@@ -101,7 +101,6 @@
   "Belgeleri güvenle hazırlamaya ve analiz geçmişinizi oluşturmaya başlamak için mevcut plan.": "خطتك الحالية لتجهيز المستندات وبناء سجل التحليلات.",
   "Belgeleri seç": "اختر المستندات",
   "Belgelerin içeriği ayrıştırıldı": "تم استخراج محتوى المستندات",
-  "Belgelerin içeriği ayrıştırılıyor; sayfadan ayrılabilirsiniz. Beş dakikadan uzun sürerse yeniden denemek güvenlidir.": "يجري استخراج المستندات؛ يمكنك مغادرة الصفحة. بعد خمس دقائق يمكنك إعادة المحاولة بأمان.",
   "Belgeleriniz hazırlanıyor; çalışma ayrıntıları korunuyor.": "يجري تجهيز المستندات مع الاحتفاظ بتفاصيل العمل.",
   "Belgeleriniz için alan açılıyor…": "جارٍ تجهيز مساحة لمستنداتك…",
   "Belgeleriniz ve çalışma ayrıntılarınız hazırlamaya hazır.": "مستنداتك وتفاصيل عملك جاهزة.",
@@ -1227,5 +1226,12 @@
   "Ölçüm para birimi için ikiden fazla ondalık basamak içeriyor.": "تحتوي قيمة القياس على أكثر من منزلتين عشريتين لهذه العملة.",
   "Gruplama değeri eksik veya geçersiz.": "قيمة التجميع مفقودة أو غير صالحة.",
   "Önceki dayanak sayfası": "صفحة الأدلة السابقة",
-  "Sonraki dayanak sayfası": "صفحة الأدلة التالية"
+  "Sonraki dayanak sayfası": "صفحة الأدلة التالية",
+  "Belgelerin içeriği ayrıştırılıyor. İşlem sürerken sayfadan ayrılabilirsiniz.": "يجري استخراج محتوى المستندات. يمكنك مغادرة الصفحة أثناء المعالجة.",
+  "Belge hazırlığı zamanında tamamlanamadı. Bu kayıttan yeniden deneyebilirsiniz.": "انتهت مهلة إعداد المستندات. يمكنك إعادة المحاولة من هذا السجل.",
+  "Belge hazırlığı yeniden denenebilir": "يمكن إعادة محاولة إعداد المستندات",
+  "Raporu indir (.md)": "تنزيل التقرير (.md)",
+  "Rapor dosyası hazırlanamadı.": "تعذّر إنشاء ملف التقرير.",
+  "Rapor metrikleri": "مقاييس التقرير",
+  "Rapor sınırlamaları": "قيود التقرير"
 }

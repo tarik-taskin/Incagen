@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, AnalysisStatus } from "../../../functions/src/contracts";
+import { PREPARATION_LEASE_MS } from "../../../functions/src/preparation-lease";
 import { buildAnalysisDetailPath, buildHistoryReturnTarget, buildHistoryView, parseHistoryView, serializeHistoryView, summarizeHistory } from "./history-view";
 
 function analysis(id: string, status: AnalysisStatus): Analysis {
@@ -17,7 +18,7 @@ describe("history view", () => {
       analysis("failed", "failed"),
     ];
 
-    expect(summarizeHistory(rows)).toEqual({ total: 6, completed: 1, active: 4, failed: 1 });
+    expect(summarizeHistory(rows, 100)).toEqual({ total: 6, completed: 1, active: 4, failed: 1 });
   });
 
   it("boş arşiv için sıfır değerleri döndürür", () => {
@@ -51,11 +52,21 @@ describe("history view", () => {
     const rows = [
       { ...analysis("new-failed", "failed"), title: "Z Raporu", createdAt: now - 1_000 },
       { ...analysis("old-failed", "failed"), title: "A Raporu", createdAt: now - 40 * 86_400_000 },
-      { ...analysis("active", "processing"), title: "B Raporu", createdAt: now - 2_000 },
+      { ...analysis("active", "processing"), title: "B Raporu", createdAt: now - 2_000, updatedAt: now - 2_000 },
     ];
 
     expect(buildHistoryView(rows, { query: "", status: "failed", period: "30d", sort: "title" }, now).map(row => row.id)).toEqual(["new-failed"]);
     expect(buildHistoryView(rows, { query: "", status: "active", period: "all", sort: "oldest" }, now).map(row => row.id)).toEqual(["active"]);
+  });
+
+  it("moves expired document preparation from active to attention at the server deadline", () => {
+    const rows = [analysis("interrupted", "processing"), { ...analysis("unknown-time", "processing"), updatedAt: NaN }];
+    const deadline = 1 + PREPARATION_LEASE_MS;
+    const options = { query: "", status: "failed", period: "all", sort: "newest" } as const;
+    expect(summarizeHistory(rows, deadline - 1)).toMatchObject({ active: 1, failed: 1 });
+    expect(summarizeHistory(rows, deadline)).toMatchObject({ active: 0, failed: 2 });
+    expect(buildHistoryView(rows, options, deadline - 1).map(row => row.id)).toEqual(["unknown-time"]);
+    expect(buildHistoryView(rows, options, deadline)).toEqual(rows);
   });
 
   it("geçerli görünümü kısa URL parametrelerine çevirip geri okur", () => {

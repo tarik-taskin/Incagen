@@ -1,5 +1,6 @@
 import { getBytes, ref } from "firebase/storage";
-import { ArrowUpRight, Check, FileCheck2 } from "lucide-react";
+import { ArrowUpRight, Check, Download, FileCheck2 } from "lucide-react";
+import { useState } from "react";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import type { AiJob } from "../../../functions/src/analysis/tabular-contract";
 import type { ReportSource } from "./source-dialog";
@@ -11,6 +12,35 @@ import { AdaptiveReport, ReportDetails } from "./result-sections";
 import { reportDuration } from "./report-format";
 import { downloadBlob } from "./download-blob";
 import { DownloadError, verifySourceIntegrity } from "./source-integrity";
+import { createReportMarkdown } from "./report-markdown";
+
+// Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı bir indirme olarak sunar.
+function ReportMarkdownDownload({ artifact, uid }: { artifact: AiArtifact; uid: string }) {
+  const [error, setError] = useState("");
+
+  // Yalnız eldeki doğrulanmış raporu kullanır. Storage veya model çağrısı açmaz.
+  function downloadReport() {
+    if (getServices().auth.currentUser?.uid !== uid) {
+      setError("Kullanıcı oturumu bulunamadı.");
+      return;
+    }
+    setError("");
+    try {
+      const markdown = createReportMarkdown(artifact);
+      downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), "incagen-analysis-report.md");
+    } catch {
+      setError("Rapor dosyası hazırlanamadı.");
+    }
+  }
+
+  return <div className="mb-5">
+    <Button type="button" variant="outline" size="sm" className="min-h-10 gap-2 text-xs" onClick={downloadReport}>
+      <Download className="h-4 w-4" aria-hidden="true" />
+      {t("Raporu indir (.md)")}
+    </Button>
+    {error && <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{t(error)}</p>}
+  </div>;
+}
 
 // Gerçek raporun hesap kapsamını kısa tutar; yöntem ve performans ayrıntıları açılır bölümde kalır.
 export default function LiveAnalysisReport({ artifact, job, analysisId }: { artifact: AiArtifact; job: AiJob; analysisId: string }) {
@@ -90,6 +120,7 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
 
   return <section aria-label={t("Analiz raporu")}><div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs"><p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-300"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("Hesaplar ve kaynak bağlantıları doğrulandı")}</p><span className="text-muted-foreground">{t("Rapor dili: {0}", t(language))}</span></div>
     <p className="mb-5 flex items-start gap-2 text-xs leading-6 text-muted-foreground"><FileCheck2 className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span><bdi dir="auto">{sourceLabel}</bdi><span className="mx-2" aria-hidden="true">·</span>{t("{0} kayıt", scope.rows)}{scope.measure ? <> · <bdi dir="auto">{scope.measure}</bdi></> : ""}{scope.group ? <> · <bdi dir="auto">{scope.group}</bdi></> : ""}</span></p>
+    {user && artifact.result.analysisId === analysisId && <ReportMarkdownDownload key={JSON.stringify([user.uid, analysisId])} artifact={artifact} uid={user.uid} />}
     <AdaptiveReport
       result={artifact.result}
       sources={artifact.sources}

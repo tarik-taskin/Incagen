@@ -28,6 +28,15 @@ async function downloadMetrics(page: Page, fileName: string) {
   return parseCsv(await readFile(await download.path(), "utf8"), { bom: true, columns: true });
 }
 
+// Kaydedilen Markdown dosyasını Chromium'un indirmesinden okur.
+async function downloadMarkdown(page: Page, label: string) {
+  const event = page.waitForEvent("download");
+  await page.getByRole("button", { name: label, exact: true }).click();
+  const download = await event;
+  expect(download.suggestedFilename()).toBe("incagen-analysis-report.md");
+  return readFile(await download.path(), "utf8");
+}
+
 // İzole demo hesabında gerçek yükleme ve Python hesabını kullanır; sağlayıcı çağrısı emülatörde açıkça taklittir.
 async function prepare(page: Page, body: string | Buffer, fileName = "gelir.csv", mimeType = "text/csv") {
   await page.goto("/app/new-analysis");
@@ -112,6 +121,11 @@ test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; altı dil ve özg
   await page.goto(url); await expect(report).toBeVisible();
   await chooseLanguage(page, "ar");
   await expect(page.getByRole("region", { name: ar["Analiz raporu"] })).toBeVisible();
+  const markdown = await downloadMarkdown(page, ar["Raporu indir (.md)"]);
+  expect(markdown).toContain("# Analiz raporu");
+  expect(markdown).toContain("· 0.3 ·");
+  expect(markdown).toContain("` gelir.csv ` · Dosya satırı 2");
+  expect(markdown).toContain("` gelir.csv ` · Dosya satırı 4");
   // Saklanan rapor yeniden çevrilmez ve özgün kaynak/grup adları kaybolmaz.
   const chart = page.getByTestId("chart-group-chart");
   await chart.scrollIntoViewIfNeeded();
@@ -190,6 +204,10 @@ test("çok sayfalı Excel'de önizleme, satır ağırlıklı ortalama, sayfa kay
     file_name: "hizmet-gelir.xlsx", sheet: "Hizmetler", row_start: 2, row_end: 5,
   }));
   await expect(report).toContainText("Hizmetler");
+  const markdown = await downloadMarkdown(page, "Raporu indir (.md)");
+  expect(markdown).toContain("` hizmet-gelir.xlsx ` · ` Hizmetler ` · Dosya satırı 2–5");
+  expect(markdown).not.toContain("999999");
+  expect(markdown).not.toContain("Kapsam Dışı");
 
   await report.getByText("Veri tablosu", { exact: true }).click();
   await expect(report.getByRole("table")).toContainText("100,00 EUR");
