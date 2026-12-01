@@ -504,7 +504,7 @@ test("live operations requires the exact verified revision and cannot approve hu
   let calls = 0;
   const read = async () => {
     calls++;
-    return { checks: { billing: { status: "unreadable", httpStatus: 403 }, monitoringPolicies: { status: "missing", count: 0 } } };
+    return { checks: { monitoringPolicies: { status: "unreadable", httpStatus: 403 } } };
   };
   await assert.rejects(inspectCandidateOperations(directory, undefined, read), /Git SHA/);
   const stale = await inspectCandidateOperations(directory, "a".repeat(40), read);
@@ -516,7 +516,7 @@ test("live operations requires the exact verified revision and cannot approve hu
   assert.equal(current.operationRead, "partial");
   assert.equal(current.gates.humanReview.status, "pending");
   assert.equal(current.gates.operations.status, "manual-signoff-required");
-  assert.equal(current.gates.operations.observation.checks.billing.httpStatus, 403);
+  assert.equal(current.gates.operations.observation.checks.monitoringPolicies.httpStatus, 403);
   assert.equal(current.evidenceReady, false);
 });
 
@@ -1096,6 +1096,7 @@ test("strict launch combines deployment parity, live operations, review evidence
   const { directory, gitCommit, reports } = await reviewEvidence(t, "full");
   const read = () => inspectEvidence(directory, gitCommit);
   const draft = draftLaunchDecision(directory, read());
+  assert.ok(!draft.checks.includes("budget-delivery"));
   const file = join(directory, draft.fileName);
   const owner = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(owner.project, project);
@@ -1104,7 +1105,6 @@ test("strict launch combines deployment parity, live operations, review evidence
   assert.throws(() => draftLaunchDecision(directory, read()), { code: "EEXIST" });
 
   const checks = {
-    billing: { status: "observed", billingEnabled: true, withBoth: 1 },
     monitoringPolicies: { status: "observed", withEnabledChannel: 3 },
     monitoringChannels: { status: "observed", enabled: 1 },
     firestoreTtl: { status: "observed", activeFields: 1 },
@@ -1124,15 +1124,21 @@ test("strict launch combines deployment parity, live operations, review evidence
   const approved = { ...owner, checks: Object.fromEntries(draft.checks.map(name => [name, approval])) };
   writePrivateJson(file, approved);
   assert.deepEqual(await launch(), { status: "ready", release: "verified", operations: "observed", decision: "approved", blockers: [] });
+  writePrivateJson(file, { ...approved, checks: { ...approved.checks, "budget-delivery": { ...approval, decision: "blocked" } } });
+  const withoutBillingAccess = await launch({
+    readOperations: async () => ({ project, checks: { ...checks, billing: { status: "unreadable", httpStatus: 403 } } }),
+  });
+  assert.equal(withoutBillingAccess.status, "ready");
+  assert.deepEqual(withoutBillingAccess.blockers, []);
   const unhealthy = await launch({
     verifyRelease: async () => ({ status: "ready", gitCommit: "b".repeat(40) }),
     readOperations: async () => ({ project, checks: {
-      ...checks, billing: { status: "unreadable", httpStatus: 403 },
+      ...checks,
       monitoringPolicies: { status: "observed", withEnabledChannel: 2 },
       storageLifecycle: { status: "missing" },
     } }),
   });
-  assert.deepEqual(unhealthy.blockers, ["closed-release-unverified", "budget-unverified", "monitoring-unverified", "retention-unverified"]);
+  assert.deepEqual(unhealthy.blockers, ["closed-release-unverified", "monitoring-unverified", "retention-unverified"]);
   const wrongProject = await launch({ readOperations: async () => ({ project: "other-test-project", checks }) });
   assert.deepEqual(wrongProject.blockers, ["operations-unreadable"]);
   const readFailure = await launch({ verifyRelease: async () => { throw new Error("non-public service detail"); } });

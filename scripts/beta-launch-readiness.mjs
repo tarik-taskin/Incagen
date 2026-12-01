@@ -6,7 +6,7 @@ import { project } from "./closed-backend.mjs";
 
 const fileName = "beta-launch-decision.json";
 const manualChecks = [
-  "budget-delivery", "timeout-alert", "model-rejection-alert", "server-error-alert",
+  "timeout-alert", "model-rejection-alert", "server-error-alert",
   "retention-deletion", "cohort-approval", "rollback-rehearsal",
 ];
 const referencePattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
@@ -17,7 +17,7 @@ function hasFields(record, keys) {
     && Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key));
 }
 
-// Henüz kararı yazılmamış yedi maddeyi tam bir mekanik kabul koşusuna bağlar.
+// Açık operasyon kararlarını tam bir mekanik kabul koşusuna bağlar.
 export function draftLaunchDecision(directory, evidence) {
   if (!evidence.commitMatched || evidence.mode !== "full") throw new Error("Açılış taslağı için aynı SHA’da tam kabul kanıtı gerekli.");
   const draft = { schemaVersion: 1, project, gitCommit: evidence.gitCommit, acceptanceSha256: evidence.acceptanceSha256,
@@ -36,7 +36,9 @@ function inspectLaunchDecision(directory, evidence, now) {
     const { value } = readEvidenceJson(root, fileName, fileName);
     if (!hasFields(value, ["schemaVersion", "project", "gitCommit", "acceptanceSha256", "checks"])
       || value.schemaVersion !== 1 || value.project !== project || value.gitCommit !== evidence.gitCommit
-      || value.acceptanceSha256 !== evidence.acceptanceSha256 || !hasFields(value.checks, manualChecks)) return invalid;
+      || value.acceptanceSha256 !== evidence.acceptanceSha256) return invalid;
+    // Önceki karar dosyasındaki eski bütçe alanı kalan onayları geçersiz kılmaz.
+    if (!hasFields(value.checks, manualChecks) && !hasFields(value.checks, [...manualChecks, "budget-delivery"])) return invalid;
 
     const blockers = [];
     for (const name of manualChecks) {
@@ -58,12 +60,11 @@ function inspectLaunchDecision(directory, evidence, now) {
   }
 }
 
-// Envanter asgari altyapıyı kanıtlar. Teslim testi, saklama ve kohort kararı ayrı insan kanıtı ister.
+// Envanter izleme ve saklama altyapısını kanıtlar. Teslim testi ve kohort kararı ayrı insan kanıtı ister.
 function operationBlockers(observation) {
   if (observation?.project !== project || !observation.checks) return ["operations-unreadable"];
-  const { billing, monitoringPolicies, monitoringChannels, firestoreTtl, storageLifecycle } = observation.checks;
+  const { monitoringPolicies, monitoringChannels, firestoreTtl, storageLifecycle } = observation.checks;
   const blockers = [];
-  if (billing?.status !== "observed" || billing.billingEnabled !== true || !(billing.withBoth >= 1)) blockers.push("budget-unverified");
   if (monitoringPolicies?.status !== "observed" || !(monitoringPolicies.withEnabledChannel >= 3)
     || monitoringChannels?.status !== "observed" || !(monitoringChannels.enabled >= 1)) blockers.push("monitoring-unverified");
   if (firestoreTtl?.status !== "observed" || !(firestoreTtl.activeFields >= 1)

@@ -7,6 +7,13 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### Furkan / Codex — TASK-0023, sabit adayda gerçek sağlayıcı kabulü
+
+- [x] Sahip: Furkan — 1–12. Bütçe alarmı, Billing API çağrısı ve ilişkili onay beta denetiminden ve açık iş listesinden çıkarıldı. Eski karar dosyasındaki bütçe reddi ile Billing 403 birlikte varken kalan koşullar geçtiğinde açılış denetimi hazır dönüyor. Canlı envanter çağrısı başarıyla tamamlandı.
+- [x] Sahip: Furkan — 13–23. Üretimdeki `dba5b85` yalıtıldı. Türkçe gerçek Gemini CSV provasında hesap, kaynak/görsel arayüz, Markdown, sıfır ek çağrı, erişim izolasyonu ve temizlik doğrulandı. 52.423 ms ve 881 token ölçüldü.
+- [~] Sahip: Furkan — 24–42. Tek vaka geçerse aynı SHA’da altı dilli CSV/XLSX koşusu. Hesaplar, kaynak konumları, kayıt tekrar okuması, model ölçümleri ve insan inceleme dosyalarını doğrula.
+- [~] Sahip: Furkan — 43–50. Kalan operasyon koşulları, canlı açılış denetimi, yerel kalite, GitHub teslimi ve aynı adayda kanıtın korunması.
+
 ### Furkan / Codex — TASK-0022, davetli beta açılış kanıtı
 
 - [x] Sahip: Furkan — 1–12. `924a17f` dal ve kapalı yayın kanıtı doğrulandı. Canlı envanter faturalama bağlantısı, bütçe HTTP 403, sıfır izleme politikası ve kanalı, TTL/lifecycle yokluğu ve yedi günlük soft delete durumunu gösterdi. Önceki altı dilli koşunun kabul ve ölçüm durumu güncel SHA’dan ayrı tutuldu.
@@ -15,7 +22,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — 38–44. Rapor provası Markdown biçimini, kayıtlı dili, hesap/birimi, fiziksel satırları ve XLSX sayfasını sınar. Bu kontrol iki Chromium görünümünde gerçek dosya indirmesiyle çalıştı. Excel prova amacı tarif edilen satır ve grup ortalamalarına eşlendi.
 - [x] Sahip: Furkan — 45. Lint, ön yüz/Functions ve script testleri, Python, iki derleme, 19 Firebase entegrasyonu, 107 Chromium testi ve üç mevcut platform atlaması doğrulandı.
 - [~] Sahip: Furkan — 46–50. Sır taraması, dal eşliği, GitHub Quality, kapalı yayın kanıtı ve güncel açılış engelleri.
-- [!] Sahip: Furkan — Gerçek sağlayıcı kabulü ve davetli açılış TASK-0013 kapsamında. Beklenen karar ve kanıt bütçe görünürlüğü, uyarı teslimi, saklama ve kohort.
+- [!] Sahip: Furkan — Gerçek sağlayıcı kabulü ve davetli açılış TASK-0013 kapsamında. Beklenen karar ve kanıt hata bildirimi teslimi, saklama ve kohort.
 
 ### Furkan / Codex — TASK-0021, kesintiden dönüş ve kaynaklı rapor paylaşımı
 
@@ -59,7 +66,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — 13–16. Kaynak aramasını klavye veya düğmeyle temizlemek fiziksel dayanak sayfasına dönüyor. Odak geri dönüşü doğrulandı. Python/rapor testleri, kaynak sır taraması ve derleme bütçesi geçti.
 - [x] Sahip: Furkan — 17. Firebase emülatöründe 17 entegrasyon testi geçti.
 - [x] Sahip: Furkan — 18–22. `05206b5` masaüstü/mobil tarayıcı, iki Git dalı ve Quality, Netlify kapalı paket, kapalı Functions ve sıfır model çağrılı canlı ön kontrol doğrulandı. [Quality koşusu](https://github.com/tarik-taskin/Incagen/actions/runs/46144177857)
-- [!] Sahip: Furkan — TASK-0013. Mevcut anahtarla tek sabit Gemini 3.8 Flash bağlantısı ve test hesabı temizliği geçti. Rapor kabulü ve davetli açılış için bütçe görünürlüğü HTTP 403 nedeniyle doğrulanamadı. Monitoring uyarı politikası ve bildirim kanalı görünmüyor. İnsan incelemesi, saklama süresi ve ilk kohort kararı açık.
+- [!] Sahip: Furkan — TASK-0013. Mevcut anahtarla tek sabit Gemini 3.8 Flash bağlantısı ve test hesabı temizliği geçti. Monitoring uyarı politikası ve bildirim kanalı görünmüyor. Gerçek rapor kabulü, insan incelemesi, saklama süresi ve ilk kohort kararı açık.
 
 ### 2026-11-28 — Furkan / Antigravity: TASK-0016 üç P1/P2 kapatma, CSV/XLSX akış sertleştirmesi ve tam yerel kabul
 

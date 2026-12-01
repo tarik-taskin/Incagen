@@ -213,7 +213,7 @@ Taslağı [ölçüt tablosuyla](TABULAR-ANALYSIS.md#gerçek-rapor-insan-inceleme
 
 `--live-operations`, seçilen SHA’nın kanıtı doğrulandıktan sonra salt okunur operasyon gözlemini aynı çıktıya ekler. Yetki eksikliği `operationRead: partial` olarak görünür, mevcut mekanik ve insan incelemesi sonuçları korunur. Operasyon gözlemi manuel çıkış onayından ayrı kalır. Sıfır, eksik ve tutarsız ölçümler inceleme taslağında doğrulanmış süre veya token özeti üretmez.
 
-Davetli beta açılış kontrolü aynı SHA’nın kapalı web paketini, özel worker’ını, beş Functions ucunu, rapor kabulünü ve operasyon kanıtını birlikte değerlendirir. Tam koşu için karar taslağı yedi maddesi `pending` olan özel bir dosya oluşturur ve mevcut dosyayı korur.
+Davetli beta açılış kontrolü aynı SHA’nın kapalı web paketini, özel worker’ını, beş Functions ucunu, rapor kabulünü ve operasyon kanıtını birlikte değerlendirir. Tam koşu için karar taslağı altı maddesi `pending` olan özel bir dosya oluşturur ve mevcut dosyayı korur.
 
 ```bash
 npm run acceptance:check -- --input <koşu-dizini> --expected-commit <tam-sha> --draft-launch
@@ -221,6 +221,8 @@ npm run acceptance:check -- --input <koşu-dizini> --expected-commit <tam-sha> -
 ```
 
 Sahip, kanıtı doğruladığı maddelerde `decision` alanına `approved`, sorun bulduğu maddelerde `blocked` yazar. `reference` alanına e-posta, bağlantı veya müşteri verisi içermeyen kayıt kodu, `decidedAt` alanına milisaniyeli UTC tarihi girilir. `--launch` yalnız bütün koşullar sağlandığında 0 döndürür. Kapalı sürüm veya smoke kanıtıyla çalıştırıldığında tamamlanmamış koşulları gösterir. Araç yayın, bildirim testi, kullanıcı erişimi veya Gemini isteği başlatmaz.
+
+Operasyon aracı ayrı bir commit’te geliştirilirken canlı adayın SHA’sı sabit tutulabilir. Yeni komut, temiz aday çalışma dizininde ve o adayın doğrulanmış `dist` paketiyle çalıştırılır. Bu düzende sağlayıcı kanıtı, insan incelemesi ve canlı sürüm karşılaştırması aday SHA’ya bağlı kalır.
 
 İkinci komut, beklenen commit’e ait altı CSV/XLSX vakasının dosya, model, insan onayı ve pozitif süre/token ölçümleri doğrulanınca `evidenceReady: true` döndürür. Kapalı mod ve tek vakalı smoke bunun için tek başına yeterli değildir. `blockers` başarısız kontrolü gösterir. `reviews` her vaka için dili, dosya biçimini ve eksik, geçersiz veya sıfır ölçümleri belirtir. `usage:summarize` yalnız tanımlı ve bir kez verilen argümanları kabul eder. `--pricing` verilirse tarife tarihi gerçek bir takvim günü olmalıdır. Paket yerel dosyalardan değerlendirilir. Canlı kabul koşusu, bulut dağıtımı ve [operasyon kararları](BETA-ACCEPTANCE.md#ilk-beta-için-kalan-kabul) kendi kanıtlarıyla tamamlanır. Süre ve token ayrıntısı için `npm run usage:summarize` kullanılır.
 

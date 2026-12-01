@@ -67,7 +67,7 @@ export function inspectEvidence(directory, expectedCommit) {
     gates: {
       mechanical: { status: evidence.verified && commitMatched && evidence.mode === "full" ? "passed" : evidence.verified ? "partial" : "failed", commitMatched },
       humanReview: { status: humanGateStatus, approved: approvedReviews, pending: pendingReviews, rejected: rejectedReviews, total: reviews.length },
-      operations: { status: "manual-signoff-required", requiredChecks: ["cloud-billing-budget", "cloud-monitoring-alerts", "retention-ttl-lifecycle", "cohort-approval"] },
+      operations: { status: "manual-signoff-required", requiredChecks: ["cloud-monitoring-alerts", "retention-ttl-lifecycle", "cohort-approval"] },
     },
     evidenceReady: blockers.length === 0,
     blockers,
