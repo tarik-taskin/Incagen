@@ -9,7 +9,7 @@ import { readGeminiKey } from "./gemini-secret";
 import { AnalysisPacketBudgetError } from "./input-packet";
 import { assertAiArtifactSourceBudget, encodeAiArtifact, preparedAnalysis, verifyPreparedSelection, type AiArtifact } from "./tabular-storage";
 import { computeTable, WorkerError } from "./python-worker";
-import { analysisFingerprint, createTabularPacket, interpretTable } from "./tabular-result";
+import { analysisFingerprint, createTabularPacket, interpretTable, NarrativeRejection } from "./tabular-result";
 import { AI_JOB_LIMITS, hasActiveAnalysisLease, startAnalysisSchema, type AiJob, type AnalysisAccess, type AnalysisFailure } from "./tabular-contract";
 import { isAnalysisEmulator, tabularAnalysisAccess } from "./tabular-rollout";
 import { geminiQuotaDay, legacyProviderQuotaDays, nextQuotaReset } from "./provider-calendar";
@@ -277,6 +277,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
     });
     if (disposition === "published") return { id: input.id, status: "completed", reused: false };
     if (disposition === "fail") warn("tabular-analysis-failed", { failure, phase, durationMs: finishedAt - startedAt,
+      ...(error instanceof NarrativeRejection ? { narrativeReason: error.reason, locale: input.locale } : {}),
       ...(measurement.pythonMs === undefined ? {} : { pythonMs: measurement.pythonMs }),
       ...(measurement.modelMs === undefined ? {} : { modelMs: measurement.modelMs }) });
     if (savedHash && (disposition === "fail" || disposition === "unreferenced")) {

@@ -11,8 +11,10 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 - [x] Sahip: Furkan — 1–12. Bütçe alarmı, Billing API çağrısı ve ilişkili onay beta denetiminden ve açık iş listesinden çıkarıldı. Eski karar dosyasındaki bütçe reddi ile Billing 403 birlikte varken kalan koşullar geçtiğinde açılış denetimi hazır dönüyor. Canlı envanter çağrısı başarıyla tamamlandı.
 - [x] Sahip: Furkan — 13–23. Üretimdeki `dba5b85` yalıtıldı. Türkçe gerçek Gemini CSV provasında hesap, kaynak/görsel arayüz, Markdown, sıfır ek çağrı, erişim izolasyonu ve temizlik doğrulandı. 52.423 ms ve 881 token ölçüldü.
-- [~] Sahip: Furkan — 24–42. Tek vaka geçerse aynı SHA’da altı dilli CSV/XLSX koşusu. Hesaplar, kaynak konumları, kayıt tekrar okuması, model ölçümleri ve insan inceleme dosyalarını doğrula.
+- [!] Sahip: Furkan — 24–42. `dba5b85` tam sağlayıcı koşusunda TR CSV, EN XLSX ve DE CSV geçti. ES XLSX dördüncü vakada `validation` ile reddedildi. ZH/AR başlatılmadı. Üç rapor ve ölçümleri korundu. Beş geçici hesabın temizliği doğrulandı. Sonraki kontrollü koşunun beklediği kanıt, yeni revizyondaki sabit doğrulama neden kodudur.
 - [~] Sahip: Furkan — 43–50. Kalan operasyon koşulları, canlı açılış denetimi, yerel kalite, GitHub teslimi ve aynı adayda kanıtın korunması.
+- [x] Sahip: Furkan — React Router 7.18.5 ve Functions geçişli `cross-spawn` 7.1.2 kilitlendi. İki üretim denetiminde yüksek ve kritik bulgu kalmadı. Lint, 316 ön yüz, 199 Functions, 119 script, 61 Python, 19 entegrasyon ve 107 Chromium testi geçti. Üç mevcut platform atlaması var.
+- [x] Sahip: Furkan — Model doğrulama reddi, dil ve sabit neden koduyla kaydediliyor. Ham yanıt kaydedilmediğini ve neden ayrımını doğrulayan regresyonlar geçti. ES kabulü yukarıdaki maddede açık.
 
 ### Furkan / Codex — TASK-0022, davetli beta açılış kanıtı
 

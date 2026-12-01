@@ -68,7 +68,23 @@ describe("real table result boundary", () => {
     expect(generate).toHaveBeenCalledTimes(1);
   });
   it.each(["The total is 999 dollars.", "الإجمالي ٩٩٩", "There are ２ records."])("rejects unverified numeric prose: %s", async text => {
-    await expect(interpretTable(createTabularPacket("a", "Compare", worker, "en"), "en", async () => JSON.stringify({ ...narrative, summary: [{ text, metricIds: ["aggregate"] }] }))).rejects.toThrow();
+    await expect(interpretTable(createTabularPacket("a", "Compare", worker, "en"), "en", async () => JSON.stringify({ ...narrative, summary: [{ text, metricIds: ["aggregate"] }] }))).rejects.toMatchObject({ reason: "number-in-prose" });
+  });
+
+  it("separates malformed JSON and schema rejection without retaining provider text", async () => {
+    const packet = createTabularPacket("a", "Compare", worker, "es");
+    for (const [response, reason] of [
+      ["synthetic invalid JSON", "invalid-json"],
+      [JSON.stringify({ summary: "synthetic invalid structure" }), "invalid-structure"],
+    ]) {
+      await expect(interpretTable(packet, "es", async () => response)).rejects.toMatchObject({ reason });
+      try {
+        await interpretTable(packet, "es", async () => response);
+      } catch (error) {
+        expect(String(error)).not.toContain("synthetic");
+        expect(JSON.stringify(error)).toBe(JSON.stringify({ reason }));
+      }
+    }
   });
   it("rejects invented metric IDs, calculations and detached recommendation IDs", async () => {
     const packet = createTabularPacket("a", "Compare", worker, "en");

@@ -47,6 +47,8 @@ Bu kanıtla birlikte `npm run acceptance:check` çıktısındaki insan incelemes
 
 [Açılış denetimi](TESTING.md#yerel-beta-kanıtını-kontrol-etme) mekanik kabulü ve insan incelemesini güncel canlı eşlikle birlikte doğrular. Operasyon envanteri izleme ve saklama kurallarının varlığını gösterir. Bildirimin ulaştığı, silme davranışının kanıtlandığı, kohortun belirlendiği ve geri kapatmanın sınandığına ilişkin kararlar ayrıca kaydedilir. Karar dosyası SHA ve kabul manifestine bağlıdır.
 
+**1 Aralık canlı kanıtı.** `dba5b85` kapalı adayda Türkçe CSV provasını tamamladı. Altı dilli koşuda TR CSV, EN XLSX ve DE CSV doğrulandı. ES XLSX model doğrulamasında reddedildi ve koşu burada durdu. ZH/AR vakaları bekliyor. Beş geçici hesabın temizliği doğrulandı. Doğrulama için sabit neden kodları eklendi. Model metni, rapor veya kaynak hücresi loglanmaz.
+
 ## İnsan incelemesi kabul tablosu ve karar kaydı
 
 Mekanik kabul (`acceptance.json`) yalnız yapısal/sayısal/kaynak hash doğruluğunu kanıtlar; insan incelemesi ayrı karar nesnesiyle (`reportId`, `reportSha256`, `sourceSha256`, `locale` alanlarına bağlı `validateHumanReviewDecision`) kaydedilir. Sentetik anlatımla geçen testler bu insan kabulünü kapatmaz; gerçek model sonucu gelmeden insan incelemesi **`beklemede` (`pending`)** kalır. Ayrıntılı ölçüt tablosu [analiz rehberindedir](TABULAR-ANALYSIS.md#gerçek-rapor-insan-incelemesi-tablosu).
