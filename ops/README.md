@@ -1,6 +1,6 @@
 # Incagen — Sınırlı Beta Operasyon Kurulum Rehberi (`incagen-eeef4`)
 
-Bu dizindeki şablonlar, davetli CSV/XLSX beta açılışı (`TASK-0013`) öncesinde eksik kalan Cloud Monitoring, Firestore TTL ve Cloud Storage saklama politikalarını en az yetkiyle kurmak için hazırlanmıştır. **Hiçbir dosya otomatik uygulanmaz; proje sahibi onayıyla çalıştırılır.**
+Bu dizindeki şablonlar davetli CSV/XLSX beta açılışı (`TASK-0013`) için Cloud Monitoring kurulumunu hazırlar. Kanal ve adres, proje sahibinin kararıyla belirlenir.
 
 ## 1. Cloud Monitoring Bildirim Kanalı ve 3 Uyarı Politikası
 
@@ -13,39 +13,29 @@ gcloud beta monitoring channels create \
   --channel-labels=email_address=<ALERT_EMAIL>
 
 # 2) 3 zorunlu uyarı politikasını uygulayın
-gcloud alpha monitoring policies create \
+gcloud monitoring policies create \
+  --project=incagen-eeef4 \
+  --notification-channels=<NOTIFICATION_CHANNEL_ID> \
+  --policy-from-file=ops/monitoring/analysis-timeout-alert.json
+
+gcloud monitoring policies create \
+  --project=incagen-eeef4 \
+  --notification-channels=<NOTIFICATION_CHANNEL_ID> \
+  --policy-from-file=ops/monitoring/model-rejection-alert.json
+
+gcloud monitoring policies create \
   --project=incagen-eeef4 \
   --notification-channels=<NOTIFICATION_CHANNEL_ID> \
   --policy-from-file=ops/monitoring/functions-5xx-alert.json
-
-gcloud alpha monitoring policies create \
-  --project=incagen-eeef4 \
-  --notification-channels=<NOTIFICATION_CHANNEL_ID> \
-  --policy-from-file=ops/monitoring/functions-latency-alert.json
-
-gcloud alpha monitoring policies create \
-  --project=incagen-eeef4 \
-  --notification-channels=<NOTIFICATION_CHANNEL_ID> \
-  --policy-from-file=ops/monitoring/python-worker-alert.json
 ```
 
-## 2. Veri Saklama (Firestore TTL ve Storage Lifecycle)
+`acceptance:ops` içindeki `verifiedChecks` üç farklı koşulu ve etkin kanala bağlantıyı doğrular. Proje sahibi ayrıca test bildirimini alıp çağrı süresi aşımını, model doğrulama reddini ve Functions/worker 5xx olayını onay kaydına bağlar. [Cloud Logging uyarıları](https://docs.cloud.google.com/logging/docs/alerting/log-based-alerts)
 
-Önce saklama süresini (`<RETENTION_DAYS>`, örn. `30` veya `90` gün) onaylayın; [lifecycle-delete.example.json](storage/lifecycle-delete.example.json) kopyasında `age` değerini kararınıza göre güncelleyin:
+## 2. Veri Saklama ve Temizlik
 
-```bash
-# Firestore TTL alanını etkinleştirme
-gcloud firestore fields ttls update <TTL_FIELD> \
-  --project=incagen-eeef4 \
-  --database="(default)" \
-  --collection-group=<COLLECTION_GROUP> \
-  --enable-ttl
+Firestore TTL ve Storage lifecycle bağımsız çalışır. `users/` veya `derived/` için genel yaş kuralı, Geçmiş’te hâlâ görünen raporun kaynağını silebilir. Mevcut `deleteAnalysis` akışı önce kaydı siliniyor durumuna getirir, bağlı dosyaları kaldırır ve kaydı en son siler. [Firestore TTL](https://docs.cloud.google.com/firestore/native/docs/ttl) · [Storage lifecycle](https://docs.cloud.google.com/storage/docs/lifecycle)
 
-# Cloud Storage lifecycle kuralını uygulama
-gcloud storage buckets update gs://incagen-eeef4.firebasestorage.app \
-  --project=incagen-eeef4 \
-  --lifecycle-file=ops/storage/lifecycle-delete.example.json
-```
+Saklama süresi, kapsam ve rapor erişimi kapatıldıktan sonra yarım kalan silmenin nasıl sürdürüleceği onay kaydına girer. Önce sentetik kayıtla kaydın ve iki Storage yolunun birlikte silindiğini, aktif işin korunduğunu ve tekrarın güvenli olduğunu doğrulayın. TTL ve lifecycle ancak bu sıralamaya zarar vermeyen kayıt ve nesnelere uygulanabilir. Mevcut ürün kaynakları için uygulama komutu bu planda yoktur.
 
 ## 3. Kurulum Sonrası Doğrulama ve Acil Geri Kapatma
 

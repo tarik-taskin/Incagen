@@ -7,6 +7,15 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-02 — Furkan / Codex: TASK-0027, sabit CSV/XLSX beta adayı
+
+- [x] Sahip: Furkan — 1–10. `2c1a8ef` için dört dal, Quality, 86 Netlify dosyası, 7 rota, kapalı 5 Firebase ucu ve worker doğrulandı. Tarihsel `c3666cf` tam kanıtı 6/6. Worker son CSV değişikliklerinden eski, canlı operasyon envanteri boş.
+- [x] Sahip: Furkan — 11–21. Boşluklu CSV, BOM, CRLF, ayraç ve fiziksel kaynak satırları TypeScript hazırlığı, önizleme ve Python kabulünde eşleşti. Gerçek sütun hataları reddediliyor. XLSX kapsamı ve mevcut CSV regresyonları geçti.
+- [x] Sahip: Furkan — 23–33. Çince CSV’de görülen çalışma sayfası iddiası altı dilde reddediliyor. Zaman aşımı, model reddi ve 5xx için üç farklı kanal bağlı koşul yerel testte doğrulandı. Bağlı dosyaları yalnız yaşa göre silebilen komut kaldırıldı. Gerçek rapor ve bildirim teslimi canlı kabulde açık.
+- [~] Sahip: Furkan — 22. Yeni worker imajında boşluklu CSV ve XLSX kapsamını Cloud Build kabulüyle doğrula.
+- [~] Sahip: Furkan — 34–43. Yerel kalite, GitHub Quality, sabit kapalı Netlify ve Firebase adayı, gerçek worker image kabulü ve canlı çağrısız CSV/XLSX hazırlığı.
+- [~] Sahip: Furkan — 44–50. Aynı sürümde tek gerçek sentetik rapor, koşula bağlı altı dil, ölçüm, temizleme, rapor inceleme paketi ve gerçek açılış engelleri.
+
 ### 2026-12-02 — Furkan / Antigravity: TASK-0026 üretim güvenlik başlıkları, GCP operasyon şablonları, M3-B çoklu belge hazırlık/bütçeleme hattı ve geliştirilmiş çalışma alanı deneyimi
 
 - [x] Sahip: Furkan — A (1–10) Üretim güvenlik başlıkları ve gerçek GCP operasyon şablonları: `netlify.toml` içine `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy: same-origin-allow-popups` ve `/assets/*` değişmez önbellek başlıkları eklendi; `ops/monitoring/{functions-5xx-alert,functions-latency-alert,python-worker-alert}.json`, `ops/storage/lifecycle-delete.example.json` ve `ops/README.md` kurulum rehberi oluşturuldu; `scripts/check-beta-operations.mjs --plan` ve testleri gerçek şablon dosyalarına bağlanarak doğrulandı.
@@ -38,7 +47,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — 24–42. `c3666cf` üzerinde İspanyolca yanlış pozitif doğrulama reddi düzeltildikten sonra canlı sentetik smoke (`tr` CSV `17.178 ms`, `855` token) ve altı dilli tam CSV/XLSX kabul (`tr`, `en`, `de`, `es`, `zh`, `ar` **6/6** geçti; medyan `24.096 ms`, `892,5` token, CSV/XLSX tarayıcı yenileme `0` ek model isteği, `7` geçici hesap temizliği doğrulandı; `acceptance:check --launch` üzerinde `full-run-required` engeli kalktı).
 - [x] Sahip: Furkan — 43–50. `c3666cf` üzerinde yerel kalite, GitHub Quality (`46837584122`), kapalı Netlify/Firebase eşliği ve altı dilli kanıt + inceleme taslakları korundu; kalan 4 açılış engeli (`pending-human-review`, `monitoring-unverified`, `retention-unverified`, `launch-decision-missing`) `TASK-0013` altında proje sahibi kararındadır.
 - [x] Sahip: Furkan — React Router 7.18.5 ve Functions geçişli `cross-spawn` 7.1.2 kilitlendi. İki üretim denetiminde yüksek ve kritik bulgu kalmadı. Lint, 316 ön yüz, 199 Functions, 119 script, 61 Python, 19 entegrasyon ve 107 Chromium testi geçti. Üç mevcut platform atlaması var.
-- [x] Sahip: Furkan — Model doğrulama reddi, dil ve sabit neden koduyla kaydediliyor. Ham yanıt kaydedilmediğini ve neden ayrımını doğrulayan regresyonlar geçti. ES kabulü yukarıdaki maddede açık.
+- [x] Sahip: Furkan — Model doğrulama reddi, dil ve sabit neden koduyla kaydediliyor. Ham yanıt kaydedilmediğini ve neden ayrımını doğrulayan regresyonlar geçti. `c3666cf` üzerinde ES kabulü doğrulandı.
 
 ### Furkan / Codex — TASK-0022, davetli beta açılış kanıtı
 

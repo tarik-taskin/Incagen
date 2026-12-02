@@ -14,6 +14,20 @@ const worker: WorkerResult = {
 const narrative = { summary: [{ text: "Store leads the selected measure.", metricIds: ["group-2"] }], findings: [{ id: "finding-1", title: "A concentration worth reviewing", text: "Compare the underlying drivers before changing investment.", metricIds: ["aggregate", "group-2"] }], recommendations: [{ id: "action-1", action: "Review the supporting records with the commercial team.", basisFindingIds: ["finding-1"] }], limitations: ["Costs and campaign effects are outside the source scope."] };
 
 describe("real table result boundary", () => {
+  it.each([
+    ["tr", "Seçili çalışma sayfası ölçümü gösterir."],
+    ["en", "The selected worksheet shows the measured amount."],
+    ["de", "Das ausgewählte Arbeitsblatt zeigt den gemessenen Betrag."],
+    ["es", "La hoja de trabajo seleccionada contiene los importes."],
+    ["zh", "在所选工作表中，选定行没有空白行。"],
+    ["ar", "تعرض ورقة العمل المحددة المبلغ المقاس."],
+  ] as const)("rejects an unsupported active worksheet in %s CSV prose", async (locale, text) => {
+    const packet = createTabularPacket("csv", "Compare by channel.", worker, locale);
+    const generate = vi.fn<GeminiGenerate>(async () => JSON.stringify({ ...narrative, summary: [{ text, metricIds: ["aggregate"] }] }));
+    await expect(interpretTable(packet, locale, generate)).rejects.toMatchObject({ reason: "unsupported-worksheet" });
+    expect(generate.mock.calls[0][0].system).toContain("There is no worksheet in this source.");
+  });
+
   it("hydrates exact metrics and source anchors instead of accepting model calculations", async () => {
     const packet = createTabularPacket("analysis-1", "Compare revenue by channel", worker, "en");
     const result = await interpretTable(packet, "en", async () => JSON.stringify(narrative));

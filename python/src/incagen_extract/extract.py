@@ -114,8 +114,11 @@ def _detect_csv_delimiter(text: str) -> str:
     """Count unquoted separators in the first nonempty logical header."""
     counts = {",": 0, ";": 0, "\t": 0}
     quoted = False
-    text = re.sub(r"^(?:[ \t]*\n)+", "", text)
     index = 0
+    end = text.find("\n")
+    while end >= 0 and not text[index:end].strip():
+        index = end + 1
+        end = text.find("\n", index)
     while index < len(text):
         char = text[index]
         if char == '"':
@@ -133,19 +136,21 @@ def _detect_csv_delimiter(text: str) -> str:
 
 def _parse_csv_with_lines(text: str, delimiter: str) -> tuple[list, list[tuple[int, list]]]:
     """Read CSV/TSV records with their 1-based physical starting file line, keeping blank lines in place."""
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+    stream = io.StringIO(text, newline="")
+    reader = csv.reader(stream, delimiter=delimiter, strict=True)
     header: list | None = None
     width = 0
     records: list[tuple[int, list]] = []
     prev_line = 0
     while True:
         start_line = prev_line + 1
+        start = stream.tell()
         try:
             row = next(reader)
         except StopIteration:
             break
         prev_line = reader.line_num
-        is_blank = len(row) == 0 or all(cell.strip() == "" for cell in row)
+        is_blank = len(row) <= 1 and not text[start:stream.tell()].strip()
         if header is None:
             if is_blank:
                 continue

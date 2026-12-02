@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { readEvidenceJson } from "./accept-tabular-cloud.mjs";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { project } from "./closed-backend.mjs";
+import { requiredMonitoringChecks } from "./check-beta-operations.mjs";
 
 const fileName = "beta-launch-decision.json";
 const manualChecks = [
@@ -65,7 +66,8 @@ function operationBlockers(observation) {
   if (observation?.project !== project || !observation.checks) return ["operations-unreadable"];
   const { monitoringPolicies, monitoringChannels, firestoreTtl, storageLifecycle } = observation.checks;
   const blockers = [];
-  if (monitoringPolicies?.status !== "observed" || !(monitoringPolicies.withEnabledChannel >= 3)
+  if (monitoringPolicies?.status !== "observed" || !Array.isArray(monitoringPolicies.verifiedChecks)
+    || !requiredMonitoringChecks.every(check => monitoringPolicies.verifiedChecks.includes(check))
     || monitoringChannels?.status !== "observed" || !(monitoringChannels.enabled >= 1)) blockers.push("monitoring-unverified");
   if (firestoreTtl?.status !== "observed" || !(firestoreTtl.activeFields >= 1)
     || storageLifecycle?.status !== "observed" || !(storageLifecycle.deleteRules >= 1)

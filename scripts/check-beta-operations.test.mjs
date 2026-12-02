@@ -37,7 +37,7 @@ test("reports project monitoring and retention without billing requests or ident
   const result = await inspectBetaOperations(source.request);
   assert.equal(result.releaseApproval, "manual-required");
   assert.equal(Object.hasOwn(result.checks, "billing"), false);
-  assert.deepEqual(result.checks.monitoringPolicies, { status: "observed", count: 3, active: 2, withEnabledChannel: 1 });
+  assert.deepEqual(result.checks.monitoringPolicies, { status: "observed", count: 3, active: 2, withEnabledChannel: 1, verifiedChecks: [] });
   assert.deepEqual(result.checks.monitoringChannels, { status: "observed", count: 2, enabled: 1 });
   assert.deepEqual(result.checks.firestoreTtl, { status: "observed", configuredFields: 2, activeFields: 1 });
   assert.deepEqual(result.checks.storageLifecycle, { status: "observed", lifecycleRules: 2, deleteRules: 1, softDeleteSeconds: 604800 });
@@ -70,11 +70,11 @@ test("builds a read-only parameterized setup plan and validates ops templates an
   assert.equal(plan.releaseApproval, "manual-required");
   assert.deepEqual(
     plan.steps.map(step => step.id),
-    ["monitoring-channel", "monitoring-policies", "firestore-ttl", "storage-lifecycle", "verify-ops"],
+    ["monitoring-channel", "monitoring-policies", "retention-design", "verify-ops"],
   );
   const serialized = JSON.stringify(plan);
   assert.ok(serialized.includes("<ALERT_EMAIL>"));
-  assert.ok(serialized.includes("<RETENTION_DAYS>"));
+  assert.doesNotMatch(serialized, /--enable-ttl|--lifecycle-file/);
   assert.ok(serialized.includes("npm run acceptance:ops"));
 
   const policyStep = plan.steps.find(step => step.id === "monitoring-policies");
@@ -84,16 +84,29 @@ test("builds a read-only parameterized setup plan and validates ops templates an
     assert.equal(policy.enabled, true);
     assert.equal(policy.combiner, "OR");
     assert.ok(Array.isArray(policy.conditions) && policy.conditions.length === 1);
-    assert.ok(policy.conditions[0].conditionThreshold.filter.includes("europe-west1"));
+    const condition = policy.conditions[0];
+    assert.match((condition.conditionThreshold ?? condition.conditionMatchedLog).filter, /europe-west1/);
+    if (condition.conditionMatchedLog) assert.ok(policy.alertStrategy.notificationRateLimit.period);
   }
-
-  const lifecycleStep = plan.steps.find(step => step.id === "storage-lifecycle");
-  const lifecycle = JSON.parse(readFileSync(lifecycleStep.lifecycleTemplateFile, "utf8"));
-  assert.equal(lifecycle.lifecycle.rule[0].action.type, "Delete");
-  assert.ok(lifecycle.lifecycle.rule[0].condition.age > 0);
 
   const netlifyConfig = readFileSync("netlify.toml", "utf8");
   for (const header of ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Cross-Origin-Opener-Policy"]) {
     assert.ok(netlifyConfig.includes(header), `Eksik Netlify güvenlik başlığı: ${header}`);
   }
+});
+
+test("verifies distinct enabled timeout, rejection and 5xx policies routed to a usable channel", async () => {
+  const files = buildBetaOperationsSetupPlan().steps.find(step => step.id === "monitoring-policies").policyFiles;
+  const policies = files.map(file => ({ ...JSON.parse(readFileSync(file, "utf8")), notificationChannels: [channel] }));
+  const readPolicies = async records => (await inspectBetaOperations(inventory({ alertPolicies: () => ({ alertPolicies: records }) }).request)).checks.monitoringPolicies;
+  assert.deepEqual((await readPolicies(policies)).verifiedChecks, ["timeout-alert", "model-rejection-alert", "server-error-alert"]);
+
+  const doubledTimeout = await readPolicies([
+    policies[0],
+    { ...policies[0], displayName: policies[1].displayName },
+    { ...policies[1], notificationChannels: [unverifiedChannel] },
+    { ...policies[2], conditions: [{ conditionThreshold: { ...policies[2].conditions[0].conditionThreshold, thresholdValue: 100 } }] },
+  ]);
+  assert.equal(doubledTimeout.withEnabledChannel, 3);
+  assert.deepEqual(doubledTimeout.verifiedChecks, ["timeout-alert"]);
 });

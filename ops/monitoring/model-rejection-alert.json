@@ -1,0 +1,17 @@
+{
+  "displayName": "Incagen Beta — Model response rejected",
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Model phase rejected its response",
+      "conditionMatchedLog": {
+        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.location = \"europe-west1\" AND resource.labels.service_name =~ \"^(startanalysis|checkgemini)$\" AND jsonPayload.message = \"tabular-analysis-failed\" AND jsonPayload.phase = \"model\" AND jsonPayload.failure = \"validation\""
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "900s" },
+    "autoClose": "1800s"
+  }
+}

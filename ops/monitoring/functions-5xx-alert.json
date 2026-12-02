@@ -1,7 +1,7 @@
 {
-  "displayName": "Incagen Beta — Cloud Functions 5xx Errors",
+  "displayName": "Incagen Beta — Functions and worker 5xx",
   "documentation": {
-    "content": "Incagen europe-west1 2nd Gen analiz callable fonksiyonlarinda (prepareAnalysis, startAnalysis, getAnalysisTables, getAnalysisResult) 5xx sunucu hatasi olustu. Gerekirse `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed` ile kapali moda donun.",
+    "content": "Incagen europe-west1 analiz uçlarında veya incagen-extract işçisinde 5xx gözlendi. Gerekirse kapalı moda dönüş akışını kullanın.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",
@@ -10,7 +10,7 @@
     {
       "displayName": "Cloud Run / Functions 2nd Gen 5xx request count > 0 (5m)",
       "conditionThreshold": {
-        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.location = \"europe-west1\" AND resource.labels.service_name = monitoring.regex.full_match(\"prepareanalysis|startanalysis|getanalysistables|getanalysisresult\") AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"",
+        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.location = \"europe-west1\" AND resource.labels.service_name = monitoring.regex.full_match(\"prepareanalysis|startanalysis|getanalysistables|getanalysisresult|checkgemini|incagen-extract\") AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"",
         "aggregations": [
           {
             "alignmentPeriod": "300s",

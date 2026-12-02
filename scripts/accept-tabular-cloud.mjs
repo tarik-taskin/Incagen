@@ -164,6 +164,34 @@ export function syntheticQuotaPlan(mode) {
   };
 }
 
+// Aynı sağlayıcı günü ve eski sayaçlar üzerinden ücretli koşunun tamamına boşluk olup olmadığını okur.
+export async function verifySyntheticQuotaCapacity(mode, { request = cloudRequest(), now = Date.now() } = {}) {
+  const { geminiQuotaDay, legacyProviderQuotaDays } = await import("../functions/lib/analysis/provider-calendar.js");
+  const { attempts, dailyGlobal } = syntheticQuotaPlan(mode);
+  const day = geminiQuotaDay(now);
+  const counters = [`pacific-${day}`, ...legacyProviderQuotaDays(day)];
+  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/internalAnalysisQuotas`;
+  const counts = await Promise.all(counters.map(async id => {
+    const data = await request(`${base}/${id}?mask.fieldPaths=count`).catch(error => {
+      if (error.message === "Google Cloud isteği reddedildi (HTTP 404).") return {};
+      throw error;
+    });
+    const value = data.fields?.count;
+    if (value === undefined) return 0;
+    const count = Number(value?.integerValue);
+    assert.ok(typeof value?.integerValue === "string" && /^\d+$/.test(value.integerValue) && Number.isSafeInteger(count), "Sağlayıcı kota sayacı geçersiz.");
+    return count;
+  }));
+  const remaining = Math.max(0, dailyGlobal - counts.reduce((total, count) => total + count, 0));
+  if (remaining < attempts) {
+    const error = new Error("Bu sağlayıcı gününde koşunun tamamına yeterli kapasite yok.");
+    error.code = "provider-day-capacity";
+    error.quota = { day, remaining, required: attempts };
+    throw error;
+  }
+  return { day, remaining, required: attempts };
+}
+
 // Canlı kabul, aynı erişim kuralını salt okunur istekle doğrular. Yanlış durum gerçek modele ilerlemez.
 export async function checkAdmission(mode, access, request, checkStart) {
   assert.ok(["closed", "smoke", "full"].includes(mode), "Unexpected acceptance mode.");
@@ -182,6 +210,14 @@ export async function fixture(kind) {
   return tabularFixture(kind);
 }
 
+// Kapalı canlı provada hazırlanabilirlik ve gerçek satır numaraları aynı CSV ile doğrulanır.
+function closedCsvFixture() {
+  return { name: "acceptance-whitespace.csv", type: "text/csv", objective: "Bölgelere göre seçilen tutarı inceleyin.",
+    bytes: Buffer.from("\uFEFF \t\r\n\u00a0\r\nRegion;Amount\r\nNorth;120\r\n  \r\nSouth;80\r\n"),
+    selection: { sheet: null, aggregation: "sum", valueColumn: 1, groupColumn: null, numberFormat: "plain", unit: "USD" },
+    previews: [{ sheet: null, columns: ["Region", "Amount"], nonEmptyRows: 2, values: [["North", "120"], [null, null], ["South", "80"]], fileLines: [4, 5, 6] }] };
+}
+
 // Katalogda yalnız gerçek kaynak, beklenen sayfalar ve fiziksel örnek satırları kabul edilir.
 export function verifyPreparedCatalog(catalog, input) {
   assert.ok(Array.isArray(catalog.tables) && catalog.tables.length === input.previews.length, "Unexpected prepared tables.");
@@ -192,9 +228,9 @@ export function verifyPreparedCatalog(catalog, input) {
     assert.equal(table.fileName, input.name);
     assert.deepEqual(table.columns, expected.columns);
     assert.equal(table.rows, expected.values.length);
-    assert.equal(table.nonEmptyRows, table.rows);
+    assert.equal(table.nonEmptyRows, expected.nonEmptyRows ?? table.rows);
     assert.equal(table.sampleRowNumbering, "file-line");
-    assert.deepEqual(table.sampleRows, expected.values.map((values, index) => ({ row: index + 2, values })));
+    assert.deepEqual(table.sampleRows, expected.values.map((values, index) => ({ row: expected.fileLines?.[index] ?? index + 2, values })));
   }
 }
 
@@ -355,7 +391,7 @@ export function writeVerifiedReportFile(outputDirectory, fileName, reportResult)
 
 const NARRATIVE_REJECTION_REASONS = new Set([
   "invalid-json", "invalid-structure", "number-in-prose", "unsupported-performance",
-  "unsupported-completeness", "ambiguous-measure", "translated-worksheet", "missing-group-label",
+  "unsupported-completeness", "ambiguous-measure", "translated-worksheet", "unsupported-worksheet", "missing-group-label",
   "ordinal-group-label", "duplicate-metric", "unknown-metric", "evidence-limit", "invalid-result",
 ]);
 
@@ -714,6 +750,7 @@ async function checkBrowser(account, baseURL, { closed, outputDirectory, format 
         await page.getByRole("heading", { name: "Belgelerin içeriği ayrıştırıldı", exact: true }).waitFor({ timeout: 30000 });
         assert.equal(await page.getByRole("heading", { name: "Tablodan net bir özet.", exact: true }).count(), 0);
       }
+      assert.equal(modelRequests, 0, "Closed rollout browsing must not start another model call.");
       console.log(JSON.stringify({ browser: "closed-rollout-preserves-preparation", cases: account.ids.length, status: "passed" }));
       return;
     }
@@ -901,6 +938,7 @@ export async function prepareAcceptanceRun(args, deps = {}) {
   }
   let preflight;
   let smokeGate;
+  let quota;
   if (synthetic) {
     if (mode === "full") {
       const quota = syntheticQuotaPlan("full");
@@ -909,8 +947,9 @@ export async function prepareAcceptanceRun(args, deps = {}) {
       }
     }
     preflight = await verifySyntheticRelease(config, gitCommit, deps.releaseDeps);
+    quota = await (deps.verifyQuotaCapacity ?? verifySyntheticQuotaCapacity)(mode);
   }
-  return { mode, config, gitCommit, synthetic, preflight, smokeGate };
+  return { mode, config, gitCommit, synthetic, preflight, smokeGate, quota };
 }
 
 // Kapalı mod iki formatı dener. Canlı model modları ilk hatada durur ve yalnız koşunun hesaplarını temizler.
@@ -946,7 +985,7 @@ async function main(args) {
     return account;
   }
   console.log(JSON.stringify({ phase: "start", mode, gitCommit, caseCount: cases.length, outputDirectory, journal: journal.path,
-    ...(synthetic ? { route: "synthetic-report" } : {}) }));
+    ...(synthetic ? { route: "synthetic-report", quota: prepared.quota } : {}) }));
   try {
     if (!synthetic) {
       for (let index = 0; index < Math.ceil(cases.length / 2); index++) await createAccount();
@@ -955,7 +994,7 @@ async function main(args) {
       const accountIndex = Math.floor(index / 2);
       const account = synthetic ? await createAccount() : accounts[accountIndex];
       const { locale, format, caseId } = cases[index];
-      const input = await fixture(format);
+      const input = closed && format === "csv" ? closedCsvFixture() : await fixture(format);
       const sourceSha256 = createHash("sha256").update(input.bytes).digest("hex");
       const created = (await call(account, "createAnalysis", { requestId: randomUUID(), title: "Synthetic service analysis", business: "Synthetic acceptance", objective: input.objective, files: [{ name: input.name, size: input.bytes.length, contentType: input.type }] })).data;
       account.ids.push(created.id);
@@ -1078,8 +1117,10 @@ if (isDirectRun) main(process.argv.slice(2)).catch(error => {
   console.error(JSON.stringify({
     status: "failed",
     code: error?.code || error?.name || "unknown",
-    message: error?.preflightReport ? "Sentetik ön kontrol eşliği sağlanamadı." : "Son aşamayı ve koşuya özel temizlik günlüğünü kontrol edin.",
+    message: error?.preflightReport ? "Sentetik ön kontrol eşliği sağlanamadı." : error?.quota
+      ? "Bu sağlayıcı gününde koşunun tamamına yeterli kapasite yok." : "Son aşamayı ve koşuya özel temizlik günlüğünü kontrol edin.",
     ...(error?.preflightReport ? { preflight: error.preflightReport } : {}),
+    ...(error?.quota ? { quota: error.quota } : {}),
   }));
   process.exitCode = 1;
 });

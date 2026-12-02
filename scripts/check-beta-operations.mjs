@@ -1,11 +1,33 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { cloudRequest, project } from "./closed-backend.mjs";
 
 const monitoring = `https://monitoring.googleapis.com/v3/projects/${project}`;
 const firestore = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/collectionGroups/-/fields?filter=ttlConfig%3A%2A`;
 const storage = `https://storage.googleapis.com/storage/v1/b/${project}.firebasestorage.app`;
+const monitoringPolicyFiles = {
+  "timeout-alert": "ops/monitoring/analysis-timeout-alert.json",
+  "model-rejection-alert": "ops/monitoring/model-rejection-alert.json",
+  "server-error-alert": "ops/monitoring/functions-5xx-alert.json",
+};
+export const requiredMonitoringChecks = Object.freeze(Object.keys(monitoringPolicyFiles));
+
+// Yalnız olay türünü ve tetik davranışını karşılaştırır. Cloud tarafından eklenen kaynak adları kabulü etkilemez.
+function policyCondition(policy) {
+  if (policy.combiner !== "OR" || policy.conditions?.length !== 1) return null;
+  const [condition] = policy.conditions;
+  if (condition?.conditionMatchedLog) {
+    return { logFilter: condition.conditionMatchedLog.filter, labelExtractors: condition.conditionMatchedLog.labelExtractors ?? {},
+      rateLimit: policy.alertStrategy?.notificationRateLimit?.period };
+  }
+  const threshold = condition?.conditionThreshold;
+  if (!threshold) return null;
+  return { ...threshold, thresholdValue: threshold.thresholdValue ?? 0, duration: threshold.duration ?? "0s" };
+}
+
 // Sayfalar eksiksiz toplanır. Döngü veya kısmi liste boş envanter gibi raporlanmaz.
 async function list(request, path, key) {
   const items = [];
@@ -60,11 +82,16 @@ export async function inspectBetaOperations(request) {
   const enabledChannels = new Set(channels.records?.filter(channel => channel.enabled === true
     && channel.verificationStatus !== "UNVERIFIED" && typeof channel.name === "string").map(channel => channel.name));
   const activePolicies = policies.records?.filter(policy => policy.enabled === true && !policy.validity);
+  const routedPolicies = activePolicies?.filter(policy => Array.isArray(policy.notificationChannels)
+    && policy.notificationChannels.some(channel => enabledChannels.has(channel)));
+  const verifiedChecks = channels.records && activePolicies ? requiredMonitoringChecks.filter(check => {
+    const template = JSON.parse(readFileSync(new URL(`../${monitoringPolicyFiles[check]}`, import.meta.url), "utf8"));
+    return routedPolicies.some(policy => isDeepStrictEqual(policyCondition(policy), policyCondition(template)));
+  }) : null;
   return { schemaVersion: 1, project, observedAt: new Date().toISOString(), releaseApproval: "manual-required", checks: {
     monitoringPolicies: policies.records ? {
       status: policies.records.length ? "observed" : "missing", count: policies.records.length, active: activePolicies.length,
-      withEnabledChannel: channels.records ? activePolicies.filter(policy => Array.isArray(policy.notificationChannels)
-        && policy.notificationChannels.some(channel => enabledChannels.has(channel))).length : null,
+      withEnabledChannel: channels.records ? routedPolicies.length : null, verifiedChecks,
     } : policies,
     monitoringChannels: channels.records ? { status: channels.records.length ? "observed" : "missing", count: channels.records.length, enabled: enabledChannels.size } : channels,
     firestoreTtl: ttl, storageLifecycle: bucket,
@@ -74,6 +101,7 @@ export async function inspectBetaOperations(request) {
 // Davetli beta açılışı için eksik operasyon kurulum adımlarını salt okunur ve parametreli şablonlarla üretir.
 export function buildBetaOperationsSetupPlan() {
   const bucketName = `${project}.firebasestorage.app`;
+  const policyFiles = Object.values(monitoringPolicyFiles);
   return {
     schemaVersion: 1,
     project,
@@ -90,31 +118,15 @@ export function buildBetaOperationsSetupPlan() {
       },
       {
         id: "monitoring-policies",
-        title: "3 zorunlu uyarı politikasını oluştur (Functions 5xx, gecikme, Cloud Run hata)",
+        title: "Zaman aşımı, model reddi ve sunucu hatası için uyarı politikalarını oluştur",
         placeholders: ["<NOTIFICATION_CHANNEL_ID>"],
-        policyFiles: [
-          "ops/monitoring/functions-5xx-alert.json",
-          "ops/monitoring/functions-latency-alert.json",
-          "ops/monitoring/python-worker-alert.json",
-        ],
-        commands: [
-          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/functions-5xx-alert.json`,
-          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/functions-latency-alert.json`,
-          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/python-worker-alert.json`,
-        ],
+        policyFiles,
+        commands: policyFiles.map(file => `gcloud monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=${file}`),
       },
       {
-        id: "firestore-ttl",
-        title: "Firestore TTL saklama alanını etkinleştir",
-        placeholders: ["<COLLECTION_GROUP>", "<TTL_FIELD>"],
-        command: `gcloud firestore fields ttls update <TTL_FIELD> --project=${project} --database="(default)" --collection-group=<COLLECTION_GROUP> --enable-ttl`,
-      },
-      {
-        id: "storage-lifecycle",
-        title: "Cloud Storage lifecycle silme kuralını uygula",
-        placeholders: ["<RETENTION_DAYS>"],
-        lifecycleTemplateFile: "ops/storage/lifecycle-delete.example.json",
-        command: `gcloud storage buckets update gs://${bucketName} --project=${project} --lifecycle-file=ops/storage/lifecycle-delete.example.json`,
+        id: "retention-design",
+        title: "Saklama süresini ve rapor kaynaklarını birlikte kaldıran akışı onayla",
+        guide: "ops/README.md#2-veri-saklama-ve-temizlik",
       },
       {
         id: "verify-ops",

@@ -9,6 +9,7 @@ import { assertAiArtifactSourceBudget, buildAnalysisTables, decodeAiArtifact, en
 import { analysisFingerprint } from "./tabular-result";
 import { AI_JOB_LIMITS, hasActiveAnalysisLease, type AiJob } from "./tabular-contract";
 import type { ParsedDocument, Report } from "../contracts";
+import { parseDelimitedDocument } from "../parsing/delimited";
 
 it("allows only the remaining invocation budget and reserves time for finalization", () => {
   const startedAt = 100_000;
@@ -157,12 +158,23 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
     expect(legacyTable.sampleRows?.map(r => r.row)).toEqual([1, 2]);
   });
 
+  it("prepares semicolon CSV with whitespace lines and preserves preview file coordinates", () => {
+    const source = { id: "file-0", name: "spaced.csv" };
+    const data = Buffer.from("\uFEFF \t\r\n\u00a0\r\nRegion;Amount\r\nNorth;120\r\n  \r\nSouth;80\r\n");
+    const prepared = parseDelimitedDocument({ sourceId: source.id, fileName: source.name, extension: "csv", contentType: "text/csv", data });
+    expect(prepared.chunks[0].table).toEqual({ columns: ["Region", "Amount"], rows: [["North", "120"], ["South", "80"]] });
+    expect(parseCsvTablePreview(data, source)).toMatchObject({ columns: ["Region", "Amount"], rows: 3, nonEmptyRows: 2, sampleRows: [
+      { row: 4, values: ["North", "120"] }, { row: 5, values: [null, null] }, { row: 6, values: ["South", "80"] },
+    ] });
+  });
+
   it("ayırt edilebilir olmayan CSV'lere örnek döndürmez ve büyük kayıtları sınırlar", () => {
     const source = { id: "file-0", name: "data.csv" };
     expect(parseCsvTablePreview(Buffer.from("\n\n"), source).unavailableReason).toBe("empty-table");
     expect(parseCsvTablePreview(Buffer.from("A,B\nx,1\ny\n"), source)).toMatchObject({
       unavailableReason: "inconsistent-columns", sampleRows: [],
     });
+    expect(parseCsvTablePreview(Buffer.from("A,B\nx,1\n,,\n"), source).unavailableReason).toBe("inconsistent-columns");
     expect(parseCsvTablePreview(Buffer.from(`A,B\n${"x".repeat(100_001)},1\n`), source)).toMatchObject({
       unavailableReason: "unreadable-table", sampleRows: [],
     });

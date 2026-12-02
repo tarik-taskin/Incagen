@@ -8,8 +8,8 @@ import { z } from "zod";
 import { AnalysisPacketBudgetError, parsedDocumentSchema } from "./input-packet";
 import { aiResultSchema, validateAiResult, type AiResult } from "./result-contract";
 import { PARSING_LIMITS, type ParsedDocument, type Report } from "../contracts";
-import { decodeUtf8, normalizeColumns } from "../parsing/common";
-import { detectCsvDelimiter, MAX_DELIMITED_RECORD_SIZE } from "../parsing/delimited";
+import { decodeUtf8, hasCellValue, normalizeColumns } from "../parsing/common";
+import { detectCsvDelimiter, isBlankDelimitedRecord, MAX_DELIMITED_RECORD_SIZE } from "../parsing/delimited";
 import { AI_JOB_LIMITS, resultLocaleSchema, workerResultSchema, type AiJob, type AnalysisAccess, type AnalysisTable, type ResultLocale, type TableSelection, type WorkerResult } from "./tabular-contract";
 import { tabularAnalysisAccess } from "./tabular-rollout";
 
@@ -100,12 +100,6 @@ function previewRow(
   return { row, values, ...(clipped.size > 0 || hasEllipsis ? { clippedColumns: [...clipped] } : {}) };
 }
 
-// Python str.strip() ile aynı boşluk kümesini kullanarak rapor ve önizlemede dolu satırı belirler.
-function hasCellValue(cell: unknown) {
-  // eslint-disable-next-line no-control-regex -- Python also strips the four ASCII separators.
-  return cell !== null && cell !== undefined && /[^\p{White_Space}\u001c-\u001f]/u.test(String(cell));
-}
-
 // Callable zarfı ve limitler dahil katalog yanıtının gerçek UTF-8 boyutunu ölçer.
 function catalogBytes(tables: AnalysisTable[], access: AnalysisAccess = "invite-required"): number {
   return Buffer.byteLength(JSON.stringify({ result: { tables, limits: ANALYSIS_TABLE_LIMITS, access } }), "utf8");
@@ -132,7 +126,7 @@ export function parseCsvTablePreview(data: Buffer, source: Pick<Report["sources"
         const entry = value as { record: string[]; raw: string };
         const startLine = lastLine + 1;
         lastLine = context.lines;
-        const blank = entry.raw === "\n";
+        const blank = isBlankDelimitedRecord(entry.record, entry.raw);
         if (!table.columns.length) {
           if (blank) return null;
           if (entry.record.length > PARSING_LIMITS.tableColumns) throw new Error("column-limit");

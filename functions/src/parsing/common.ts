@@ -38,6 +38,12 @@ export function decodeUtf8(data: Buffer) {
   }
 }
 
+// Python str.strip() ile aynı boşluk kümesini kullanır.
+export function hasCellValue(cell: unknown) {
+  // eslint-disable-next-line no-control-regex -- Python also strips the four ASCII separators.
+  return cell !== null && cell !== undefined && /[^\p{White_Space}\u001c-\u001f]/u.test(String(cell));
+}
+
 // Uzun metni paragraf sınırlarını tercih ederek model ve depolama için sınırlı parçalara ayırır.
 export function createTextChunks(sourceId: string, text: string, locator: SourceLocator = {}): DocumentChunk[] {
   const normalized = text.trim();

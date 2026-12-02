@@ -20,6 +20,7 @@ import {
   prepareAcceptanceRun,
   resolveAcceptanceGitCommit,
   syntheticQuotaPlan,
+  verifySyntheticQuotaCapacity,
   usageRecord,
   validateHumanReviewDecision,
   verifyAcceptanceEvidence,
@@ -1037,7 +1038,9 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
     INCAGEN_ACCEPTANCE_ROUTE: "synthetic",
     INCAGEN_ACCEPTANCE_URL: "https://incagen.netlify.app",
   };
-  const prepDeps = { env: baseEnv, readEnvFile: () => "VITE_FIREBASE_PROJECT_ID=incagen-eeef4\n", resolveGitCommit: () => gitCommit, releaseDeps };
+  const quota = { day: "2026-12-02", remaining: 6, required: 6 };
+  const prepDeps = { env: baseEnv, readEnvFile: () => "VITE_FIREBASE_PROJECT_ID=incagen-eeef4\n", resolveGitCommit: () => gitCommit, releaseDeps,
+    verifyQuotaCapacity: async mode => { assert.equal(mode, "full"); return quota; } };
   let frontendReads = 0;
   const verifyFrontend = releaseDeps.runReleaseVerification;
   releaseDeps.runReleaseVerification = async () => {
@@ -1062,8 +1065,32 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
   assert.equal(ready.mode, "full");
   assert.equal(ready.smokeGate.verified, true);
   assert.equal(ready.smokeGate.route, "synthetic-report");
+  assert.deepEqual(ready.quota, quota);
   assert.equal(frontendReads, 1);
   assert.equal(verifyPriorSyntheticSmokeEvidence(validSmoke, gitCommit).gitCommit, gitCommit);
+});
+
+test("reads only bounded Pacific day counters and refuses a partial six-case run", async () => {
+  const now = Date.parse("2026-12-03T03:00:00.000Z");
+  const counts = new Map([["pacific-2026-12-02", "5"], ["2026-12-02", "2"]]);
+  const request = async href => {
+    const url = new URL(href);
+    assert.equal(url.hostname, "firestore.googleapis.com");
+    assert.equal(url.searchParams.get("mask.fieldPaths"), "count");
+    const id = url.pathname.split("/").at(-1);
+    if (id === "2026-12-03") throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
+    assert.ok(counts.has(id));
+    return { fields: { count: { integerValue: counts.get(id) } } };
+  };
+  assert.deepEqual(await verifySyntheticQuotaCapacity("smoke", { request, now }), { day: "2026-12-02", remaining: 5, required: 1 });
+  await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), {
+    code: "provider-day-capacity", quota: { day: "2026-12-02", remaining: 5, required: 6 },
+  });
+  counts.set("2026-12-02", "1");
+  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 6);
+  counts.set("2026-12-02", "garbled");
+  await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), /kota sayacı geçersiz/i);
+  await assert.rejects(() => verifySyntheticQuotaCapacity("smoke", { now, request: async () => { throw new Error("Google Cloud isteği reddedildi (HTTP 403)."); } }), /403/);
 });
 
 test("batch review drafts preserve decided reports, edits, conflicts and revision binding", async t => {
@@ -1105,7 +1132,7 @@ test("strict launch combines deployment parity, live operations, review evidence
   assert.throws(() => draftLaunchDecision(directory, read()), { code: "EEXIST" });
 
   const checks = {
-    monitoringPolicies: { status: "observed", withEnabledChannel: 3 },
+    monitoringPolicies: { status: "observed", withEnabledChannel: 3, verifiedChecks: ["timeout-alert", "model-rejection-alert", "server-error-alert"] },
     monitoringChannels: { status: "observed", enabled: 1 },
     firestoreTtl: { status: "observed", activeFields: 1 },
     storageLifecycle: { status: "observed", deleteRules: 1, softDeleteSeconds: 604800 },
@@ -1134,7 +1161,7 @@ test("strict launch combines deployment parity, live operations, review evidence
     verifyRelease: async () => ({ status: "ready", gitCommit: "b".repeat(40) }),
     readOperations: async () => ({ project, checks: {
       ...checks,
-      monitoringPolicies: { status: "observed", withEnabledChannel: 2 },
+      monitoringPolicies: { status: "observed", withEnabledChannel: 3, verifiedChecks: ["timeout-alert", "server-error-alert"] },
       storageLifecycle: { status: "missing" },
     } }),
   });

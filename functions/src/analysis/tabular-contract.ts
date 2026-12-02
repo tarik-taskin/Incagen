@@ -76,6 +76,7 @@ export type NarrativeRejectionReason =
   | "unsupported-completeness"
   | "ambiguous-measure"
   | "translated-worksheet"
+  | "unsupported-worksheet"
   | "missing-group-label"
   | "ordinal-group-label"
   | "duplicate-metric"
