@@ -563,4 +563,22 @@ describe("report metric export", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("CSV hazırlanamadı");
     expect(mocks.anchorClickMock).not.toHaveBeenCalled();
   });
+
+  it("prints the verified report only when the active session matches the report owner", async () => {
+    const user = userEvent.setup();
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      showForOwner();
+      await user.click(screen.getByRole("button", { name: "Yazdır / PDF" }));
+      expect(printSpy).toHaveBeenCalledOnce();
+
+      printSpy.mockClear();
+      mocks.currentUser = { uid: "other-user" };
+      await user.click(screen.getByRole("button", { name: "Yazdır / PDF" }));
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("Kullanıcı oturumu bulunamadı.");
+    } finally {
+      printSpy.mockRestore();
+    }
+  });
 });

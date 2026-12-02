@@ -1,13 +1,25 @@
 import { afterEach } from "vitest";
 import { setLocale, t } from "../../i18n/runtime";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { AiResult } from "../../../functions/src/analysis/result-contract";
 import example from "./feedback-example.json";
 import { AdaptiveReport, ReportDetails } from "./result-sections";
 
+const downloadBlobMock = vi.hoisted(() => vi.fn());
+
 vi.mock("../../hooks/use-theme", () => ({ useTheme: () => ({ theme: "light" }) }));
-vi.mock("./report-chart", () => ({ ReportChart: ({ dataset }: { dataset: { label: string } }) => <div data-testid="adaptive-chart">{dataset.label}</div> }));
+vi.mock("./download-blob", () => ({ downloadBlob: downloadBlobMock }));
+vi.mock("./report-chart", () => ({
+  ReportChart: ({ dataset, onExportReady }: { dataset: { label: string }; onExportReady?: (exporter: (() => string | null) | null) => void }) => {
+    useEffect(() => {
+      onExportReady?.(() => `<svg data-label="${dataset.label}"></svg>`);
+      return () => onExportReady?.(null);
+    }, [dataset.label, onExportReady]);
+    return <div data-testid="adaptive-chart">{dataset.label}</div>;
+  },
+}));
 vi.mock("./report-primitives", () => ({ ReportReveal: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 describe("uyarlanabilir sonuç sunumu", () => {
@@ -61,5 +73,33 @@ describe("uyarlanabilir sonuç sunumu", () => {
     const { container } = render(<ReportDetails title="Ayrıntılar" description="Hesap ve kanıt"><p>Korunmuş bilgi</p></ReportDetails>);
     expect(container.querySelector("details")?.open).toBe(false);
     expect(screen.getByText("Korunmuş bilgi")).toBeInTheDocument();
+  });
+
+  it("grafik SVG dışa aktarır, veri tablosunu eksik değerleri sonda tutarak sıralar ve doğrulanmış raporda bölüm geçişini gösterir", () => {
+    downloadBlobMock.mockClear();
+    const result = structuredClone(example.result) as AiResult;
+    result.datasets[0].points.push({ label: "Eksik grup", value: null, metricId: result.metrics[0].id });
+    render(<AdaptiveReport result={result} sources={example.sources} verifiedBoundary />);
+
+    const nav = screen.getByRole("navigation", { name: "Rapor bölümleri" });
+    expect(within(nav).getByRole("link", { name: "Metrikler" })).toHaveAttribute("href", "#metrikler");
+    expect(within(nav).getByRole("link", { name: "Grafikler" })).toHaveAttribute("href", "#grafikler");
+
+    const svgButtons = screen.getAllByRole("button", { name: /grafiğini SVG olarak indir/i });
+    fireEvent.click(svgButtons[0]);
+    expect(downloadBlobMock).toHaveBeenCalledWith(expect.objectContaining({ type: "image/svg+xml;charset=utf-8" }), expect.stringMatching(/^incagen-chart-.*\.svg$/));
+
+    const firstTable = screen.getAllByRole("table")[0];
+    const valueHeader = within(firstTable).getByRole("columnheader", { name: "Değer" });
+    expect(valueHeader).toHaveAttribute("aria-sort", "none");
+    fireEvent.click(within(valueHeader).getByRole("button"));
+    expect(valueHeader).toHaveAttribute("aria-sort", "ascending");
+    const bodyRowsAsc = within(firstTable).getAllByRole("row").slice(1);
+    expect(bodyRowsAsc[bodyRowsAsc.length - 1]).toHaveTextContent("Eksik grup");
+
+    fireEvent.click(within(valueHeader).getByRole("button"));
+    expect(valueHeader).toHaveAttribute("aria-sort", "descending");
+    const bodyRowsDesc = within(firstTable).getAllByRole("row").slice(1);
+    expect(bodyRowsDesc[bodyRowsDesc.length - 1]).toHaveTextContent("Eksik grup");
   });
 });

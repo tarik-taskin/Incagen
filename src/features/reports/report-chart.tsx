@@ -12,28 +12,51 @@ import type { AiResult } from "../../../functions/src/analysis/result-contract";
 
 registerCharts([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, TitleComponent, SVGRenderer]);
 type Dataset = AiResult["datasets"][number];
-interface Props { dataset: Dataset; comparison?: Dataset; type: AiResult["charts"][number]["type"]; onPoint: (metricId: string) => void; testId?: string; translateContent?: boolean }
+interface Props {
+  dataset: Dataset;
+  comparison?: Dataset;
+  type: AiResult["charts"][number]["type"];
+  onPoint: (metricId: string) => void;
+  onExportReady?: (exporter: (() => string | null) | null) => void;
+  testId?: string;
+  translateContent?: boolean;
+}
 
 // Büyük değerleri eksende okunabilir tutar; tooltip ve tabloda tam değer korunur.
 function axisNumber(value: number) { return reportNumber(value, "number", true); }
 
 // Grafik görünürken başlar; seçili dönemin doğrulanmış değerlerini ve isteğe bağlı bütçeyi birlikte çizer.
-export function ReportChart({ dataset, comparison, type, onPoint, testId = "report-chart", translateContent = true }: Props) {
+export function ReportChart({ dataset, comparison, type, onPoint, onExportReady, testId = "report-chart", translateContent = true }: Props) {
   const locale = useLocale();
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<ReturnType<typeof init> | null>(null);
   const selection = useRef(onPoint);
+  const exportReady = useRef(onExportReady);
   const { theme } = useTheme();
   const reducedMotion = useReducedMotion();
   const visible = useInView(element, { once: true, margin: "100px" });
   useEffect(() => { selection.current = onPoint; }, [onPoint]);
+  useEffect(() => { exportReady.current = onExportReady; }, [onExportReady]);
   useEffect(() => {
     if (!element.current) return;
     const instance = init(element.current, undefined, { renderer: "svg" });
     chart.current = instance;
+    exportReady.current?.(() => {
+      try {
+        const svg = instance.renderToSVGString();
+        return svg && svg.includes("<svg") ? svg : null;
+      } catch {
+        return null;
+      }
+    });
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(element.current);
-    return () => { observer.disconnect(); instance.dispose(); chart.current = null; };
+    return () => {
+      exportReady.current?.(null);
+      observer.disconnect();
+      instance.dispose();
+      chart.current = null;
+    };
   }, []);
   useEffect(() => {
     const instance = chart.current;

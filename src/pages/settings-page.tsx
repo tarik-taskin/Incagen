@@ -1,12 +1,15 @@
 import { OperationStatus } from "../components/operation-status";
 import { useOutsideDismiss } from "../hooks/use-outside-dismiss";
-import { t, useLocale } from "../i18n/runtime";
+import { t, useLocale, localeTag } from "../i18n/runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail, signOut } from "firebase/auth";
+import { collection, onSnapshot } from "firebase/firestore";
 import { useWorkspaceDeletion } from "../lib/workspace-deletion-context";
-import { BarChart3, CheckCircle2, Eye, EyeOff, KeyRound, Link2, LogOut, Mail, MousePointer2, ShieldCheck, Trash2, UserRound } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, BarChart3, CheckCircle2, Database, Eye, EyeOff, KeyRound, Link2, LogOut, Mail, MousePointer2, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import type { Analysis } from "../../functions/src/contracts";
 import { Button } from "../components/ui/button";
+import { useDailyQuota } from "../hooks/use-daily-quota";
 import { useAuth } from "../lib/auth-context";
 import { createGoogleProvider, isDismissedPopup, signInMethods } from "../lib/auth-providers";
 import { getServices } from "../lib/firebase";
@@ -14,12 +17,50 @@ import { userError } from "../lib/errors";
 import { tr } from "../i18n/tr";
 import { authOnlyPreview } from "../lib/deployment-mode";
 
+// Kullanıcının çalışma alanındaki kayıtlı analiz ve belge envanterini yalnız Firestore hazırsa canlı özetler.
+function useWorkspaceInventory() {
+  const { user } = useAuth();
+  const [summary, setSummary] = useState<{ uid: string; total: number; ready: number; files: number } | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid || authOnlyPreview) return;
+    let db: ReturnType<typeof getServices>["db"] | undefined;
+    try {
+      db = getServices().db;
+    } catch {
+      return;
+    }
+    if (!db) return;
+    return onSnapshot(
+      collection(db, "users", user.uid, "analyses"),
+      snap => {
+        let ready = 0;
+        let files = 0;
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data() as Partial<Analysis>;
+          if (data.status === "completed") ready += 1;
+          files += data.report?.fileCount ?? data.report?.sources.length ?? ((data.preparationReview?.ready.length ?? 0) + (data.preparationReview?.rejected.length ?? 0));
+        }
+        setSummary({ uid: user.uid, total: snap.size, ready, files });
+      },
+      () => {
+        setSummary(current => (current?.uid === user.uid ? null : current));
+      },
+    );
+  }, [user?.uid]);
+
+  if (!user?.uid || !summary || summary.uid !== user.uid) return null;
+  return summary;
+}
+
 type ResetStatus = "idle" | "sending" | "sent";
 
 // Hesap bilgilerini, parola yenilemeyi ve güvenli çıkışı geniş bir ayarlar görünümünde sunar.
 export function SettingsPage() {
   useLocale();
   const { user } = useAuth();
+  const inventory = useWorkspaceInventory();
+  const quota = useDailyQuota();
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -206,6 +247,46 @@ export function SettingsPage() {
             </div>}
         </article>
       </div>
+
+      {(inventory || quota.ready) && (
+        <section className="surface mt-6 rounded-[2rem] border border-border bg-card p-6 shadow-sm sm:p-8" aria-labelledby="workspace-inventory-title">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-primary dark:text-secondary"><Database className="h-4 w-4" aria-hidden="true" />  {t("Çalışma alanı özeti")}</span>
+              <h2 id="workspace-inventory-title" className="mt-2 text-xl font-semibold tracking-tight">{t("Veri ve kota durumu")}</h2>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{t("Kayıtlı analizleriniz yalnızca hesabınıza özeldir; dilediğiniz zaman geçmişten yönetebilirsiniz.")}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to="/app/history" className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Geçmişi aç")}<ArrowRight className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" /></Link>
+              <Link to="/app/plan" className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Plan ayrıntıları")}<ArrowRight className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" /></Link>
+            </div>
+          </div>
+          <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {inventory && (
+              <>
+                <div className="rounded-2xl border border-border/80 bg-muted/40 p-4">
+                  <dt className="text-xs text-muted-foreground">{t("Toplam analiz")}</dt>
+                  <dd className="mt-1.5 text-2xl font-semibold tabular-nums">{inventory.total.toLocaleString(localeTag())}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/80 bg-muted/40 p-4">
+                  <dt className="text-xs text-muted-foreground">{t("Analize hazır")}</dt>
+                  <dd className="mt-1.5 text-2xl font-semibold tabular-nums">{inventory.ready.toLocaleString(localeTag())}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/80 bg-muted/40 p-4">
+                  <dt className="text-xs text-muted-foreground">{t("Kayıtlı belge")}</dt>
+                  <dd className="mt-1.5 text-2xl font-semibold tabular-nums">{inventory.files.toLocaleString(localeTag())}</dd>
+                </div>
+              </>
+            )}
+            {quota.ready && (
+              <div className="rounded-2xl border border-border/80 bg-muted/40 p-4">
+                <dt className="text-xs text-muted-foreground">{t("Bugünkü analiz hakkı")}</dt>
+                <dd className="mt-1.5 text-2xl font-semibold tabular-nums">{quota.used.toLocaleString(localeTag())} / {quota.limit.toLocaleString(localeTag())}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )}
 
       <section className="surface mt-6 overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm" aria-labelledby="connections-title">
         <div className="border-b border-border bg-gradient-to-r from-primary/[0.07] via-card to-secondary/[0.12] p-6 dark:from-primary/20 dark:to-secondary/[0.05] sm:p-8">

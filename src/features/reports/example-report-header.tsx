@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Printer } from "lucide-react";
 import { AnimatedLogo } from "../../components/animated-logo";
 import { LanguageSelector } from "../../components/language-selector";
 import { ThemeToggle } from "../../components/theme-toggle";
@@ -15,7 +15,7 @@ export function ExampleReportHeader({ active, activeSection }: { active: "commer
   useLocale();
   const location = useLocation();
   return <>
-    <header className="popover-surface border-b border-border/60 bg-card/70">
+    <header className="popover-surface print:hidden border-b border-border/60 bg-card/70">
       <nav aria-label={t("Örnek rapor navigasyonu")} className={`${reportContainer} flex flex-wrap items-center justify-between gap-3 py-4`}>
         <div className="flex items-center gap-5">
           <Link to="/" className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label={t("Incagen ana sayfa")}><AnimatedLogo compact className="h-8 w-8" /><span className="text-lg font-semibold tracking-tight">{t("Incagen")}</span></Link>
@@ -24,9 +24,15 @@ export function ExampleReportHeader({ active, activeSection }: { active: "commer
         <div className="ms-auto flex min-w-0 max-w-full items-center gap-2 sm:gap-3"><LanguageSelector /><ThemeToggle /><Button asChild className="h-auto min-h-10 min-w-0 whitespace-normal rounded-xl"><Link to="/app/new-analysis">{t("Analize başla")}<ArrowRight className="ms-2 h-4 w-4 shrink-0 rtl:-scale-x-100" aria-hidden="true" /></Link></Button></div>
       </nav>
     </header>
-    <div className={`${reportContainer} flex flex-wrap items-center justify-between gap-3 pt-5`}>
+    <div className={`${reportContainer} print:hidden flex flex-wrap items-center justify-between gap-3 pt-5`}>
       <ExampleSwitch active={active} />
-      <ShareLinkButton viewPath={`${location.pathname}${location.search}${location.hash}`} activeSection={activeSection} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" className="min-h-10 gap-2 rounded-xl" onClick={() => window.print()}>
+          <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {t("Yazdır / PDF")}
+        </Button>
+        <ShareLinkButton viewPath={`${location.pathname}${location.search}${location.hash}`} activeSection={activeSection} />
+      </div>
     </div>
   </>;
 }

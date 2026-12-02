@@ -1,5 +1,5 @@
 import { getBytes, ref } from "firebase/storage";
-import { ArrowUpRight, Check, Copy, Download, FileCheck2 } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Download, FileCheck2, Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import type { AiJob } from "../../../functions/src/analysis/tabular-contract";
@@ -84,7 +84,18 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
     }
   }
 
-  return <div className="flex flex-wrap items-center gap-2">
+  // Doğrulanmış raporu tarayıcının yazdırma/PDF penceresine gönderir; ek sunucu veya model çağrısı yapmaz.
+  function printReport() {
+    if (getServices().auth.currentUser?.uid !== uid) {
+      setStatusMessage("");
+      setError("Kullanıcı oturumu bulunamadı.");
+      return;
+    }
+    setError("");
+    window.print();
+  }
+
+  return <div className="print:hidden flex flex-wrap items-center gap-2">
     <Button type="button" variant="outline" className="min-h-11 gap-2 whitespace-normal text-start" onClick={downloadReport}>
       <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
       {t("Raporu indir (.md)")}
@@ -92,6 +103,10 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
     <Button type="button" variant="outline" className="min-h-11 gap-2 whitespace-normal text-start" onClick={() => { void copyReport(); }}>
       {copied ? <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /> : <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />}
       {copied ? t("Kopyalandı") : t("Özeti kopyala")}
+    </Button>
+    <Button type="button" variant="outline" className="min-h-11 gap-2 whitespace-normal text-start" onClick={printReport}>
+      <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {t("Yazdır / PDF")}
     </Button>
     {statusMessage && !error && <span role="status" className="sr-only">{t(statusMessage)}</span>}
     {error && <p role="alert" className="basis-full text-xs text-red-700 dark:text-red-300">{t(error)}</p>}
