@@ -92,12 +92,16 @@ export function buildBetaOperationsSetupPlan() {
         id: "monitoring-policies",
         title: "3 zorunlu uyarı politikasını oluştur (Functions 5xx, gecikme, Cloud Run hata)",
         placeholders: ["<NOTIFICATION_CHANNEL_ID>"],
-        policies: [
-          "Incagen Functions 5xx Error Rate (prepareAnalysis / startAnalysis / getAnalysisTables / getAnalysisResult)",
-          "Incagen Functions Latency p95 Threshold",
-          "Incagen Python Worker Cloud Run 5xx / Container Restart Rate",
+        policyFiles: [
+          "ops/monitoring/functions-5xx-alert.json",
+          "ops/monitoring/functions-latency-alert.json",
+          "ops/monitoring/python-worker-alert.json",
         ],
-        command: `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=<POLICY_JSON_PATH>`,
+        commands: [
+          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/functions-5xx-alert.json`,
+          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/functions-latency-alert.json`,
+          `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=ops/monitoring/python-worker-alert.json`,
+        ],
       },
       {
         id: "firestore-ttl",
@@ -109,12 +113,8 @@ export function buildBetaOperationsSetupPlan() {
         id: "storage-lifecycle",
         title: "Cloud Storage lifecycle silme kuralını uygula",
         placeholders: ["<RETENTION_DAYS>"],
-        lifecycleConfigExample: {
-          lifecycle: {
-            rule: [{ action: { type: "Delete" }, condition: { age: "<RETENTION_DAYS>" } }],
-          },
-        },
-        command: `gcloud storage buckets update gs://${bucketName} --project=${project} --lifecycle-file=<LIFECYCLE_JSON_PATH>`,
+        lifecycleTemplateFile: "ops/storage/lifecycle-delete.example.json",
+        command: `gcloud storage buckets update gs://${bucketName} --project=${project} --lifecycle-file=ops/storage/lifecycle-delete.example.json`,
       },
       {
         id: "verify-ops",

@@ -1,0 +1,33 @@
+{
+  "displayName": "Incagen Beta — Python Worker (incagen-extract) 5xx Errors",
+  "documentation": {
+    "content": "Ozel Cloud Run Python tablo iscisinde (incagen-extract, europe-west1) 5xx yaniti gozlendi. Istek boyut sinirlarini, bellek kullanimini ve son revizyon durumunu kontrol edin.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Cloud Run incagen-extract 5xx request count > 0 (5m)",
+      "conditionThreshold": {
+        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.location = \"europe-west1\" AND resource.labels.service_name = \"incagen-extract\" AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "1800s"
+  }
+}

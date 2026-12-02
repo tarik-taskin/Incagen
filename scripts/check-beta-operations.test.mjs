@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildBetaOperationsSetupPlan, inspectBetaOperations } from "./check-beta-operations.mjs";
 import { project } from "./closed-backend.mjs";
@@ -61,7 +62,7 @@ test("isolates denied, missing, empty and partial reads", async () => {
   assert.deepEqual(checks.storageLifecycle, { status: "missing", lifecycleRules: 0, deleteRules: 0, softDeleteSeconds: 0 });
 });
 
-test("builds a read-only parameterized setup plan without hardcoded emails or retention days", () => {
+test("builds a read-only parameterized setup plan and validates ops templates and security headers", () => {
   const plan = buildBetaOperationsSetupPlan();
   assert.equal(plan.dryRun, true);
   assert.equal(plan.project, project);
@@ -75,4 +76,24 @@ test("builds a read-only parameterized setup plan without hardcoded emails or re
   assert.ok(serialized.includes("<ALERT_EMAIL>"));
   assert.ok(serialized.includes("<RETENTION_DAYS>"));
   assert.ok(serialized.includes("npm run acceptance:ops"));
+
+  const policyStep = plan.steps.find(step => step.id === "monitoring-policies");
+  assert.equal(policyStep.policyFiles.length, 3);
+  for (const file of policyStep.policyFiles) {
+    const policy = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(policy.enabled, true);
+    assert.equal(policy.combiner, "OR");
+    assert.ok(Array.isArray(policy.conditions) && policy.conditions.length === 1);
+    assert.ok(policy.conditions[0].conditionThreshold.filter.includes("europe-west1"));
+  }
+
+  const lifecycleStep = plan.steps.find(step => step.id === "storage-lifecycle");
+  const lifecycle = JSON.parse(readFileSync(lifecycleStep.lifecycleTemplateFile, "utf8"));
+  assert.equal(lifecycle.lifecycle.rule[0].action.type, "Delete");
+  assert.ok(lifecycle.lifecycle.rule[0].condition.age > 0);
+
+  const netlifyConfig = readFileSync("netlify.toml", "utf8");
+  for (const header of ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Cross-Origin-Opener-Policy"]) {
+    assert.ok(netlifyConfig.includes(header), `Eksik Netlify güvenlik başlığı: ${header}`);
+  }
 });
