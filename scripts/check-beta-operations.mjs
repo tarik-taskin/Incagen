@@ -71,9 +71,67 @@ export async function inspectBetaOperations(request) {
   } };
 }
 
+// Davetli beta açılışı için eksik operasyon kurulum adımlarını salt okunur ve parametreli şablonlarla üretir.
+export function buildBetaOperationsSetupPlan() {
+  const bucketName = `${project}.firebasestorage.app`;
+  return {
+    schemaVersion: 1,
+    project,
+    region: "europe-west1",
+    bucket: bucketName,
+    dryRun: true,
+    releaseApproval: "manual-required",
+    steps: [
+      {
+        id: "monitoring-channel",
+        title: "Cloud Monitoring bildirim kanalı oluştur",
+        placeholders: ["<ALERT_EMAIL>"],
+        command: `gcloud beta monitoring channels create --project=${project} --display-name="Incagen Beta Alerts" --type=email --channel-labels=email_address=<ALERT_EMAIL>`,
+      },
+      {
+        id: "monitoring-policies",
+        title: "3 zorunlu uyarı politikasını oluştur (Functions 5xx, gecikme, Cloud Run hata)",
+        placeholders: ["<NOTIFICATION_CHANNEL_ID>"],
+        policies: [
+          "Incagen Functions 5xx Error Rate (prepareAnalysis / startAnalysis / getAnalysisTables / getAnalysisResult)",
+          "Incagen Functions Latency p95 Threshold",
+          "Incagen Python Worker Cloud Run 5xx / Container Restart Rate",
+        ],
+        command: `gcloud alpha monitoring policies create --project=${project} --notification-channels=<NOTIFICATION_CHANNEL_ID> --policy-from-file=<POLICY_JSON_PATH>`,
+      },
+      {
+        id: "firestore-ttl",
+        title: "Firestore TTL saklama alanını etkinleştir",
+        placeholders: ["<COLLECTION_GROUP>", "<TTL_FIELD>"],
+        command: `gcloud firestore fields ttls update <TTL_FIELD> --project=${project} --database="(default)" --collection-group=<COLLECTION_GROUP> --enable-ttl`,
+      },
+      {
+        id: "storage-lifecycle",
+        title: "Cloud Storage lifecycle silme kuralını uygula",
+        placeholders: ["<RETENTION_DAYS>"],
+        lifecycleConfigExample: {
+          lifecycle: {
+            rule: [{ action: { type: "Delete" }, condition: { age: "<RETENTION_DAYS>" } }],
+          },
+        },
+        command: `gcloud storage buckets update gs://${bucketName} --project=${project} --lifecycle-file=<LIFECYCLE_JSON_PATH>`,
+      },
+      {
+        id: "verify-ops",
+        title: "Kurulum sonrası canlı salt okunur envanteri doğrula",
+        placeholders: [],
+        command: "npm run acceptance:ops",
+      },
+    ],
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (process.argv.length !== 2) {
-    console.error("Kullanım: npm run acceptance:ops");
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--plan") {
+    console.log(JSON.stringify(buildBetaOperationsSetupPlan(), null, 2));
+  } else if (args.length !== 0) {
+    console.error("Kullanım: npm run acceptance:ops [-- --plan]");
     process.exitCode = 1;
   } else {
     const result = await inspectBetaOperations(cloudRequest());

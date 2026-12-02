@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectBetaOperations } from "./check-beta-operations.mjs";
+import { buildBetaOperationsSetupPlan, inspectBetaOperations } from "./check-beta-operations.mjs";
 import { project } from "./closed-backend.mjs";
 
 const channel = `projects/${project}/notificationChannels/1`;
@@ -59,4 +59,20 @@ test("isolates denied, missing, empty and partial reads", async () => {
   assert.deepEqual(checks.monitoringChannels, { status: "missing", count: 0, enabled: 0 });
   assert.deepEqual(checks.firestoreTtl, { status: "unreadable", httpStatus: 403 });
   assert.deepEqual(checks.storageLifecycle, { status: "missing", lifecycleRules: 0, deleteRules: 0, softDeleteSeconds: 0 });
+});
+
+test("builds a read-only parameterized setup plan without hardcoded emails or retention days", () => {
+  const plan = buildBetaOperationsSetupPlan();
+  assert.equal(plan.dryRun, true);
+  assert.equal(plan.project, project);
+  assert.equal(plan.region, "europe-west1");
+  assert.equal(plan.releaseApproval, "manual-required");
+  assert.deepEqual(
+    plan.steps.map(step => step.id),
+    ["monitoring-channel", "monitoring-policies", "firestore-ttl", "storage-lifecycle", "verify-ops"],
+  );
+  const serialized = JSON.stringify(plan);
+  assert.ok(serialized.includes("<ALERT_EMAIL>"));
+  assert.ok(serialized.includes("<RETENTION_DAYS>"));
+  assert.ok(serialized.includes("npm run acceptance:ops"));
 });

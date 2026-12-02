@@ -269,3 +269,39 @@ def test_negative_zero_and_cancelling_totals_normalize_to_positive_zero(tmp_path
     assert aggregate == 0.0 and not math.copysign(1.0, aggregate) < 0
     for point in result["points"]:
         assert point["value"] == 0.0 and not math.copysign(1.0, point["value"]) < 0
+
+
+def test_jagged_rows_and_non_finite_floats_raise_stable_calculation_errors():
+    """Short/long rows must raise inconsistent-columns instead of IndexError; NaN/Inf floats must be rejected."""
+    jagged_doc = {
+        "sourceId": "s1",
+        "sha256": "a" * 64,
+        "extension": "csv",
+        "chunks": [
+            {
+                "id": "c1",
+                "kind": "table",
+                "locator": {"rowStart": 2, "rowEnd": 3},
+                "table": {"columns": ["Group", "Amount"], "rows": [["A", "10"], ["B"]]},
+            }
+        ],
+    }
+    with pytest.raises(CalculationError, match="inconsistent-columns"):
+        analyze_table(jagged_doc, selection(aggregation="sum", numberFormat="plain", unit="USD"))
+
+    for non_finite in (float("nan"), float("inf"), float("-inf")):
+        bad_float_doc = {
+            "sourceId": "s2",
+            "sha256": "b" * 64,
+            "extension": "xlsx",
+            "chunks": [
+                {
+                    "id": "c1",
+                    "kind": "table",
+                    "locator": {"sheet": "Data", "rowStart": 2, "rowEnd": 2},
+                    "table": {"columns": ["Group", "Amount"], "rows": [["A", non_finite]]},
+                }
+            ],
+        }
+        with pytest.raises(CalculationError, match="invalid-number-format"):
+            analyze_table(bad_float_doc, selection(sheet="Data", aggregation="sum", numberFormat="plain", unit="number"))

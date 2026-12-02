@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+import math
 import re
 
 from .extract import ExtractionError
@@ -25,6 +26,8 @@ def decimal_cell(value, number_format: str, unit: str) -> Decimal:
     if isinstance(value, bool) or value is None or value == "":
         raise CalculationError("invalid-measure")
     if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise CalculationError("invalid-number-format")
         text = str(value)
     elif isinstance(value, str) and len(value) <= 100:
         text = value.strip()
@@ -87,6 +90,8 @@ def analyze_table(document: dict, selection: dict) -> dict:
     all_rows = [(chunk, chunk["locator"]["rowStart"] + offset, row) for chunk in chunks for offset, row in enumerate(chunk["table"]["rows"])]
     if not 0 < len(all_rows) <= MAX_ANALYSIS_ROWS:
         raise CalculationError("analysis-row-limit")
+    if any(not isinstance(entry[2], list) or len(entry[2]) != len(columns) for entry in all_rows):
+        raise CalculationError("inconsistent-columns")
     rows = [entry for entry in all_rows if any(cell is not None and str(cell).strip() != "" for cell in entry[2])]
     if not rows:
         raise CalculationError("empty-table")
