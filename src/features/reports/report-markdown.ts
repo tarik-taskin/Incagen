@@ -1,5 +1,5 @@
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
-import { translateForLocale } from "../../i18n/runtime";
+import { languages, translateForLocale } from "../../i18n/runtime";
 import type { Evidence } from "./source-dialog";
 import { matchesEvidence } from "./source-view";
 
@@ -58,6 +58,18 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     return "- " + literal(statement.text) + (names.length ? " · " + names.join(", ") : "") + " " + cite(statement.evidence);
   }
 
+  const languageName = languages.find(item => item.code === locale)?.name ?? locale;
+  const aggregationLabel = scope.selection.aggregation === "sum" ? "Toplam" : scope.selection.aggregation === "mean" ? "Ortalama" : "Kayıt sayısı";
+  const unitLabel = scope.selection.unit === "count" ? label("kayıt", 2)
+    : scope.selection.unit === "number" ? label("Sayı")
+    : scope.selection.unit === "percent" ? "%"
+    : scope.selection.unit;
+  const emptyRowsLine = scope.emptyRows > 0
+    ? label("{0} boş satır hesaplama dışında bırakıldı", scope.emptyRows)
+    : label("0 boş satır; tüm satırlar kapsama dahil edildi");
+  const primarySource = sources[0];
+  const sourceScope = primarySource ? `${primarySource.fileName}${scope.sheet ? ` · ${scope.sheet}` : ""}` : null;
+
   const lines = [
     "# " + label("Analiz raporu"),
     "",
@@ -67,9 +79,13 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     "",
     "## " + label("Kapsam ve hesap yöntemleri"),
     "",
+    ...(sourceScope ? ["- " + label("Kaynak") + " · " + literal(sourceScope)] : []),
     "- " + label("{0} kayıt", scope.rows),
+    "- " + label("Hesaplama") + " · " + label(aggregationLabel) + " (" + literal(unitLabel) + ")",
     ...(scope.measure ? ["- " + label("Ölçüm alanı") + " · " + literal(scope.measure)] : []),
     ...(scope.group ? ["- " + label("Gruplama") + " · " + literal(scope.group)] : []),
+    "- " + label("Boş satır etkisi") + " · " + emptyRowsLine,
+    "- " + label("Kayıtlı rapor dili") + " · " + label(languageName),
     "",
     "## " + label("Özet"),
     "",

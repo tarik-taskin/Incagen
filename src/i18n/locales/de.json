@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "Bericht herunterladen (.md)",
   "Rapor dosyası hazırlanamadı.": "Die Berichtsdatei konnte nicht erstellt werden.",
   "Rapor metrikleri": "Berichtskennzahlen",
-  "Rapor sınırlamaları": "Einschränkungen des Berichts"
+  "Rapor sınırlamaları": "Einschränkungen des Berichts",
+  "Kopyalandı": "Kopiert",
+  "Özeti kopyala": "Zusammenfassung kopieren",
+  "Hesap CSV’si indirildi.": "Kennzahlen-CSV heruntergeladen.",
+  "Rapor dosyası indirildi.": "Berichtsdatei heruntergeladen.",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "Geprüfte Berichtszusammenfassung in die Zwischenablage kopiert.",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "Berichtszusammenfassung konnte nicht kopiert werden. Prüfen Sie die Browserberechtigungen und versuchen Sie es erneut.",
+  "{0} kaynağını incele": "Quelle für {0} prüfen",
+  "{0} / {1} karakter": "{0} / {1} Zeichen"
 }

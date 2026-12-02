@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "Descargar informe (.md)",
   "Rapor dosyası hazırlanamadı.": "No se pudo crear el archivo del informe.",
   "Rapor metrikleri": "Métricas del informe",
-  "Rapor sınırlamaları": "Limitaciones del informe"
+  "Rapor sınırlamaları": "Limitaciones del informe",
+  "Kopyalandı": "Copiado",
+  "Özeti kopyala": "Copiar resumen",
+  "Hesap CSV’si indirildi.": "CSV de cálculos descargado.",
+  "Rapor dosyası indirildi.": "Archivo del informe descargado.",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "Resumen verificado del informe copiado al portapapeles.",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "No se pudo copiar el resumen del informe. Revise los permisos del navegador e inténtelo de nuevo.",
+  "{0} kaynağını incele": "Inspeccionar fuente de {0}",
+  "{0} / {1} karakter": "{0} / {1} caracteres"
 }

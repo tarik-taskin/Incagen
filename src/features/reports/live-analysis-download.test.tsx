@@ -262,6 +262,35 @@ describe("verified Markdown report", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Rapor dosyası hazırlanamadı.");
     expect(mocks.createObjectURLMock).not.toHaveBeenCalled();
   });
+
+  it("doğrulanmış Markdown rapor özetini panoya kopyalar, kapsam ayrıntılarını taşır ve oturum/izin hatalarını kontrol eder", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const artifact = createTestArtifact(source);
+    renderOwnedReport(<LiveAnalysisReport artifact={artifact} job={createJob(source.sourceId)} analysisId="analysis-1" />);
+
+    await user.click(screen.getByRole("button", { name: "Özeti kopyala" }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = writeText.mock.calls[0][0] as string;
+    expect(copied).toContain("# Analiz raporu");
+    expect(copied).toContain("Kaynak · ` synthetic.csv `");
+    expect(copied).toContain("Hesaplama · Toplam (` TRY `)");
+    expect(copied).toContain("Kayıtlı rapor dili · Türkçe");
+    expect(screen.getByRole("button", { name: "Kopyalandı" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Doğrulanmış rapor özeti panoya kopyalandı.");
+
+    // Pano erişimi reddedilirse kontrollü hata gösterilir.
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await user.click(screen.getByRole("button", { name: "Kopyalandı" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/panoya kopyalanamadı/i);
+
+    // Hesap değişmişse pano yazımı hiç başlatılmaz.
+    mocks.currentUser = { uid: "other-user" };
+    await user.click(screen.getByRole("button", { name: "Özeti kopyala" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Kullanıcı oturumu bulunamadı.");
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("LiveAnalysisReport - downloadSource oturum ve yaşam döngüsü koordinasyonu", () => {

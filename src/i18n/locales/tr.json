@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "Raporu indir (.md)",
   "Rapor dosyası hazırlanamadı.": "Rapor dosyası hazırlanamadı.",
   "Rapor metrikleri": "Rapor metrikleri",
-  "Rapor sınırlamaları": "Rapor sınırlamaları"
+  "Rapor sınırlamaları": "Rapor sınırlamaları",
+  "Kopyalandı": "Kopyalandı",
+  "Özeti kopyala": "Özeti kopyala",
+  "Hesap CSV’si indirildi.": "Hesap CSV’si indirildi.",
+  "Rapor dosyası indirildi.": "Rapor dosyası indirildi.",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "Doğrulanmış rapor özeti panoya kopyalandı.",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.",
+  "{0} kaynağını incele": "{0} kaynağını incele",
+  "{0} / {1} karakter": "{0} / {1} karakter"
 }

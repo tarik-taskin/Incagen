@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "تنزيل التقرير (.md)",
   "Rapor dosyası hazırlanamadı.": "تعذّر إنشاء ملف التقرير.",
   "Rapor metrikleri": "مقاييس التقرير",
-  "Rapor sınırlamaları": "قيود التقرير"
+  "Rapor sınırlamaları": "قيود التقرير",
+  "Kopyalandı": "تم النسخ",
+  "Özeti kopyala": "نسخ الملخص",
+  "Hesap CSV’si indirildi.": "تم تنزيل ملف CSV للحسابات.",
+  "Rapor dosyası indirildi.": "تم تنزيل ملف التقرير.",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "تم نسخ ملخص التقرير الموثّق إلى الحافظة.",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "تعذّر نسخ ملخص التقرير. تحقّق من أذونات المتصفح ثم أعد المحاولة.",
+  "{0} kaynağını incele": "فحص مصدر {0}",
+  "{0} / {1} karakter": "{0} / {1} حرف"
 }

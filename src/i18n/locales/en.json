@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "Download report (.md)",
   "Rapor dosyası hazırlanamadı.": "The report file could not be created.",
   "Rapor metrikleri": "Report metrics",
-  "Rapor sınırlamaları": "Report limitations"
+  "Rapor sınırlamaları": "Report limitations",
+  "Kopyalandı": "Copied",
+  "Özeti kopyala": "Copy summary",
+  "Hesap CSV’si indirildi.": "Metrics CSV downloaded.",
+  "Rapor dosyası indirildi.": "Report file downloaded.",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "Verified report summary copied to clipboard.",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "Could not copy the report summary. Check browser permissions and try again.",
+  "{0} kaynağını incele": "Inspect source for {0}",
+  "{0} / {1} karakter": "{0} / {1} characters"
 }

@@ -1,6 +1,6 @@
 import { getBytes, ref } from "firebase/storage";
-import { ArrowUpRight, Check, Download, FileCheck2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, Check, Copy, Download, FileCheck2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import type { AiJob } from "../../../functions/src/analysis/tabular-contract";
 import type { ReportSource } from "./source-dialog";
@@ -14,13 +14,26 @@ import { downloadBlob } from "./download-blob";
 import { DownloadError, verifySourceIntegrity } from "./source-integrity";
 import { createReportMarkdown } from "./report-markdown";
 
-// Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı bir indirme olarak sunar.
-function ReportMarkdownDownload({ artifact, uid }: { artifact: AiArtifact; uid: string }) {
+// Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı indirme ve pano kopyalama eylemleriyle sunar.
+function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: string }) {
   const [error, setError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
 
   // Yalnız eldeki doğrulanmış raporu kullanır. Storage veya model çağrısı açmaz.
   function downloadReport() {
     if (getServices().auth.currentUser?.uid !== uid) {
+      setStatusMessage("");
       setError("Kullanıcı oturumu bulunamadı.");
       return;
     }
@@ -28,17 +41,60 @@ function ReportMarkdownDownload({ artifact, uid }: { artifact: AiArtifact; uid: 
     try {
       const markdown = createReportMarkdown(artifact);
       downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), "incagen-analysis-report.md");
+      setStatusMessage("Rapor dosyası indirildi.");
     } catch {
+      setStatusMessage("");
       setError("Rapor dosyası hazırlanamadı.");
     }
   }
 
-  return <div className="mb-5">
-    <Button type="button" variant="outline" size="sm" className="min-h-10 gap-2 text-xs" onClick={downloadReport}>
-      <Download className="h-4 w-4" aria-hidden="true" />
+  // Doğrulanmış Markdown rapor özetini aktif oturum doğrulamasıyla panoya kopyalar.
+  async function copyReport() {
+    if (getServices().auth.currentUser?.uid !== uid) {
+      setStatusMessage("");
+      setCopied(false);
+      setError("Kullanıcı oturumu bulunamadı.");
+      return;
+    }
+    setError("");
+    let markdown: string;
+    try {
+      markdown = createReportMarkdown(artifact);
+    } catch {
+      setStatusMessage("");
+      setCopied(false);
+      setError("Rapor dosyası hazırlanamadı.");
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard-unavailable");
+      await navigator.clipboard.writeText(markdown);
+      if (!mounted.current || getServices().auth.currentUser?.uid !== uid) return;
+      setCopied(true);
+      setStatusMessage("Doğrulanmış rapor özeti panoya kopyalandı.");
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => {
+        if (mounted.current) setCopied(false);
+      }, 2500);
+    } catch {
+      if (!mounted.current) return;
+      setCopied(false);
+      setStatusMessage("");
+      setError("Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.");
+    }
+  }
+
+  return <div className="flex flex-wrap items-center gap-2">
+    <Button type="button" variant="outline" className="min-h-11 gap-2 whitespace-normal text-start" onClick={downloadReport}>
+      <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
       {t("Raporu indir (.md)")}
     </Button>
-    {error && <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{t(error)}</p>}
+    <Button type="button" variant="outline" className="min-h-11 gap-2 whitespace-normal text-start" onClick={() => { void copyReport(); }}>
+      {copied ? <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /> : <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />}
+      {copied ? t("Kopyalandı") : t("Özeti kopyala")}
+    </Button>
+    {statusMessage && !error && <span role="status" className="sr-only">{t(statusMessage)}</span>}
+    {error && <p role="alert" className="basis-full text-xs text-red-700 dark:text-red-300">{t(error)}</p>}
   </div>;
 }
 
@@ -120,11 +176,13 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
 
   return <section aria-label={t("Analiz raporu")}><div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs"><p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-300"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("Hesaplar ve kaynak bağlantıları doğrulandı")}</p><span className="text-muted-foreground">{t("Rapor dili: {0}", t(language))}</span></div>
     <p className="mb-5 flex items-start gap-2 text-xs leading-6 text-muted-foreground"><FileCheck2 className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span><bdi dir="auto">{sourceLabel}</bdi><span className="mx-2" aria-hidden="true">·</span>{t("{0} kayıt", scope.rows)}{scope.measure ? <> · <bdi dir="auto">{scope.measure}</bdi></> : ""}{scope.group ? <> · <bdi dir="auto">{scope.group}</bdi></> : ""}</span></p>
-    {user && artifact.result.analysisId === analysisId && <ReportMarkdownDownload key={JSON.stringify([user.uid, analysisId])} artifact={artifact} uid={user.uid} />}
     <AdaptiveReport
       result={artifact.result}
       sources={artifact.sources}
       featuredMetricIds={["aggregate", "rows"]}
+      headerActions={user && artifact.result.analysisId === analysisId
+        ? <ReportMarkdownActions key={JSON.stringify([user.uid, analysisId])} artifact={artifact} uid={user.uid} />
+        : undefined}
       metricsCsv={user && artifact.result.analysisId === analysisId ? {
         fileName: "incagen-analysis-metrics.csv",
         canDownload: () => getServices().auth.currentUser?.uid === user.uid,

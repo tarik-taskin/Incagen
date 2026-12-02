@@ -1233,5 +1233,13 @@
   "Raporu indir (.md)": "下载报告 (.md)",
   "Rapor dosyası hazırlanamadı.": "无法生成报告文件。",
   "Rapor metrikleri": "报告指标",
-  "Rapor sınırlamaları": "报告局限"
+  "Rapor sınırlamaları": "报告局限",
+  "Kopyalandı": "已复制",
+  "Özeti kopyala": "复制摘要",
+  "Hesap CSV’si indirildi.": "已下载指标 CSV。",
+  "Rapor dosyası indirildi.": "已下载报告文件。",
+  "Doğrulanmış rapor özeti panoya kopyalandı.": "已将已验证的报告摘要复制到剪贴板。",
+  "Rapor özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.": "无法复制报告摘要，请检查浏览器权限后重试。",
+  "{0} kaynağını incele": "查看 {0} 的来源",
+  "{0} / {1} karakter": "{0} / {1} 个字符"
 }
