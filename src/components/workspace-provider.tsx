@@ -38,6 +38,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState("");
   const [draftAnalysisId, setDraftAnalysisId] = useState("");
   const [outcome, setOutcome] = useState<PreparationOutcome | null>(null);
+  const [reusedNotice, setReusedNotice] = useState(false);
   const [pendingJob, setPendingJob] = useState<{ id: string; seq: number } | null>(null);
   const active = useRef(true);
   const task = useRef<UploadTask | null>(null);
@@ -83,6 +84,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   function undoObjectiveExample() {
     if (lock.current) return;
     setDraftState(current => current.originalObjective === null ? current : { draft: { ...current.draft, objective: current.originalObjective }, originalObjective: null });
+  }
+
+  // Önceki bir analizin işletme ve hedef bilgisini seçili yerel dosyaları bozmadan yeni taslağa aktarır.
+  function reuseSetup(setup: { business: string; objective: string }) {
+    if (lock.current) return false;
+    const nextBusiness = setup.business.trim().slice(0, 100);
+    const nextObjective = setup.objective.trim().slice(0, ANALYSIS_OBJECTIVE_MAX_LENGTH);
+    setDraftState(current => {
+      const objectiveChanged = nextObjective.length > 0 && nextObjective !== current.draft.objective;
+      return {
+        draft: {
+          ...current.draft,
+          business: nextBusiness || current.draft.business,
+          objective: nextObjective || current.draft.objective,
+        },
+        originalObjective: objectiveChanged ? (current.originalObjective ?? current.draft.objective) : current.originalObjective,
+      };
+    });
+    setReusedNotice(true);
+    return true;
+  }
+
+  function dismissReusedNotice() {
+    setReusedNotice(false);
   }
 
   // Yalnız rapor veya gezinmede bildirim görünürlüğünü gizler; arka plandaki tamamlama ve taslak temizleme takibini kesmez.
@@ -341,5 +366,5 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
   function cancel() { cancelled.current = true; task.current?.cancel(); }
   const ownedDraftAnalysisId = selection.files.length > 0 ? draftAnalysisId : "";
-  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
 }

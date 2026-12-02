@@ -1,8 +1,8 @@
-import { LoaderCircle } from "lucide-react";
-import { t, useLocale } from "../i18n/runtime";
+import { LoaderCircle, X } from "lucide-react";
+import { t, useLocale, localeTag } from "../i18n/runtime";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building2, Check, Pencil, Sparkles, Target } from "lucide-react";
+import { Building2, Check, Gauge, Pencil, Sparkles, Target } from "lucide-react";
 import { ANALYSIS_OBJECTIVE_MAX_LENGTH } from "../../functions/src/contracts";
 import { FileDropzone } from "../components/upload/file-dropzone";
 import { SelectedFileList } from "../components/upload/selected-file-list";
@@ -12,13 +12,15 @@ import { getPreparationState, type DraftField } from "../features/files/preparat
 import { Button } from "../components/ui/button";
 import { FREE_PLAN_FILE_LIMIT } from "../features/files/file-rules";
 import { suggestAnalysisTitle } from "../features/files/title-suggestion";
+import { useDailyQuota } from "../hooks/use-daily-quota";
 import { useWorkspace } from "../lib/workspace-context";
 import { tr } from "../i18n/tr";
 
 // Farklı iş belgesi türlerini analiz hazırlığı ve güvenli yerel yükleme akışında birleştirir.
 export function NewAnalysisPage() {
   useLocale();
-  const { selection, draft, setDraft, canUndoObjectiveExample, applyObjectiveExample, undoObjectiveExample, busy, phase, error, activeId, start, completeDraft, dismissOutcome, cancel } = useWorkspace();
+  const { selection, draft, setDraft, canUndoObjectiveExample, applyObjectiveExample, undoObjectiveExample, reusedNotice, dismissReusedNotice, busy, phase, error, activeId, start, completeDraft, dismissOutcome, cancel } = useWorkspace();
+  const quota = useDailyQuota();
   const { files, rejections, lastAccepted, addFiles, removeFile, clearFiles, dismissRejections } = selection;
   const navigate = useNavigate();
   const [editingBusiness, setEditingBusiness] = useState(() => !draft.business);
@@ -62,9 +64,25 @@ export function NewAnalysisPage() {
     }
   }
   return <section aria-labelledby="new-analysis-title">
-    <p className="text-sm font-semibold text-primary dark:text-secondary">{t("Yeni analiz · Free")}</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-sm font-semibold text-primary dark:text-secondary">{t("Yeni analiz · Free")}</p>
+      {quota.ready && (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground" role="status">
+          <Gauge className="h-3.5 w-3.5 text-primary dark:text-secondary" aria-hidden="true" />
+          {t("Bugün {0}/{1} kullanıldı", quota.used.toLocaleString(localeTag()), quota.limit.toLocaleString(localeTag()))}
+        </span>
+      )}
+    </div>
     <h1 id="new-analysis-title" className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{t(tr.analysis.title)}</h1>
     <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{t("Belgelerinizi, tablolarınızı, sunumlarınızı, veri dosyalarınızı ve görsellerinizi tek analiz alanında bir araya getirin.")}</p>
+    {reusedNotice && (
+      <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/[0.05] px-4 py-3 text-sm dark:border-secondary/25 dark:bg-secondary/[0.06]">
+        <p className="text-foreground">{t("Önceki çalışmanın işletme ve hedef bilgisi aktarıldı. Yeni belgelerinizi seçebilirsiniz.")}</p>
+        <button type="button" onClick={() => dismissReusedNotice?.()} aria-label={t("Bildirimi kapat")} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    )}
     <div className="mt-8 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="min-w-0 space-y-6">
         <SelectionSummary count={files.length} state={preparation} />
@@ -129,6 +147,8 @@ export function NewAnalysisPage() {
               {[
                 { label: "Satış değişimi", value: "Satışların dönemler arasında nasıl değiştiğini ve hangi kategorilerin öne çıktığını görmek istiyorum." },
                 { label: "Müşteri geri bildirimleri", value: "Müşteri yorumlarındaki tekrar eden sorunları ve iyileştirme önceliklerini anlamak istiyorum." },
+                { label: "Maliyet ve kârlılık", value: "Gider kalemlerinin toplam maliyet içindeki payını ve kârlılığı en çok etkileyen alanları incelemek istiyorum." },
+                { label: "Operasyon performansı", value: "Süreç darboğazlarını, teslimat sürelerindeki sapmaları ve öncelikli iyileştirme noktalarını belirlemek istiyorum." },
               ].map(example => <button key={example.label} type="button" className="min-h-9 rounded-full border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 dark:focus-visible:ring-secondary" onClick={() => applyObjectiveExample(t(example.value))}>{t(example.label)}</button>)}
             </div>
             {canUndoObjectiveExample && <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary/[0.04] ps-3 pe-1 text-xs dark:bg-secondary/[0.05]"><span className="py-2 leading-5 text-muted-foreground">{t("Örnek hedef eklendi.")}</span><button type="button" onClick={() => { undoObjectiveExample(); focusField("objective"); }} className="min-h-10 rounded-lg px-2 font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-secondary">{t("Geri al")}</button></div>}

@@ -2,6 +2,7 @@ import { t, useLocale, localeTag } from "../i18n/runtime";
 import { ArrowRight, Check, Crown, FileStack, Gauge, Link2, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PLAN_RULES } from "../features/plans/plan-rules";
+import { useDailyQuota } from "../hooks/use-daily-quota";
 
 type Plan = typeof PLAN_RULES.free | typeof PLAN_RULES.premium;
 
@@ -50,6 +51,7 @@ function PlanCard({ plan, premium }: { plan: Plan; premium: boolean }) {
 // Aktif Free sınırları ile planlanan Premium kapasitesini tek kaynaktan karşılaştırır.
 export function PlanPage() {
   useLocale();
+  const quota = useDailyQuota();
   const free = PLAN_RULES.free;
   const premium = PLAN_RULES.premium;
   const rows = [
@@ -68,7 +70,16 @@ export function PlanPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/75">{t("Çalışma alanı / Plan")}</p>
         <h1 id="plan-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{t("Planınızı ve sınırlarınızı görün")}</h1>
         <p className="mt-4 text-sm leading-7 text-white/80 sm:text-base">{t("Bugün kullanabildiğiniz Free kapasitesini ve üyelik açıldığında sunulacak Premium kapasitesini, analiz derinliğini ve veri bağlantılarını tek yerde karşılaştırın.")}</p>
-        <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"><Check className="h-4 w-4" aria-hidden="true" />  {t("Şu anki planınız: Free")}</span>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"><Check className="h-4 w-4" aria-hidden="true" />  {t("Şu anki planınız: Free")}</span>
+          {quota.ready && (
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-sm font-medium" role="status">
+              <Gauge className="h-4 w-4" aria-hidden="true" />
+              {t("Bugün kullanılan: {0} / {1} · Kalan: {2}", quota.used.toLocaleString(localeTag()), quota.limit.toLocaleString(localeTag()), quota.remaining.toLocaleString(localeTag()))}
+            </span>
+          )}
+        </div>
+        {quota.ready && <p className="mt-3 text-xs text-white/75">{t("Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.")}</p>}
       </div>
     </div>
 

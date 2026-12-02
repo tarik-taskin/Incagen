@@ -3,17 +3,20 @@ import { preparationLeaseDeadline } from "../../functions/src/preparation-lease"
 import { AnalysisDeleteDialog } from "../components/analysis-delete-dialog";
 import { PageLoading } from "../components/page-loading";
 import { t, useLocale, localeTag } from "../i18n/runtime";
-import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowRight, ArrowUpRight, CheckCheck, CircleCheckBig, FileClock, FilePlus2, FolderOpen, Layers3, LoaderCircle, MoreHorizontal, RotateCcw, Search, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Archive, ArrowRight, ArrowUpRight, CheckCheck, CircleCheckBig, CopyPlus, Download, FileClock, FilePlus2, FolderOpen, Layers3, LoaderCircle, MoreHorizontal, RotateCcw, Search, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Analysis } from "../../functions/src/contracts";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { buildAnalysisDetailPath, buildHistoryView, DEFAULT_HISTORY_VIEW, parseHistoryView, serializeHistoryView, summarizeHistory, type HistoryPeriodFilter, type HistorySort, type HistoryStatusFilter, type HistoryViewOptions } from "../features/history/history-view";
+import { buildHistoryCsv } from "../features/history/history-csv";
+import { downloadBlob } from "../features/reports/download-blob";
 import { useAnalyses } from "../hooks/use-analyses";
 import { tr } from "../i18n/tr";
 import { authOnlyPreview } from "../lib/deployment-mode";
+import { WorkspaceContext } from "../lib/workspace-context";
 import { useWorkspaceDeletion, type DeleteItem, type DeletionResult } from "../lib/workspace-deletion-context";
 
 // Durumu listedeki kısa, renk destekli etikete dönüştürür; anlamı metin de taşır.
@@ -24,8 +27,8 @@ function statusTone(status: Analysis["status"]) {
   return "border-border bg-muted text-muted-foreground";
 }
 
-// Tekli silmeyi bağlamsal menüye yerleştirir; mobilde menüyü sabit alt navigasyonun üstüne açar.
-function HistoryActions({ analysis, openHref, disabled, onDelete }: { analysis: Analysis; openHref: string; disabled: boolean; onDelete: (opener: HTMLElement | null) => void }) {
+// Tekli silmeyi ve yeni analizde kapsam tekrarını bağlamsal menüye yerleştirir; mobilde menüyü sabit alt navigasyonun üstüne açar.
+function HistoryActions({ analysis, openHref, disabled, reuseDisabled, onReuse, onDelete }: { analysis: Analysis; openHref: string; disabled: boolean; reuseDisabled?: boolean; onReuse?: () => void; onDelete: (opener: HTMLElement | null) => void }) {
   useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -60,10 +63,14 @@ function HistoryActions({ analysis, openHref, disabled, onDelete }: { analysis: 
       onClick={() => setOpen(value => !value)}>
       <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
     </button>
-    {open && <div id={"history-actions-" + analysis.id} className="absolute bottom-full end-0 z-40 mb-1.5 w-48 rounded-2xl border border-border bg-card p-1.5 shadow-xl lg:bottom-auto lg:top-full lg:mb-0 lg:mt-1.5" aria-label={t("{0} işlemleri", analysis.title)}>
+    {open && <div id={"history-actions-" + analysis.id} className="absolute bottom-full end-0 z-40 mb-1.5 w-52 rounded-2xl border border-border bg-card p-1.5 shadow-xl lg:bottom-auto lg:top-full lg:mb-0 lg:mt-1.5" aria-label={t("{0} işlemleri", analysis.title)}>
       <Link ref={firstActionRef} to={openHref}
         className="flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         onClick={() => setOpen(false)}>{t("Analizi aç")} <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>
+      {onReuse && (
+        <button type="button" disabled={reuseDisabled} className="flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-start text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+          onClick={() => { setOpen(false); onReuse(); }}><CopyPlus className="h-4 w-4 shrink-0" aria-hidden="true" />  {t("Yeni analizde kullan")}</button>
+      )}
       <div className="my-1 border-t border-border" />
       <button type="button" className="flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-start text-sm text-red-700 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-red-300"
         onClick={() => { setOpen(false); onDelete(triggerRef.current); }}><Trash2 className="h-4 w-4" aria-hidden="true" />  {t("Analizi sil")}</button>
@@ -75,16 +82,20 @@ function HistoryActions({ analysis, openHref, disabled, onDelete }: { analysis: 
 export function HistoryPage() {
   useLocale();
   const { rows, loading, error } = useAnalyses();
+  const workspace = useContext(WorkspaceContext);
+  const navigate = useNavigate();
   const [now, setNow] = useState(() => Date.now());
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState<{ items: DeleteItem[]; bulk: boolean; opener: HTMLElement | null } | null>(null);
+  const [exportStatus, setExportStatus] = useState("");
   const { progress, pendingIds, accountPending } = useWorkspaceDeletion();
   const [searchParams, setSearchParams] = useSearchParams();
   const view = parseHistoryView(searchParams);
   const { query, status: statusFilter, period: periodFilter, sort } = view;
   const selectionRevision = useRef(0);
   const historyTitleRef = useRef<HTMLHeadingElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const selectionToggleRef = useRef<HTMLButtonElement>(null);
   const bulkDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const emptyActionRef = useRef<HTMLAnchorElement>(null);
@@ -128,6 +139,20 @@ export function HistoryPage() {
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
+
+  // "/" kısayoluyla herhangi bir girdi odakta değilken arşiv aramasına hızlı odaklanır.
+  useEffect(() => {
+    if (loading || error || rows.length === 0 || deleteTarget) return;
+    function handleSearchShortcut(event: KeyboardEvent) {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    }
+    document.addEventListener("keydown", handleSearchShortcut);
+    return () => document.removeEventListener("keydown", handleSearchShortcut);
+  }, [loading, error, rows.length, deleteTarget]);
 
   const visibleRows = buildHistoryView(rows, { query, status: statusFilter, period: periodFilter, sort }, now, localeTag());
   const selectedRows = visibleRows.filter(row => selectedIds.has(row.id));
@@ -186,6 +211,14 @@ export function HistoryPage() {
     }
   }
 
+  // Görünür arşiv kayıtlarının meta verilerini yerel UTF-8 CSV dosyası olarak indirir.
+  function exportVisibleHistory() {
+    if (visibleRows.length === 0) return;
+    const csv = buildHistoryCsv(visibleRows, now, localeTag());
+    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "incagen-analysis-history.csv");
+    setExportStatus("Arşiv listesi CSV olarak indirildi.");
+  }
+
   return <section aria-labelledby="history-title" className="max-w-6xl">
     <div className="surface relative overflow-hidden rounded-[1.75rem] border border-primary/10 bg-gradient-to-br from-card via-card to-primary/[0.07] p-6 text-foreground shadow-[0_20px_65px_-48px_rgba(70,35,110,0.4)] dark:border-secondary/15 dark:to-secondary/[0.07] sm:p-8 lg:p-10">
       <div className="pointer-events-none absolute -end-14 -top-28 h-80 w-80 rounded-full border border-primary/10 bg-primary/[0.04] dark:border-secondary/10 dark:bg-secondary/[0.04]" aria-hidden="true" />
@@ -197,10 +230,19 @@ export function HistoryPage() {
           <h1 ref={historyTitleRef} id="history-title" tabIndex={-1} className="mt-2 text-3xl font-semibold tracking-[-0.045em] focus:outline-none sm:text-4xl">{t(tr.analysis.history)}</h1>
           <p className="mt-3 max-w-xl text-sm leading-7 text-muted-foreground">{t("Çalışmalarınızın düzenli adresi. Hazırladığınız analizleri yeniden açın, bulun ve ihtiyaç duymadıklarınızı yönetin.")}</p>
         </div>
-        {!loading && !error && rows.length > 0 && <Button ref={selectionToggleRef} variant="outline" disabled={interactionLocked} className="gap-2 rounded-xl bg-card" onClick={toggleSelectionMode}>
-          {selectionMode ? <X className="h-4 w-4" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
-          {selectionMode ? t("Seçimi bitir") : t("Seç ve sil")}
-        </Button>}
+        {!loading && !error && rows.length > 0 && <div className="flex flex-wrap items-center gap-2">
+          {visibleRows.length > 0 && (
+            <Button type="button" variant="outline" className="gap-2 rounded-xl bg-card" onClick={exportVisibleHistory}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {t("Listeyi indir (.csv)")}
+            </Button>
+          )}
+          <Button ref={selectionToggleRef} variant="outline" disabled={interactionLocked} className="gap-2 rounded-xl bg-card" onClick={toggleSelectionMode}>
+            {selectionMode ? <X className="h-4 w-4" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
+            {selectionMode ? t("Seçimi bitir") : t("Seç ve sil")}
+          </Button>
+          {exportStatus && <span role="status" className="sr-only">{t(exportStatus)}</span>}
+        </div>}
       </div>
       {!loading && !error && rows.length > 0 && <div className="relative mt-8 flex flex-wrap items-center gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground"><span className="inline-flex items-center gap-2"><Layers3 className="h-4 w-4" aria-hidden="true" /> {summary.total.toLocaleString(localeTag())}  {t("kayıt")}</span><span className="hidden h-1 w-1 rounded-full bg-primary/30 sm:block" aria-hidden="true" /><span>{t("Arama, filtreleme ve toplu yönetim bir arada")}</span></div>}
     </div>
@@ -236,7 +278,7 @@ export function HistoryPage() {
         <label className="relative block">
           <span className="sr-only">{t("Arşivde ara")}</span>
           <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <input type="search" value={query} onChange={event => updateView({ query: event.target.value })} placeholder={t("Başlık, hedef veya belge ara")}
+          <input ref={searchInputRef} id="history-search" type="search" value={query} onChange={event => updateView({ query: event.target.value })} placeholder={t("Başlık, hedef veya belge ara")}
             className="min-h-11 w-full rounded-xl border border-border bg-background py-2 ps-10 pe-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 dark:focus:border-secondary dark:focus:ring-secondary/20" />
         </label>
         <details open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)} className="mt-3">
@@ -297,7 +339,18 @@ export function HistoryPage() {
         </Link>
         <div className="flex shrink-0 items-center gap-1 pe-1 sm:gap-2 sm:pe-2">
           <span className={"hidden rounded-full border px-3 py-1 text-xs font-medium sm:inline-flex " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span>
-          <HistoryActions analysis={analysis} openHref={buildAnalysisDetailPath(analysis.id, view)} disabled={interactionLocked} onDelete={opener => setDeleteTarget({ items: [{ id: analysis.id, title: analysis.title }], bulk: false, opener })} />
+          <HistoryActions
+            analysis={analysis}
+            openHref={buildAnalysisDetailPath(analysis.id, view)}
+            disabled={interactionLocked}
+            reuseDisabled={workspace?.busy}
+            onReuse={workspace?.reuseSetup ? () => {
+              if (workspace.reuseSetup?.({ business: analysis.business, objective: analysis.objective ?? "" })) {
+                navigate("/app/new-analysis");
+              }
+            } : undefined}
+            onDelete={opener => setDeleteTarget({ items: [{ id: analysis.id, title: analysis.title }], bulk: false, opener })}
+          />
         </div>
       </div>}
     </li>)}</ul> : rows.length ? <div className="mt-6 rounded-[1.75rem] border border-dashed border-border bg-card/70 px-6 py-16 text-center shadow-sm">

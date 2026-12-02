@@ -7,7 +7,7 @@ import { hasActivePreparationLease, preparationLeaseDeadline } from "../../funct
 import { PageLoading } from "../components/page-loading";
 import { t, useLocale } from "../i18n/runtime";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, FilePlus2, TriangleAlert } from "lucide-react";
+import { Check, CopyPlus, FilePlus2, TriangleAlert } from "lucide-react";
 import { useWorkspace } from "../lib/workspace-context";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
@@ -150,6 +150,22 @@ function AnalysisScreen({ id }: { id: string }) {
       </>}
       <div className="mt-6 flex flex-wrap gap-3">
         <Button asChild><Link className="gap-2" to="/app/new-analysis"><FilePlus2 className="h-4 w-4" aria-hidden="true" />  {t("Yeni analiz oluştur")}</Link></Button>
+        {workspace.reuseSetup && (
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-2"
+            disabled={workspace.busy || deleting || accountPending}
+            onClick={() => {
+              if (workspace.reuseSetup?.({ business: visibleAnalysis.business, objective: visibleAnalysis.objective ?? "" })) {
+                navigate("/app/new-analysis");
+              }
+            }}
+          >
+            <CopyPlus className="h-4 w-4" aria-hidden="true" />
+            {t("Bu kapsamla yeni analiz")}
+          </Button>
+        )}
         {canRetry && <Button disabled={busy || deleting} onClick={() => prepare()}>{busy ? t("Belgeler hazırlanıyor…") : t(tr.analysis.retry)}</Button>}
         <Button ref={deleteButtonRef} variant="outline" disabled={busy || accountPending || progress !== null || deleteTarget !== null || visibleAnalysis.status === "deleting"} onClick={() => setDeleteSnapshot({ items: [{ id, title: visibleAnalysis.title }], analysis: visibleAnalysis, opener: deleteButtonRef.current })}>{deleting ? t("Analiz siliniyor…") : t(tr.analysis.delete)}</Button>
       </div>

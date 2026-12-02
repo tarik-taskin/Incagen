@@ -21,6 +21,9 @@ export interface WorkspaceState {
   canUndoObjectiveExample: boolean;
   applyObjectiveExample: (objective: string) => void;
   undoObjectiveExample: () => void;
+  reuseSetup?: (setup: { business: string; objective: string }) => boolean;
+  reusedNotice?: boolean;
+  dismissReusedNotice?: () => void;
   busy: boolean; progress: number; error: string; activeId: string;
   draftAnalysisId: string;
   phase: PreparationPhase;
