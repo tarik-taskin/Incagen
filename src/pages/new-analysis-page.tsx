@@ -1,7 +1,7 @@
 import { LoaderCircle, RotateCcw, X } from "lucide-react";
 import { t, useLocale, localeTag } from "../i18n/runtime";
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Building2, Check, Download, Gauge, Pencil, Sparkles, Target } from "lucide-react";
 import { ANALYSIS_OBJECTIVE_MAX_LENGTH } from "../../functions/src/contracts";
 import { FileDropzone } from "../components/upload/file-dropzone";
@@ -24,11 +24,16 @@ export function NewAnalysisPage() {
   const quota = useDailyQuota();
   const { files, rejections, lastAccepted, addFiles, removeFile, clearFiles, dismissRejections } = selection;
   const navigate = useNavigate();
+  const location = useLocation();
   const [editingBusiness, setEditingBusiness] = useState(() => !draft.business);
   const [attempted, setAttempted] = useState(false);
   const screenMounted = useRef(true);
+  const currentPath = useRef(location.pathname);
   const submitting = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    currentPath.current = location.pathname;
+  }, [location.pathname]);
+  useLayoutEffect(() => {
     screenMounted.current = true;
     return () => { screenMounted.current = false; };
   }, []);
@@ -52,10 +57,12 @@ export function NewAnalysisPage() {
     if (submitting.current || busy) return;
     setAttempted(true);
     if (preparation.firstInvalidField) { focusField(preparation.firstInvalidField.field); return; }
+    const startedPath = currentPath.current;
+    const startedWindowPath = window.location.pathname;
     submitting.current = true;
     try {
       const result = await start();
-      if (!result || !screenMounted.current) return;
+      if (!result || !screenMounted.current || currentPath.current !== startedPath || window.location.pathname !== startedWindowPath) return;
       if (result.ready) completeDraft(result.id);
       dismissOutcome();
       setAttempted(false);

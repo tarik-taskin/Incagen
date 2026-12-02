@@ -318,6 +318,20 @@ describe("NewAnalysisPage", () => {
     expect(screen.getByRole("button", { name: "Belgeleri ayrıştır" })).toBeVisible();
     expect(document.getElementById("new-analysis-title")).toBeInTheDocument();
     expect(dismissOutcome).not.toHaveBeenCalled();
+
+    // 3. Tarayıcı konumu lazy rota geçişi sırasında değiştiyse (bileşen henüz unmount olmadan) sonucu silmez veya yönlendirmez.
+    start.mockClear();
+    dismissOutcome.mockClear();
+    const prevPath = window.location.pathname;
+    try {
+      await user.click(screen.getByRole("button", { name: "Belgeleri ayrıştır" }));
+      window.history.pushState({}, "", "/app/history");
+      await act(async () => resolveStart({ id: "pending-3", ready: false }));
+      expect(dismissOutcome).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("detail-view")).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState({}, "", prevPath);
+    }
   });
 
   it.each<Locale>(["tr", "en", "de", "es", "zh", "ar"])("%s: belge hazırlama ile ilk tablo analizi (CSV/XLSX) farkını tek alanda seçime göre açıklar; TSV hazırlıkta kalır", async locale => {
