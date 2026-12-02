@@ -114,7 +114,7 @@ def _detect_csv_delimiter(text: str) -> str:
     """Count unquoted separators in the first nonempty logical header."""
     counts = {",": 0, ";": 0, "\t": 0}
     quoted = False
-    text = text.lstrip("\n")
+    text = re.sub(r"^(?:[ \t]*\n)+", "", text)
     index = 0
     while index < len(text):
         char = text[index]
@@ -145,7 +145,7 @@ def _parse_csv_with_lines(text: str, delimiter: str) -> tuple[list, list[tuple[i
         except StopIteration:
             break
         prev_line = reader.line_num
-        is_blank = len(row) == 0
+        is_blank = len(row) == 0 or all(cell.strip() == "" for cell in row)
         if header is None:
             if is_blank:
                 continue

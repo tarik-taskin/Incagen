@@ -183,3 +183,12 @@ def test_csv_preserves_physical_lines_for_plain_blank_and_quoted_newline(tmp_pat
         {"section": "table", "rowStart": 2, "rowEnd": 2},
         {"section": "table", "rowStart": 4, "rowEnd": 4},
     ]
+
+
+def test_csv_delimiter_detection_skips_leading_whitespace_only_lines(tmp_path):
+    """A semicolon CSV with a leading space-only line must still detect ';' and align columns."""
+    spaced = tmp_path / "leading-spaces.csv"
+    spaced.write_text("   \n\t\nRegion;Amount\nNorth;120\nSouth;80\n", encoding="utf-8-sig")
+    doc = extract_document(spaced)
+    assert doc["chunks"][0]["table"]["columns"] == ["Region", "Amount"]
+    assert doc["chunks"][0]["table"]["rows"] == [["North", "120"], ["South", "80"]]
