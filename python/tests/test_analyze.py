@@ -257,3 +257,15 @@ def test_xlsx_sum_count_mean_with_unselected_invalid_sheet_and_exact_locators(tm
     book.save(path)
     with pytest.raises(CalculationError, match="invalid-measure"):
         analyze_table(extract_document(path), selection(sheet="Q4-Sales", aggregation="sum", numberFormat="plain", unit="number"))
+
+
+def test_negative_zero_and_cancelling_totals_normalize_to_positive_zero(tmp_path):
+    """Negative zero inputs or cancelling sums must serialize as plain 0.0, never -0.0."""
+    import math
+
+    data = document(tmp_path, "Group,Amount\nA,-0.00\nA,-0.00\nB,10.00\nB,-10.00\n")
+    result = analyze_table(data, selection(aggregation="sum", numberFormat="plain", unit="USD"))
+    aggregate = result["metrics"][1]["value"]
+    assert aggregate == 0.0 and not math.copysign(1.0, aggregate) < 0
+    for point in result["points"]:
+        assert point["value"] == 0.0 and not math.copysign(1.0, point["value"]) < 0

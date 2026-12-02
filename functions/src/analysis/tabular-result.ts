@@ -3,12 +3,8 @@ import { AnalysisPacketBudgetError, parsedDocumentSchema } from "./input-packet"
 import { validateAiResult, validateAiResultContext, type AiResult, type AiResultValidationContext } from "./result-contract";
 import { GEMINI_LIMITS, type GeminiGenerate } from "./gemini";
 import { tabularCopy, tabularMethod } from "./tabular-copy";
-import type { ResultLocale, WorkerResult } from "./tabular-contract";
+import type { NarrativeRejectionReason, ResultLocale, WorkerResult } from "./tabular-contract";
 export { analysisFingerprint } from "./tabular-storage";
-
-type NarrativeRejectionReason = "invalid-json" | "invalid-structure" | "number-in-prose" | "unsupported-performance"
-  | "unsupported-completeness" | "ambiguous-measure" | "translated-worksheet" | "missing-group-label"
-  | "ordinal-group-label" | "duplicate-metric" | "unknown-metric" | "evidence-limit" | "invalid-result";
 
 // Yalnız sabit neden kodu loglanır. Sağlayıcı yanıtı ve doğrulayıcı girdileri hata nesnesine eklenmez.
 export class NarrativeRejection extends Error {
@@ -24,17 +20,17 @@ const findingId = z.enum(["finding-1", "finding-2", "finding-3"]);
 const performanceColumnPattern = /performance|performans|leistung|rendimiento|绩效|الأداء/i;
 const performanceDriftPattern = /\b(?:(?:additional\s+)?(?:performance|efficiency)\s+(?:differences?|gaps?|levels?|metrics?|advantage|lead|outperformance)|(?:better|higher|lower|stronger|weaker|superior|inferior)\s+performance|outperform(?:s|ed|ing)?)\b|\b(?:performans\s+(?:fark|açığ|düzey|seviye|metrik|üstünlüğ)|daha\s+(?:yüksek|düşük|iyi|güçlü)\s+performans)\b|\b(?:Leistungs(?:unterschied|lücke|niveau|vorsprung|überlegenheit)\w*|(?:bessere|höhere|niedrigere|stärkere)\s+Leistung)\b|\b(?:diferencias?\s+de\s+rendimiento|brechas?\s+de\s+rendimiento|(?:mejor|mayor|menor)\s+rendimiento)\b|绩效(?:差异|差距|水平|指标|优势)|(?:更高|更低|更好|更强)的?绩效|(?:فروق|اختلافات|فجوة|مستوى|مؤشرات)\s+الأداء|أداء\s+(?:أعلى|أفضل|أقل|أضعف)/i;
 const clauseSplitPattern = /[。！？.!?;；,，、:：]|(?:\s+(?:but|however|yet|and|while|whereas|aber|und|pero|y|ancak|fakat|ve)\s+)|(?:但|不过|然而|但是|且|并且|而且|同时|以及)|(?<!\p{Script=Arabic})و(?=\s)/iu;
-const negationBeforePattern = /(?:不|未|无|非|并非|不能|无法|并不|没有|\b(?:not|no|never|without|cannot|can't|doesn't|does not|do not|didn't|nicht|kein(?:e|en|er)?|sin|değil|doğrulamaz|kanıtlamaz|yoktur)\b|لا|لم|ليس|ليست|غير)/i;
-const completenessPhrasePattern = /记录完整|数据(?:完全|全部)?完整|\b(?:entire|whole|full)\s+dataset\s+is\s+complete\b|\bdataset\s+is\s+complete\b|\bvollständiger\s+Datensatz\b|\bverilerin\s+tamamı\s+eksiksiz\b/i;
-const ordinalGroupPattern = /(?:الفريق|المجموعة)\s+(?:الأول|الأولى|الثاني|الثانية)|第[一二三]组|\b(?:first|second)\s+(?:team|group)\b|\b(?:birinci|ikinci)\s+(?:ekip|grup)\b/i;
+const negationBeforePattern = /(?:不|未|无|非|并非|不能|无法|并不|没有|\b(?:not|no|never|without|cannot|can't|doesn't|does not|do not|didn't|nicht|kein(?:e|en|er)?|sin|tampoco|nunca|ningún|ninguna|ni|değil|doğrulamaz|kanıtlamaz|yoktur)\b|لا|لم|ليس|ليست|غير)/i;
+const completenessPhrasePattern = /记录完整|数据(?:完全|全部)?完整|\b(?:entire|whole|full)\s+dataset\s+is\s+complete\b|\bdataset\s+is\s+complete\b|\bvollständiger\s+Datensatz\b|\bverilerin\s+tamamı\s+eksiksiz\b|\b(?:todo\s+el\s+|el\s+)?conjunto\s+de\s+datos\s+está\s+completo\b|\b(?:todos\s+los\s+)?datos\s+están\s+completos\b|\bbase\s+de\s+datos\s+está\s+completa\b|مجموعة\s+البيانات\s+كاملة|البيانات\s+مكتملة\s+بالكامل/i;
+const ordinalGroupPattern = /(?:الفريق|المجموعة)\s+(?:الأول|الأولى|الثاني|الثانية)|第[一二三]组|\b(?:first|second)\s+(?:team|group)\b|\b(?:birinci|ikinci)\s+(?:ekip|grup)\b|\b(?:primer|primero|segundo|tercer|tercero)\s+(?:equipo|grupo)\b|\b(?:equipo|grupo)\s+(?:primero|segundo|tercero)\b|\b(?:erstes?|zweites?|drittes?)\s+(?:Team|Gruppe)\b/i;
 const profitColumnPattern = /净收入|profit|margin|kâr|kar|利润/i;
 
 const genericArabicSheetWords = new Set(["العمل", "البيانات", "المحددة", "المختارة", "الحالية", "الأخرى", "المتبقية", "المستبعدة", "واحدة", "منفردة", "فقط", "التي", "هذه", "في", "من", "على", "عن", "مع", "إلى", "ضمن"]);
 const genericChineseSheetSuffixes = ["所选", "选定", "选择", "当前", "该", "此", "本", "单一", "单个", "同一", "其他", "其余", "未选", "未包含", "范围外", "相关", "指定", "目标", "源", "数据", "工作簿中", "中的", "中", "内", "上", "里", "这", "一张", "一个", "多个", "所有"];
 const genericEnglishSheetWords = new Set(["the", "this", "that", "a", "an", "one", "each", "every", "any", "same", "selected", "chosen", "active", "current", "source", "single", "given", "only", "other", "another", "remaining", "excluded", "unselected", "relevant", "specified", "target", "primary", "main", "data", "table", "spreadsheet", "excel", "workbook", "included", "reviewed", "analyzed", "analysed", "provided", "uploaded", "individual", "specific", "available"]);
 const genericTurkishSheetWords = new Set(["seçili", "seçilen", "bu", "ilgili", "mevcut", "geçerli", "diğer", "başka", "kalan", "kapsam", "dışı", "dışındaki", "tek", "aynı", "bir", "her", "tüm", "bütün", "kaynak", "veri", "tablo", "çalışma", "excel", "dosya", "belirtilen", "hedef", "incelenen", "dahil", "yalnız", "sadece"]);
-const genericSpanishSheetWords = new Set(["seleccionada", "elegida", "actual", "única", "fuente", "especificada", "analizada", "revisada", "principal"]);
-const genericGermanSheetWords = new Set(["daten", "tabelle", "quelle"]);
+const genericSpanishSheetWords = new Set(["seleccionada", "elegida", "actual", "única", "fuente", "especificada", "analizada", "revisada", "principal", "excel", "libro", "datos", "tabla", "incluida", "excluida", "restante", "otra", "misma", "cálculo", "trabajo", "hoja", "disponible", "evaluada"]);
+const genericGermanSheetWords = new Set(["daten", "tabelle", "quelle", "excel", "arbeitsmappe", "ausgewählte", "einzelne", "andere", "übrige", "weitere", "relevante", "spezifische"]);
 
 // Kanıt aralıklarından metrik başına gerçek dolu kayıt sayısını deterministik olarak hesaplar.
 function evidenceRecordCount(evidence: AiResultValidationContext["metrics"][number]["evidence"]) {
@@ -110,7 +106,7 @@ function hasTranslatedWorksheetReference(text: string, sheet: string) {
   for (const match of text.matchAll(/([\p{Script=Latin}]+)\s+(?:çalışma\s+)?sayfa(?:sı|sında|sından|sına|sının|ları|larında|larını|lar)?(?![\p{Script=Latin}])/giu)) {
     if (!genericTurkishSheetWords.has(match[1].toLocaleLowerCase("tr"))) return true;
   }
-  for (const match of text.matchAll(/\bhoja\s+(?:de\s+cálculo\s+)?([A-ZÁÉÍÓÚÜÑ][\p{Script=Latin}-]*)/gu)) {
+  for (const match of text.matchAll(/\bhoja\s+(?:de\s+(?:cálculo|trabajo)\s+)?(?:de\s+)?([A-ZÁÉÍÓÚÜÑ][\p{Script=Latin}-]*)/gu)) {
     if (!genericSpanishSheetWords.has(match[1].toLowerCase())) return true;
   }
   for (const match of text.matchAll(/\b(?:Arbeitsblatt|Blatt)\s+([A-ZÄÖÜ][\p{Script=Latin}-]*)/gu)) {

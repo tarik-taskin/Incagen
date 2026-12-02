@@ -353,8 +353,16 @@ export function writeVerifiedReportFile(outputDirectory, fileName, reportResult)
   };
 }
 
+const NARRATIVE_REJECTION_REASONS = new Set([
+  "invalid-json", "invalid-structure", "number-in-prose", "unsupported-performance",
+  "unsupported-completeness", "ambiguous-measure", "translated-worksheet", "missing-group-label",
+  "ordinal-group-label", "duplicate-metric", "unknown-metric", "evidence-limit", "invalid-result",
+]);
+
 // Kullanım özetine yalnız ölçülmüş backend alanlarını ve doğrulanabilir rapor bağlantısını aktarır.
 export function usageRecord({ runId, gitCommit, caseId, locale, format, sourceSha256, reportFile, reportSha256, job, passed, failure }) {
+  const validationReason = !passed && typeof job?.validationReason === "string" && NARRATIVE_REJECTION_REASONS.has(job.validationReason)
+    ? job.validationReason : undefined;
   return {
     runId,
     ...(gitCommit ? { gitCommit } : {}),
@@ -368,6 +376,7 @@ export function usageRecord({ runId, gitCommit, caseId, locale, format, sourceSh
     model: job?.model, durationMs: job?.durationMs, pythonMs: job?.pythonMs, modelMs: job?.modelMs,
     ...(Number.isSafeInteger(job?.inputBytes) && job.inputBytes > 0 ? { inputBytes: job.inputBytes } : {}),
     usage: job?.usage, ...(passed ? {} : { error: failure }),
+    ...(validationReason ? { validationReason } : {}),
   };
 }
 
@@ -1001,8 +1010,10 @@ async function main(args) {
         job ??= await getDoc(recordRef).then(snapshot => snapshot.data()?.ai).catch(() => undefined);
         const reason = error?.details?.analysisFailure;
         const failure = analysisFailures.has(reason) ? reason : error instanceof assert.AssertionError ? "acceptance-validation" : "acceptance-request";
+        const validationReason = typeof job?.validationReason === "string" && NARRATIVE_REJECTION_REASONS.has(job.validationReason)
+          ? job.validationReason : undefined;
         results.push(usageRecord({ runId, gitCommit, caseId, locale, format, sourceSha256, job, passed: false, failure }));
-        reports.push({ runId, gitCommit, caseId, format, locale, sourceSha256, status: "failed", failure });
+        reports.push({ runId, gitCommit, caseId, format, locale, sourceSha256, status: "failed", failure, ...(validationReason ? { validationReason } : {}) });
         writePrivateJson(join(outputDirectory, "runs.json"), results);
         throw error;
       }

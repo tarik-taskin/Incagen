@@ -783,6 +783,7 @@ test("anlatı doğrulamasından reddedilen yanıt kaydedilmez, ikinci çağrı y
     const badRecord = (await db.doc(`users/${uid}/analyses/${badId}`).get()).data();
     assert.equal(badRecord.ai.status, "failed");
     assert.equal(badRecord.ai.error, "validation");
+    assert.equal(badRecord.ai.validationReason, "unsupported-performance");
     assert.equal(badRecord.ai.artifactPath, undefined);
     const [badDerived] = await getAdminStorage().bucket().getFiles({ prefix: `derived/${uid}/analyses/${badId}/ai/` });
     assert.equal(badDerived.length, 0);

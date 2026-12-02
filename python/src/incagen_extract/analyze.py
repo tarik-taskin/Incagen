@@ -112,6 +112,8 @@ def analyze_table(document: dict, selection: dict) -> dict:
             value = total / len(entries) if aggregation == "mean" else total
             precision = Decimal("0.01") if unit in {"TRY", "USD", "EUR"} else Decimal("0.000001")
             rounded = value.quantize(precision, rounding=ROUND_HALF_EVEN)
+            if rounded == 0:
+                rounded = Decimal(0)
             if abs(rounded) > Decimal("9000000000000"):
                 raise CalculationError("number-out-of-range")
             result = float(rounded)

@@ -68,11 +68,26 @@ export type AnalysisFailure =
   | "provider-rate-limit"
   | "validation"
   | "timeout";
+export type NarrativeRejectionReason =
+  | "invalid-json"
+  | "invalid-structure"
+  | "number-in-prose"
+  | "unsupported-performance"
+  | "unsupported-completeness"
+  | "ambiguous-measure"
+  | "translated-worksheet"
+  | "missing-group-label"
+  | "ordinal-group-label"
+  | "duplicate-metric"
+  | "unknown-metric"
+  | "evidence-limit"
+  | "invalid-result";
+
 export interface AiJob {
   status: "running" | "completed" | "failed";
   attemptId: string; attempts: number; startedAt: number; finishedAt?: number;
   leaseUntil: number; maxAttempts: number; stage: "calculating" | "interpreting" | "saving";
-  error?: AnalysisFailure; retryAfter?: number; locale: ResultLocale; sourceId: string; selection: TableSelection;
+  error?: AnalysisFailure; validationReason?: NarrativeRejectionReason; retryAfter?: number; locale: ResultLocale; sourceId: string; selection: TableSelection;
   artifactPath?: string; artifactSha256?: string; model?: string; durationMs?: number; inputBytes?: number; pythonMs?: number; modelMs?: number;
   usage?: { promptTokens: number; outputTokens: number; totalTokens: number };
 }

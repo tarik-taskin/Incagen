@@ -269,6 +269,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
         }
       }
       if (next === "fail") tx.update(ref, { ai: { ...job, ...measurement, status: "failed", finishedAt, error: failure, durationMs: finishedAt - startedAt,
+        ...(error instanceof NarrativeRejection ? { validationReason: error.reason } : {}),
         ...(failureDetails.retryAfter !== undefined ? { retryAfter: failureDetails.retryAfter } : {}) }, updatedAt: finishedAt });
       return next;
     }).catch(() => {

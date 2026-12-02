@@ -248,6 +248,53 @@ describe("real table result boundary", () => {
     }));
     expect(esOk.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
     expect(esOk.metrics.find(m => m.id === "aggregate")?.value).not.toBe(52.5);
+
+    // 9. ES XLSX: genel "hoja Excel" geçerli sayılır; çevrilmiş "hoja de trabajo Servicios", sıralı "primer equipo" ve tamlık iddiası sabit nedenle reddedilir.
+    const esGenericSheetOk = await interpretTable(esPacket, "es", async () => JSON.stringify({
+      summary: [{ text: "El promedio general pondera cada registro válido en la hoja Services.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Comparación de importes", text: "El equipo B supera al equipo A en el importe promedio medido.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["No se incluyen otras pestañas de la hoja Excel y el conjunto de datos no está completo."],
+    }));
+    expect(esGenericSheetOk.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
+
+    await expect(interpretTable(esPacket, "es", async () => JSON.stringify({
+      summary: [{ text: "El promedio general proviene de la hoja de trabajo Servicios.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Comparación", text: "El equipo B supera al equipo A.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Faltan datos de contexto."],
+    }))).rejects.toMatchObject({ reason: "translated-worksheet" });
+
+    await expect(interpretTable(esPacket, "es", async () => JSON.stringify({
+      summary: [{ text: "Se evalúa la hoja Services.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Comparación", text: "El segundo equipo supera al primer equipo.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Faltan datos de contexto."],
+    }))).rejects.toMatchObject({ reason: "missing-group-label" });
+
+    await expect(interpretTable(esPacket, "es", async () => JSON.stringify({
+      summary: [{ text: "El conjunto de datos está completo en la hoja Services.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Comparación", text: "El equipo B supera al equipo A.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Faltan datos de contexto."],
+    }))).rejects.toMatchObject({ reason: "unsupported-completeness" });
+
+    // 10. DE/AR ek tamlık ve genel sayfa adı koruması.
+    const dePacket = createTabularPacket("de-1", "Compare the unweighted average amount per team on the Services worksheet.", xlsxWorker, "de");
+    const deGenericOk = await interpretTable(dePacket, "de", async () => JSON.stringify({
+      summary: [{ text: "Der Gesamtdurchschnitt gewichtet jeden gültigen Eintrag auf Services gleich.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Teamvergleich", text: "Team B liegt im gemessenen Durchschnitt über Team A.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Weitere Tabellen im Arbeitsblatt Excel sind nicht enthalten."],
+    }));
+    expect(deGenericOk.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
+
+    await expect(interpretTable(arPacket, "ar", async () => JSON.stringify({
+      summary: [{ text: "مجموعة البيانات كاملة في ورقة Services.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "المقارنة", text: "متوسط الفريق B أعلى من الفريق A.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["لا تتوفر بيانات إضافية."],
+    }))).rejects.toMatchObject({ reason: "unsupported-completeness" });
   });
 
   it("handles digit-containing, RTL Arabic, punctuation, and lookalike group labels without breaking numeric prose rules", async () => {

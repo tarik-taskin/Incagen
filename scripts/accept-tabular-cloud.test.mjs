@@ -1192,3 +1192,26 @@ test("Markdown verifies saved language, aggregate, unit, physical lines and work
     if (format === "xlsx") assert.throws(() => assertReport(markdown.replace("Services", "Out of scope")), /worksheet/);
   }
 });
+
+test("usageRecord preserves bounded validationReason on failed runs and drops arbitrary strings", () => {
+  const withReason = usageRecord({
+    runId: "r-1",
+    locale: "es",
+    format: "xlsx",
+    passed: false,
+    failure: "validation",
+    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "translated-worksheet" },
+  });
+  assert.equal(withReason.error, "validation");
+  assert.equal(withReason.validationReason, "translated-worksheet");
+
+  const withUnsafe = usageRecord({
+    runId: "r-2",
+    locale: "es",
+    format: "xlsx",
+    passed: false,
+    failure: "validation",
+    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "raw prose leak" },
+  });
+  assert.equal(withUnsafe.validationReason, undefined);
+});
