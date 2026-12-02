@@ -28,7 +28,7 @@ function PlanCard({ plan, premium }: { plan: Plan; premium: boolean }) {
       {premium ? t("High analiz derinliği, daha geniş belge kapasitesi ve ek veri bağlantılarıyla kapsamlı çalışmalar için tasarlandı.") : t("Belgeleri güvenle hazırlamaya ve analiz geçmişinizi oluşturmaya başlamak için mevcut plan.")}
     </p>
     <div className="mt-7 flex items-end gap-2 border-b border-border pb-6">
-      <span className="text-5xl font-semibold tracking-[-0.055em]">{plan.dailyAnalysisLimit}</span>
+      <span className="text-5xl font-semibold tabular-nums tracking-[-0.055em]">{plan.dailyAnalysisLimit.toLocaleString(localeTag())}</span>
       <span className="pb-1.5 text-sm text-muted-foreground">{t("analiz / gün")}</span>
     </div>
     <div className="mt-6 grid grid-cols-2 gap-3">
@@ -53,11 +53,11 @@ export function PlanPage() {
   const free = PLAN_RULES.free;
   const premium = PLAN_RULES.premium;
   const rows = [
-    { label: "Günlük analiz", icon: Gauge, free: free.dailyAnalysisLimit + " analiz", premium: premium.dailyAnalysisLimit + " analiz" },
-    { label: "Analiz başına dosya", icon: FileStack, free: free.filesPerAnalysis + " dosya", premium: premium.filesPerAnalysis + " dosya" },
+    { label: "Günlük analiz", icon: Gauge, free: t("{0} analiz", free.dailyAnalysisLimit), premium: t("{0} analiz", premium.dailyAnalysisLimit) },
+    { label: "Analiz başına dosya", icon: FileStack, free: t("{0} dosya", free.filesPerAnalysis), premium: t("{0} dosya", premium.filesPerAnalysis) },
     { label: "Analiz başına toplam", icon: FileStack, free: megabytes(free.totalBytes), premium: megabytes(premium.totalBytes) },
     { label: "Analiz derinliği", icon: Sparkles, free: free.analysisDepth, premium: premium.analysisDepth },
-    { label: "Veri bağlantıları", icon: Link2, free: free.externalSources, premium: premium.externalSources },
+    { label: "Veri bağlantıları", icon: Link2, free: t(free.externalSources), premium: t(premium.externalSources) },
   ];
 
   return <section className="mx-auto w-full max-w-6xl" aria-labelledby="plan-title">
@@ -87,8 +87,8 @@ export function PlanPage() {
       <dl>
         {rows.map(({ label, icon: Icon, free: freeValue, premium: premiumValue }) => <div key={label} className="grid grid-cols-2 gap-3 border-b border-border/70 py-4 last:border-0 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <dt className="col-span-2 flex items-center gap-2 text-sm font-medium sm:col-span-1"><Icon className="h-4 w-4 shrink-0 text-primary dark:text-secondary" aria-hidden="true" />{t(label)}</dt>
-          <dd className="text-sm"><span className="mb-1 block text-xs text-muted-foreground sm:hidden">{t("Free")}</span>{t(freeValue)}</dd>
-          <dd className="text-sm font-medium"><span className="mb-1 block text-xs text-muted-foreground sm:hidden">{t("Premium")}</span>{t(premiumValue)}</dd>
+          <dd className="text-sm"><span className="mb-1 block text-xs text-muted-foreground sm:hidden">{t("Free")}</span>{freeValue}</dd>
+          <dd className="text-sm font-medium"><span className="mb-1 block text-xs text-muted-foreground sm:hidden">{t("Premium")}</span>{premiumValue}</dd>
         </div>)}
       </dl>
     </section>

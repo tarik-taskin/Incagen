@@ -17,7 +17,7 @@ export function PreparedDocuments({ report }: { report: Report }) {
     </div>
     <ul className="divide-y divide-border/60 border-t border-border/60" aria-label={t("Hazırlanan belgeler")}>
       {report.sources.map(source => <li key={source.id} className="px-5 py-4 sm:px-6">
-        <div className="flex flex-wrap items-start justify-between gap-2"><p className="min-w-0 break-all text-sm font-medium"><bdi>{source.name}</bdi></p><span className="text-xs text-muted-foreground">{t(source.category)} · {formatFileSize(source.size)}</span></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><p className="min-w-0 break-all text-sm font-medium"><bdi dir="auto">{source.name}</bdi></p><span className="text-xs text-muted-foreground">{t(source.category)} · {formatFileSize(source.size)}</span></div>
         {(source.metadata.pages || source.metadata.sheets || source.metadata.slides || source.metadata.width && source.metadata.height) ? <p className="mt-1 text-xs leading-5 text-muted-foreground">
           {[
             source.metadata.pages ? t("{0} sayfa", source.metadata.pages) : "",
@@ -33,8 +33,8 @@ export function PreparedDocuments({ report }: { report: Report }) {
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-b-3xl px-5 py-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6 [&::-webkit-details-marker]:hidden">{t("Teknik ayrıntılar")}<ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" /></summary>
       <div className="space-y-5 border-t border-border/60 p-5 sm:p-6">
         <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-4 text-xs"><div><dt className="text-muted-foreground">{t("İçerik parçası")}</dt><dd className="mt-1 font-semibold tabular-nums">{number(report.totalChunks)}</dd></div><div><dt className="text-muted-foreground">{t("Ayrıştırılan karakter")}</dt><dd className="mt-1 font-semibold tabular-nums">{number(report.totalCharacters)}</dd></div></dl>
-        {report.sources.map(source => <div key={source.id} className="min-w-0"><p className="break-all text-xs font-semibold"><bdi>{source.name}</bdi></p><dl className="mt-2 grid gap-x-5 gap-y-2 text-xs sm:grid-cols-3">
-          <div className="min-w-0"><dt className="text-muted-foreground">{t("İçerik türü")}</dt><dd className="mt-1 break-all"><bdi>{source.detectedMime}</bdi></dd></div>
+        {report.sources.map(source => <div key={source.id} className="min-w-0"><p className="break-all text-xs font-semibold"><bdi dir="auto">{source.name}</bdi></p><dl className="mt-2 grid gap-x-5 gap-y-2 text-xs sm:grid-cols-3">
+          <div className="min-w-0"><dt className="text-muted-foreground">{t("İçerik türü")}</dt><dd className="mt-1 break-all"><bdi dir="auto">{source.detectedMime}</bdi></dd></div>
           <div><dt className="text-muted-foreground">{t("İçerik parçası")}</dt><dd className="mt-1 tabular-nums">{number(source.chunkCount)}</dd></div>
           <div><dt className="text-muted-foreground">{t("Ayrıştırılan karakter")}</dt><dd className="mt-1 tabular-nums">{number(source.characterCount)}</dd></div>
         </dl></div>)}

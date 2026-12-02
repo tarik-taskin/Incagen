@@ -420,4 +420,34 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
     await user.click(screen.getByRole("button", { name: "Birinci Analiz için diğer işlemler" }));
     expect(screen.getByRole("link", { name: "Analizi aç" })).toHaveAttribute("href", expectedHref);
   });
+
+  it("arşiv özeti durum kartlarına tıklayarak tek adımda filtreler ve tekrar tıklayınca tümünü gösterir", async () => {
+    mocks.loading = false;
+    mocks.error = null;
+    const user = userEvent.setup();
+    mocks.rows = [
+      { id: "ok-1", title: "Hazır Rapor", business: "B1", status: "completed", createdAt: Date.now() - 2000, updatedAt: Date.now() },
+      { id: "fail-1", title: "Hatalı Rapor", business: "B1", status: "failed", createdAt: Date.now() - 1000, updatedAt: Date.now() },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/app/history"]}>
+        <WorkspaceDeletionProvider uid="test-user">
+          <HistoryPage />
+        </WorkspaceDeletionProvider>
+      </MemoryRouter>,
+    );
+
+    const summarySection = screen.getByRole("region", { name: "Arşiv özeti" });
+    const attentionCard = within(summarySection).getByRole("button", { name: /Dikkat istiyor/ });
+    await user.click(attentionCard);
+    expect(attentionCard).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Hatalı Rapor")).toBeVisible();
+    expect(screen.queryByText("Hazır Rapor")).not.toBeInTheDocument();
+
+    // Aynı karta tekrar tıklanınca durum filtresi sıfırlanır.
+    await user.click(attentionCard);
+    expect(attentionCard).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Hazır Rapor")).toBeVisible();
+    expect(screen.getByText("Hatalı Rapor")).toBeVisible();
+  });
 });

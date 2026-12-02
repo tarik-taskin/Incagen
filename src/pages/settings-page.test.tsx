@@ -153,4 +153,25 @@ describe("Ayarlar sayfası", () => {
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Hesabı kalıcı olarak sil" })).toBeEnabled();
   });
+
+  it("hesap silme diyaloğu iptal edildiğinde odağı açıcı düğmeye döndürür ve doğrulama sürerken kapatmayı kilitler", async () => {
+    let finishVerify!: () => void;
+    reauthenticateWithPopupMock.mockImplementationOnce(() => new Promise<void>(resolve => { finishVerify = resolve; }));
+    authState.user = { uid: "google-user", email: "google@example.test", providerData: [{ providerId: "google.com" }], getIdToken: vi.fn().mockResolvedValue("fresh") };
+    const user = userEvent.setup();
+    renderSettings();
+
+    const trigger = screen.getByRole("button", { name: "Hesabı sil" });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("alertdialog", { name: "Hesabınızı kalıcı olarak silin" });
+    await user.click(within(dialog).getByRole("button", { name: "Vazgeç" }));
+    expect(dialog).not.toBeVisible();
+
+    // Yeniden açıp doğrulama başlatıldığında Vazgeç kilitlenir.
+    await user.click(trigger);
+    await user.type(within(dialog).getByLabelText(/Onaylamak için/), "HESABIMI SİL");
+    await user.click(within(dialog).getByRole("button", { name: "Hesabı kalıcı olarak sil" }));
+    expect(within(dialog).getByRole("button", { name: "Vazgeç" })).toBeDisabled();
+    await act(async () => { finishVerify(); });
+  });
 });

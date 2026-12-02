@@ -40,8 +40,9 @@ export function SettingsPage() {
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const methods = signInMethods(user);
-  useOutsideDismiss(deleteDialogRef, closeDeleteDialog, deleteOpen);
+  useOutsideDismiss(deleteDialogRef, closeDeleteDialog, deleteOpen && !deletePending);
 
   useEffect(() => {
     const dialog = deleteDialogRef.current;
@@ -118,8 +119,9 @@ export function SettingsPage() {
     }
   }
 
-  // İptalde şifreyi ve onay metnini bellekte tutmaz.
+  // İptalde şifreyi ve onay metnini bellekte tutmaz; işlem sürerken diyalogu kapatmaz ve açıcıya odak döndürür.
   function closeDeleteDialog() {
+    if (deletePending) return;
     verification.current = null;
     setVerifying(false);
     setDeleteOpen(false);
@@ -127,6 +129,7 @@ export function SettingsPage() {
     setDeleteConfirmation("");
     setShowDeletePassword(false);
     setDeleteError("");
+    requestAnimationFrame(() => deleteTriggerRef.current?.focus());
   }
 
   return (
@@ -238,11 +241,11 @@ export function SettingsPage() {
 
       <section className="mt-6 flex flex-col gap-5 rounded-[2rem] border border-red-500/20 bg-red-500/[0.035] p-6 dark:bg-red-500/[0.06] sm:flex-row sm:items-center sm:justify-between sm:p-8" aria-labelledby="delete-account-title">
         <div className="flex items-start gap-4"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-500/10 text-red-700 dark:text-red-300"><Trash2 className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-semibold uppercase tracking-[0.15em] text-red-700 dark:text-red-300">{t("Tehlikeli alan")}</p><h2 id="delete-account-title" className="mt-1 text-lg font-semibold">{t("Hesabı sil")}</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{t("Hesabınız, analiz geçmişiniz ve yüklediğiniz belgeler kalıcı olarak silinir. Bu işlem geri alınamaz.")}</p></div></div>
-        <Button type="button" variant="outline" className="h-11 shrink-0 scroll-mb-28 scroll-mt-24 rounded-xl border-red-500/30 px-5 text-red-700 hover:bg-red-500/10 dark:text-red-300" disabled={deletePending || loggingOut || Boolean(progress)} onClick={() => authOnlyPreview ? setError("Bu önizlemede hesap silme henüz etkin değil.") : setDeleteOpen(true)}>{t("Hesabı sil")}</Button>
+        <Button ref={deleteTriggerRef} type="button" variant="outline" className="h-11 shrink-0 scroll-mb-28 scroll-mt-24 rounded-xl border-red-500/30 px-5 text-red-700 hover:bg-red-500/10 dark:text-red-300" disabled={deletePending || loggingOut || Boolean(progress)} onClick={() => authOnlyPreview ? setError("Bu önizlemede hesap silme henüz etkin değil.") : setDeleteOpen(true)}>{t("Hesabı sil")}</Button>
       </section>
 
       {!deleteOpen && deleteError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{t(deleteError)}</p>}
-      <dialog ref={deleteDialogRef} role="alertdialog" aria-labelledby="delete-account-dialog-title" aria-describedby="delete-account-dialog-description" onCancel={closeDeleteDialog} onClose={closeDeleteDialog}
+      <dialog ref={deleteDialogRef} role="alertdialog" aria-labelledby="delete-account-dialog-title" aria-describedby="delete-account-dialog-description" onCancel={event => { event.preventDefault(); closeDeleteDialog(); }} onClose={closeDeleteDialog}
         className="surface w-[min(92vw,32rem)] max-w-none overscroll-contain rounded-[2rem] border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm">
         <div className="p-6 sm:p-8">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-700 dark:text-red-300"><Trash2 className="h-5 w-5" aria-hidden="true" /></span>
@@ -253,7 +256,7 @@ export function SettingsPage() {
             {methods.password && <div><label htmlFor="delete-account-password" className="text-sm font-medium">{t("Mevcut parola")}</label><div className="relative mt-2"><input id="delete-account-password" name="delete-account-password" type={showDeletePassword ? "text" : "password"} autoComplete="current-password" value={deletePassword} onChange={event => setDeletePassword(event.target.value)} disabled={deletePending} className="h-12 w-full rounded-xl border border-input bg-background px-4 pe-12 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" /><button type="button" aria-label={showDeletePassword ? t("Parolayı gizle") : t("Parolayı göster")} className="absolute end-1 top-1 flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" onClick={() => setShowDeletePassword(value => !value)}>{showDeletePassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button></div></div>}
             <div><label htmlFor="delete-account-confirmation" className="text-sm font-medium">{t("Onaylamak için")} <strong>{t("HESABIMI SİL")}</strong>  {t("yazın")}</label><input id="delete-account-confirmation" name="delete-account-confirmation" type="text" autoComplete="off" spellCheck={false} value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} disabled={deletePending} className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" /></div>
             {deleteError && <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">{t(deleteError)}</p>}
-            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end"><Button type="button" variant="outline" className="rounded-xl" onClick={closeDeleteDialog}>{t("Vazgeç")}</Button><Button type="submit" className="rounded-xl bg-red-700 text-white hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-700" disabled={deletePending || (methods.password && !deletePassword) || deleteConfirmation !== t("HESABIMI SİL")}>{deletePending ? t("Kimliğiniz doğrulanıyor…") : t("Hesabı kalıcı olarak sil")}</Button></div>
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end"><Button type="button" variant="outline" className="rounded-xl" disabled={deletePending} onClick={closeDeleteDialog}>{t("Vazgeç")}</Button><Button type="submit" className="rounded-xl bg-red-700 text-white hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-700" disabled={deletePending || (methods.password && !deletePassword) || deleteConfirmation !== t("HESABIMI SİL")}>{deletePending ? t("Kimliğiniz doğrulanıyor…") : t("Hesabı kalıcı olarak sil")}</Button></div>
           </form>
         </div>
       </dialog>

@@ -119,11 +119,18 @@ test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; altı dil ve özg
   const nav = page.getByRole("navigation", { name: info.project.name === "mobile-chromium" ? "Mobil navigasyon" : "Ana navigasyon", exact: true });
   await nav.getByRole("link", { name: "Geçmiş", exact: true }).click();
   await expect(page.getByText("Analiz hazır", { exact: true }).first()).toBeVisible();
+  const readySummaryCard = page.getByRole("region", { name: "Arşiv özeti", exact: true }).getByRole("button", { name: /Analize hazır/ });
+  await readySummaryCard.click();
+  await expect(readySummaryCard).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /Gelir değerlendirmesi/ })).toBeVisible();
   await page.goto(url); await expect(report).toBeVisible();
+  await expect(report.getByRole("button", { name: "Özeti kopyala", exact: true })).toBeVisible();
   await chooseLanguage(page, "ar");
   await expect(page.getByRole("region", { name: ar["Analiz raporu"] })).toBeVisible();
   const markdown = await downloadMarkdown(page, ar["Raporu indir (.md)"]);
   expect(markdown).toContain("# Analiz raporu");
+  expect(markdown).toContain("Kaynak · ` gelir.csv `");
+  expect(markdown).toContain("Hesaplama · Toplam (` USD `)");
   expect(markdown).toContain("· 0.3 ·");
   expect(markdown).toContain("` gelir.csv ` · Dosya satırı 2");
   expect(markdown).toContain("` gelir.csv ` · Dosya satırı 4");

@@ -93,7 +93,7 @@ export function NewAnalysisPage() {
             </div>
           ) : (
             <div className="mt-3 flex min-w-0 items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-sm font-semibold" title={draft.business}>{draft.business}</p>
+              <p dir="auto" className="min-w-0 truncate text-sm font-semibold" title={draft.business}>{draft.business}</p>
               <button type="button" disabled={busy} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-secondary" onClick={() => setEditingBusiness(true)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" />  {t("Değiştir")}</button>
             </div>
           )}
@@ -101,16 +101,16 @@ export function NewAnalysisPage() {
         <fieldset disabled={busy} className="mt-5">
           <label className="block text-sm font-medium">{t(tr.analysis.titleLabel)}<input id="analysis-title" className="form-control mt-1.5" maxLength={100} value={draft.title} aria-invalid={attempted && !preparation.fields[1].valid} aria-describedby={attempted && preparation.firstInvalidField?.field === "title" ? "preparation-error" : showSuggestion ? "title-suggestion-hint" : undefined} placeholder={t("Örn. Müşteri geri bildirimleri")} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} /></label>
           {showSuggestion && (
-            <div id="title-suggestion-hint" className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div id="title-suggestion-hint" className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span className="shrink-0">{t("Öneri:")}</span>
               <button
                 type="button"
-                className="inline-flex min-h-7 items-center rounded-md border border-primary/20 bg-primary/[0.04] px-2 py-0.5 font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/25 dark:bg-secondary/[0.06] dark:text-secondary dark:hover:bg-secondary/15"
+                className="inline-flex min-h-7 max-w-full items-center rounded-md border border-primary/20 bg-primary/[0.04] px-2 py-0.5 font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/25 dark:bg-secondary/[0.06] dark:text-secondary dark:hover:bg-secondary/15"
                 onClick={() => setDraft(d => ({ ...d, title: suggestedTitle }))}
                 title={t("Önerilen başlığı kullan")}
               >
                 <Sparkles className="me-1 h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="max-w-[200px] truncate sm:max-w-[240px]">{suggestedTitle}</span>
+                <span dir="auto" className="max-w-[200px] truncate sm:max-w-[240px]">{suggestedTitle}</span>
               </button>
             </div>
           )}
@@ -122,7 +122,7 @@ export function NewAnalysisPage() {
             <textarea id="analysis-objective" className="form-control mt-2 min-h-28 resize-y text-sm leading-6" rows={3} required maxLength={ANALYSIS_OBJECTIVE_MAX_LENGTH} value={draft.objective} aria-invalid={attempted && !preparation.fields[2].valid} placeholder={t("Bu belgelerden ne öğrenmek istiyorsunuz?")} aria-describedby={`objective-help objective-count${attempted && preparation.firstInvalidField?.field === "objective" ? " preparation-error" : ""}`} onChange={e => setDraft(d => ({ ...d, objective: e.target.value }))} />
             <div className="mt-2 flex items-start justify-between gap-3 text-xs text-muted-foreground">
               <p id="objective-help" className="leading-5">{t("Yanıt aradığınız soruyu yazın. Hedefiniz bu çalışmayla birlikte saklanır.")}</p>
-              <span id="objective-count" className="shrink-0 tabular-nums">{draft.objective.length}/{ANALYSIS_OBJECTIVE_MAX_LENGTH}</span>
+              <span id="objective-count" aria-label={t("{0} / {1} karakter", draft.objective.length, ANALYSIS_OBJECTIVE_MAX_LENGTH)} className="shrink-0 tabular-nums">{draft.objective.length}/{ANALYSIS_OBJECTIVE_MAX_LENGTH}</span>
             </div>
             <p className="mt-3 text-xs font-medium text-muted-foreground">{t("Başlangıç için bir örnek")}</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -144,7 +144,7 @@ export function NewAnalysisPage() {
         </Button>
         {busy && phase !== "preparing" && <Button variant="ghost" className="mt-2 w-full" onClick={cancel}>{t(tr.analysis.cancel)}</Button>}
         {activeId && <Link className="mt-4 block text-sm underline" to={"/app/analyses/" + activeId}>{t("Son işlemi aç")}</Link>}
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Hazırlama başladığında dosyaların gerçek içerik türü doğrulanır; okunabilir bölümler kaynakları korunarak düzenlenir. Yorum ve öneriler bu aşamada üretilmez.")}</p>
+        <p id="preparation-help" className="mt-3 text-xs leading-5 text-muted-foreground">{t("Hazırlama başladığında dosyaların gerçek içerik türü doğrulanır; okunabilir bölümler kaynakları korunarak düzenlenir. Yorum ve öneriler bu aşamada üretilmez.")}</p>
       </aside>
     </div>
   </section>;
