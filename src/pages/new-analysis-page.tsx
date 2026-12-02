@@ -1,8 +1,8 @@
-import { LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, RotateCcw, X } from "lucide-react";
 import { t, useLocale, localeTag } from "../i18n/runtime";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building2, Check, Gauge, Pencil, Sparkles, Target } from "lucide-react";
+import { ArrowUpRight, Building2, Check, Download, Gauge, Pencil, Sparkles, Target } from "lucide-react";
 import { ANALYSIS_OBJECTIVE_MAX_LENGTH } from "../../functions/src/contracts";
 import { FileDropzone } from "../components/upload/file-dropzone";
 import { SelectedFileList } from "../components/upload/selected-file-list";
@@ -12,6 +12,7 @@ import { getPreparationState, type DraftField } from "../features/files/preparat
 import { Button } from "../components/ui/button";
 import { FREE_PLAN_FILE_LIMIT } from "../features/files/file-rules";
 import { suggestAnalysisTitle } from "../features/files/title-suggestion";
+import salesCsvUrl from "../features/reports/originals/atlas-satis-2025.csv?url";
 import { useDailyQuota } from "../hooks/use-daily-quota";
 import { useWorkspace } from "../lib/workspace-context";
 import { tr } from "../i18n/tr";
@@ -87,6 +88,24 @@ export function NewAnalysisPage() {
       <div className="min-w-0 space-y-6">
         <SelectionSummary count={files.length} state={preparation} />
         <FileDropzone unavailable={unavailable} lastAccepted={lastAccepted} onFilesSelected={addFiles} />
+        {files.length === 0 && !busy && (
+          <div className="surface flex flex-col gap-3 rounded-2xl border border-border/80 bg-card/80 p-4 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{t("İlk kez mi deniyorsunuz?")}</p>
+              <p className="mt-1 leading-5 text-muted-foreground">{t("Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.")}</p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <a href={salesCsvUrl} download="atlas-satis-2025.csv" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/[0.04] px-3 py-1.5 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/25 dark:bg-secondary/[0.06] dark:text-secondary">
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t("Örnek CSV indir")}
+              </a>
+              <Link to="/ornek-rapor" className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 font-medium text-foreground transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                {t("Örnek raporu incele")}
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        )}
         <SelectionScopeNotice files={files} />
         {rejections.length > 0 && <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm">
           <h2 className="font-semibold">{t("Bazı dosyalar eklenemedi")}</h2>
@@ -98,7 +117,24 @@ export function NewAnalysisPage() {
         </fieldset>
       </div>
       <aside className="surface rounded-3xl border border-border bg-card p-5 shadow-sm xl:sticky xl:top-24" aria-label={t("Analiz ayarları")}>
-        <h2 className="text-lg font-semibold">{t("Çalışma ayrıntıları")}</h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg font-semibold">{t("Çalışma ayrıntıları")}</h2>
+          {!busy && (files.length > 0 || draft.title.trim() !== "" || draft.objective.trim() !== "") && (
+            <button
+              type="button"
+              onClick={() => {
+                clearFiles();
+                setDraft(current => ({ ...current, title: "", objective: "" }));
+                dismissReusedNotice?.();
+                setAttempted(false);
+              }}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("Taslağı temizle")}
+            </button>
+          )}
+        </div>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("Kaynaklarınızı doğru çalışma alanında, konuya özel bir başlıkla düzenleyin.")}</p>
         <div className="mt-5 rounded-2xl border border-border bg-muted/35 p-3.5">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground"><Building2 className="h-4 w-4" aria-hidden="true" />  {t("Çalışma alanı")}</div>

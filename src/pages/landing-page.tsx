@@ -109,6 +109,37 @@ export function LandingPage() {
             <div className="mt-5 flex flex-col gap-5 rounded-2xl border border-border/70 bg-muted/40 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"><div className="flex items-start gap-3"><Lightbulb className="mt-0.5 h-5 w-5 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><div><p className="text-sm font-semibold">{t("Bir konu. Daha net bir bakış.")}</p><p className="mt-1.5 max-w-2xl text-xs leading-6 text-muted-foreground">{t("Tek bir soruya ait belgeleri birlikte hazırlayın; kaynakları korunmuş içerik, sonraki değerlendirme için sağlam bir temel oluştursun.")}</p></div></div><div className="flex shrink-0 flex-wrap gap-2 text-[11px] text-muted-foreground" aria-label={t("Örnek analiz konuları")}>{["Müşteri deneyimi", "Finansal görünüm", "Operasyon"].map(topic => <span key={topic} className="rounded-full border border-border bg-card px-3 py-1.5">{t(topic)}</span>)}</div></div>
           </section>
 
+          <section className="mb-10 grid gap-4 lg:grid-cols-2" aria-labelledby="landing-examples-title">
+            <article className="surface flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-6 sm:p-7">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary dark:text-secondary">{t("Etkileşimli örnekler")}</p>
+                <h2 id="landing-examples-title" className="mt-2 text-xl font-semibold tracking-tight">{t("İki farklı veri türünde canlı örnekleri inceleyin")}</h2>
+                <p className="mt-2 text-xs leading-6 text-muted-foreground">{t("Örnek raporlar hesap açmadan veya gerçek verinizi yüklemeden grafik, kaynak denetimi ve dışa aktarma akışını görmeniz için sentetik verilerle sunulur.")}</p>
+              </div>
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <Link to="/ornek-rapor" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.05] px-4 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/25 dark:bg-secondary/10 dark:text-secondary">
+                  {t("Kurumsal performans örneği")}
+                  <ArrowRight className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+                </Link>
+                <Link to="/ornek-rapor/musteri-deneyimi" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-background px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  {t("Müşteri deneyimi örneği")}
+                  <ArrowRight className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+                </Link>
+              </div>
+            </article>
+            <article className="surface rounded-2xl border border-border/80 bg-card p-6 sm:p-7" aria-labelledby="landing-formats-title">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary dark:text-secondary">{t("Kapsam ve güvenlik")}</p>
+              <h2 id="landing-formats-title" className="mt-2 text-xl font-semibold tracking-tight">{t("Desteklenen belge türleri ve Free sınırları")}</h2>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-muted/45 p-3"><dt className="font-semibold text-foreground">{t("Tablo")}</dt><dd className="mt-1 text-muted-foreground">CSV, TSV, XLSX</dd></div>
+                <div className="rounded-xl bg-muted/45 p-3"><dt className="font-semibold text-foreground">{t("Belge")}</dt><dd className="mt-1 text-muted-foreground">PDF, DOCX, TXT, MD</dd></div>
+                <div className="rounded-xl bg-muted/45 p-3"><dt className="font-semibold text-foreground">{t("Sunum ve veri")}</dt><dd className="mt-1 text-muted-foreground">PPTX, JSON</dd></div>
+                <div className="rounded-xl bg-muted/45 p-3"><dt className="font-semibold text-foreground">{t("Görsel")}</dt><dd className="mt-1 text-muted-foreground">PNG, JPEG, WebP</dd></div>
+              </dl>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Her çalışmada en fazla 5 dosya ve 25 MB toplam boyut desteklenir; makro veya formüller çalıştırılmaz.")}</p>
+            </article>
+          </section>
+
           <section className="surface surface-accent grid gap-6 rounded-2xl border border-border p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" aria-labelledby="control-title"><div><span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary dark:text-secondary"><ShieldCheck className="h-4 w-4" aria-hidden="true" />{t("Kontrol sizde")}</span><h2 id="control-title" className="mt-3 text-2xl font-semibold tracking-[-0.04em] sm:text-3xl">{t("Verinizin yolculuğu görünür, karar sizin.")}</h2><p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">{t("Dosyalar yalnız hazırlama işlemini başlattığınızda işlenir. İçerik türü kontrol edilir, kaynak konumları korunur ve kayıtları çalışma alanınızdan yönetirsiniz.")}</p></div><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1"><span className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs"><FileCheck2 className="h-4 w-4 text-primary dark:text-secondary" aria-hidden="true" />{t("Kaynakları takip edin")}</span><span className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs"><LockKeyhole className="h-4 w-4 text-primary dark:text-secondary" aria-hidden="true" />{t("Kayıtları siz yönetin")}</span></div></section>
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-7"><p className="text-sm text-muted-foreground">{t("Hazır olduğunuzda ilk çalışma alanınızı açın.")}</p><Button onClick={startAnalysis} className="h-11 gap-2 rounded-xl px-5">{t("Çalışma alanına geç")}<ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /></Button></div>
         </div>

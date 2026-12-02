@@ -1,6 +1,6 @@
 import { WorkspaceDeletionStatus } from "../workspace-deletion-status";
 import { LanguageSelector } from "../language-selector";
-import { t, useLocale } from "../../i18n/runtime";
+import { t, useLocale, localeTag } from "../../i18n/runtime";
 import { ArrowUpRight, CircleHelp, Crown, FileBarChart2, Headphones, History, Settings } from "lucide-react";
 import { useState } from "react";
 import { SupportDialog } from "../support-dialog";
@@ -9,6 +9,7 @@ import { AnimatedLogo } from "../animated-logo";
 import { PremiumUpgrade } from "../premium-upgrade";
 import { ThemeToggle } from "../theme-toggle";
 import { PLAN_RULES } from "../../features/plans/plan-rules";
+import { useDailyQuota } from "../../hooks/use-daily-quota";
 import { cn } from "../../lib/utils";
 import { ConnectionStatus } from "../connection-status";
 import { PreparationProgress } from "../upload/preparation-progress";
@@ -35,6 +36,8 @@ export function AppShell() {
   useLocale();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
+  const quota = useDailyQuota();
+  const quotaPercent = quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
   return (
     <div className="min-h-screen bg-background text-foreground glass:bg-transparent">
       <a
@@ -43,7 +46,7 @@ export function AppShell() {
       >
          {t("İçeriğe geç")} </a>
 
-      <aside className="fixed inset-y-0 start-0 z-30 hidden w-72 border-e border-border/70 bg-card/85 px-5 py-6 backdrop-blur-xl glass:bg-card/45 glass:backdrop-saturate-150 lg:flex lg:flex-col">
+      <aside className="print:hidden fixed inset-y-0 start-0 z-30 hidden w-72 border-e border-border/70 bg-card/85 px-5 py-6 backdrop-blur-xl glass:bg-card/45 glass:backdrop-saturate-150 lg:flex lg:flex-col">
         <Link to="/app/new-analysis" className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label={t("Yeni analize git")}>
           <AnimatedLogo className="h-10 w-10" compact />
           <div>
@@ -67,17 +70,26 @@ export function AppShell() {
         </Link>
         <button type="button" onClick={() => setHelpOpen(true)} className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/25 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-secondary"><Headphones className="h-4 w-4 shrink-0" aria-hidden="true" />{t("Destek ve yardım")}</button>
         </div>
-        <div className="rounded-2xl border border-primary/10 bg-primary/[0.05] p-4 dark:border-secondary/10 dark:bg-secondary/[0.05]">
+        <Link to="/app/plan" className="block rounded-2xl border border-primary/10 bg-primary/[0.05] p-4 transition-colors hover:border-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/10 dark:bg-secondary/[0.05] dark:hover:border-secondary/30">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-semibold">{t("{0} plan", PLAN_RULES.free.label)}</span>
-            <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary dark:bg-secondary/10 dark:text-secondary">{t("{0}/gün", PLAN_RULES.free.dailyAnalysisLimit)}</span>
+            <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold tabular-nums text-primary dark:bg-secondary/10 dark:text-secondary">
+              {quota.ready ? `${quota.used.toLocaleString(localeTag())}/${quota.limit.toLocaleString(localeTag())}` : t("{0}/gün", PLAN_RULES.free.dailyAnalysisLimit)}
+            </span>
           </div>
+          {quota.ready && (
+            <div className="mt-2.5" aria-hidden="true">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-primary/15 dark:bg-secondary/15">
+                <div className="h-full rounded-full bg-primary transition-all dark:bg-secondary" style={{ width: `${quotaPercent}%` }} />
+              </div>
+            </div>
+          )}
           <p className="mt-2 text-xs leading-5 text-muted-foreground">{t("Her analizde en fazla {0} dosya ve toplam", PLAN_RULES.free.filesPerAnalysis)} {PLAN_RULES.free.totalBytes / 1024 ** 2}  {t("MB kullanabilirsiniz.")}</p>
-        </div>
+        </Link>
       </aside>
 
-      <div className="lg:ps-72">
-        <header className="sticky top-0 z-20 border-b border-border/70 bg-background/80 backdrop-blur-xl glass:bg-background/35 glass:backdrop-saturate-150">
+      <div className="lg:ps-72 print:ps-0">
+        <header className="print:hidden sticky top-0 z-20 border-b border-border/70 bg-background/80 backdrop-blur-xl glass:bg-background/35 glass:backdrop-saturate-150">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
             <Link to="/app/new-analysis" className="flex items-center gap-2.5 lg:hidden" aria-label={t("Yeni analize git")}>
               <AnimatedLogo className="h-8 w-8" compact />
@@ -105,7 +117,7 @@ export function AppShell() {
         </main>
       </div>
 
-      <nav className="fixed inset-x-4 bottom-4 z-30 grid grid-cols-4 rounded-2xl border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-xl glass:bg-card/65 glass:backdrop-saturate-150 lg:hidden" aria-label={t("Mobil navigasyon")}>
+      <nav className="print:hidden fixed inset-x-4 bottom-4 z-30 grid grid-cols-4 rounded-2xl border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-xl glass:bg-card/65 glass:backdrop-saturate-150 lg:hidden" aria-label={t("Mobil navigasyon")}>
         {navigationItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
