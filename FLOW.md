@@ -60,6 +60,8 @@ Tablo seçimi kaynak ve çalışma sayfası kimliğini korur; aynı adlı belgel
 
 İlk tablo betasında proje bütçesi Pasifik gününde 12 denemedir. Kişisel analiz hakkı İstanbul günüyle izlenir. Sağlayıcı 429 veya 503 döndürürse yeni işler için kısa proje beklemesi uygulanır. Kota reddi yeni bir iş veya kişisel hak tüketmez. Sunucu yenilenme zamanını gönderdiğinde arayüz bunu yerel saatle gösterir. Zaman bilgisi eksikse kota açıklaması görünür kalır.
 
+XLSX model anlatısı seçili kayıtları açıklar. Çalışma sayfasının özgün adı, rapor kapsamı ve kaynak bağlantılarında doğrulanmış tablodan gelir. Anlatıda açıkça adlandırılan farklı bir çalışma sayfası reddedilir.
+
 Oturumlu özgün belge indirmesi seçili belge kimliği/hash'ine bağlıdır. Aynı bekleyen indirme tekrar tıklanamaz; hata yalnız kısa, yerelleştirilmiş açıklamadır ve açıkça yeniden denenebilir. Belge değiştiğinde önceki isteğin geç gelen sonucu yeni belgenin bekleme/hata durumunu değiştirmez. Panel kapanınca eski yanıt state yazmaz. Bu davranış sistem indirme penceresinin dosyayı diske kaydettiğini iddia etmez; statik örnek dosyaların native indirme bağlantıları korunur. Tüm kaynak satırları açıkken aramayı temizlemek ilk dayanağın sayfasına döner.
 
 Tamamlanmış tablo raporunda etkin hesap, **Hesapları CSV olarak indir** ile açık raporun metriklerini ve kaynak konumlarını alabilir. Müşteri deneyimi örneği de aynı biçimi sunar. Her metrik bir satırdır. Eksik değer boş hücre ve durum açıklamasıyla temsil edilir. Birimler ayrı sütunda kalır. CSV, ham belge satırları veya model anlatısı içermeden tarayıcıda üretilir. Özgün belge indirmesi ayrı eylemdir.

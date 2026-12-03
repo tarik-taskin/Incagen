@@ -229,6 +229,45 @@ describe("real table result boundary", () => {
     expect(enPacket.prompt).not.toMatch(/rowStart|file-0|synthetic-service-teams/);
 
     // 8. Düzeltilmiş 6 dilli (EN/ZH/AR/ES/TR/DE) kaynaklı anlatımlar tüm kapılardan geçer.
+    const worksheetProse = (text: string) => ({
+      ...narrative,
+      summary: [{ text, metricIds: ["aggregate"] }],
+      findings: [{ ...narrative.findings[0], metricIds: ["aggregate"] }],
+    });
+    for (const text of [
+      "A different worksheet would need a separate review.",
+      "The workbook’s worksheet covers the selected rows.",
+      "Further worksheet-level comparisons require additional evidence.",
+      'The worksheet named "Services" contains the selected records.',
+    ]) {
+      const generate = vi.fn<GeminiGenerate>(async () => JSON.stringify(worksheetProse(text)));
+      const result = await interpretTable(enPacket, "en", generate);
+      expect(result.summary[0].evidence).toEqual(xlsxEvAll);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(generate.mock.calls[0][0].system).toContain("Refer to the selected rows or selected records");
+    }
+    for (const text of [
+      "The Services worksheet and the Operations worksheet were combined.",
+      'The worksheet titled "Other Services" contributes to the average.',
+      'The worksheet called "Excluded" contributes to the average.',
+    ]) {
+      const generate = vi.fn<GeminiGenerate>(async () => JSON.stringify(worksheetProse(text)));
+      await expect(interpretTable(enPacket, "en", generate)).rejects.toMatchObject({ reason: "translated-worksheet" });
+      expect(generate).toHaveBeenCalledTimes(1);
+    }
+    const namedWorksheet = structuredClone(xlsxWorker);
+    const exactName = "Customer Services";
+    namedWorksheet.scope.sheet = exactName;
+    namedWorksheet.scope.selection.sheet = exactName;
+    namedWorksheet.document.chunks[0].locator.sheet = exactName;
+    for (const metric of namedWorksheet.metrics) {
+      for (const anchor of metric.evidence) anchor.locator.sheet = exactName;
+    }
+    const namedPacket = createTabularPacket("named-sheet", "Review the selected rows.", namedWorksheet, "en");
+    const namedResult = await interpretTable(namedPacket, "en", async () =>
+      JSON.stringify(worksheetProse('The worksheet named "Customer Services" contains the selected records.')));
+    expect(namedResult.summary[0].evidence[0].locator.sheet).toBe(exactName);
+
     const enOk = await interpretTable(enPacket, "en", async () => JSON.stringify({
       summary: [{ text: "The selected Services worksheet records show the overall record-weighted average and separate averages for team A and team B.", metricIds: ["rows", "aggregate"] }],
       findings: [{ id: "finding-1", title: "Recorded amount comparison", text: "Team B has a higher recorded average amount than team A, while team B is based on a single record.", metricIds: ["aggregate", "group-1", "group-2"] }],
