@@ -59,6 +59,8 @@ Mekanik kabul (`acceptance.json`) yalnız yapısal/sayısal/kaynak hash doğrulu
 
 ## Sınırlı beta operasyon durumu ve ekip karar matrisi
 
+**3 Aralık salt okunur gözlem.** Projede etkin uyarı politikası, bildirim kanalı, Firestore TTL alanı ve Storage lifecycle Delete kuralı bulunmadı. Storage soft delete süresi 604.800 saniye. Bildirim teslimi, kullanıcı verisinin saklama süresi ve ilk kohort onayı proje sahibinin kararını bekliyor.
+
 **30 Kasım salt okunur gözlem.** Monitoring politika ve kanal sayıları sıfır. Varsayılan Firestore veritabanında TTL ve uygulama bucket’ında lifecycle kuralı bulunmadı. Storage soft delete süresi yedi gün.
 
 `npm run acceptance:ops` mevcut Firebase CLI oturumu ile Cloud Monitoring, Firestore TTL ve Storage bucket ayarlarını salt okunur toplar. `missing` okunan ama bulunmayan ayarı, `unreadable` yetki, erişim veya eksik sayfalama nedeniyle doğrulanamayan alanı gösterir. Monitoring özeti etkin politikaların etkin kanallarla eşleşmesini, Storage özeti lifecycle Delete ile soft delete süresini ayrı gösterir. Komut bildirim testi, saklama kararı, ilk kohort onayı veya beta açılışı yapmaz. [Monitoring politikaları](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.alertPolicies) · [Firestore TTL](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases.collectionGroups.fields/list) · [Storage bucket ayarları](https://docs.cloud.google.com/storage/docs/json_api/v1/buckets)

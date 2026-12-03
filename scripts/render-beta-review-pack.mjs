@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { closeSync, lstatSync, openSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { readEvidenceJson, verifyAcceptanceEvidence } from "./accept-tabular-cloud.mjs";
+import { writePrivateText } from "./acceptance-resources.mjs";
 import { summarizeSingleRun } from "./summarize-usage-acceptance.mjs";
 
 const COMMIT_SHA = /^[a-f0-9]{40}$/;
 export const DOSSIER_FILENAME = "human-review-dossier.md";
 
-// Markdown satırlarında başlık ve liste kaymasını önlemek için kontrol karakterlerini temizler.
+// Rapor metnini Markdown yapısı, HTML veya tablo ayıracı olarak yorumlatmaz.
 function inlineText(value) {
-  return String(value ?? "").replace(/\r?\n+/g, " ").trim();
+  return String(value ?? "").replace(/[\r\n\t\u2028\u2029]+/g, " ").trim()
+    .replace(/[\\`*_{}\[\]<>()#+.!|>&~-]/g, "\\$&");
+}
+
+// Bash komutundaki yolu tek bir bağımsız argüman olarak gösterir.
+function shellArg(value) {
+  return "$'" + value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r/g, "\\r").replace(/\n/g, "\\n") + "'";
 }
 
 // Dayanak konumlarını okunabilir fiziksel satır / sayfa özetine çevirir.
@@ -20,11 +28,12 @@ function formatEvidenceList(evidence = []) {
   return evidence.map(item => {
     const loc = item.locator ?? {};
     const parts = [];
-    if (loc.sheet) parts.push(`sayfa:${loc.sheet}`);
+    if (loc.sheet) parts.push(`sayfa:${inlineText(loc.sheet)}`);
     if (loc.rowStart !== undefined && loc.rowEnd !== undefined) {
       parts.push(loc.rowStart === loc.rowEnd ? `satır:${loc.rowStart}` : `satır:${loc.rowStart}-${loc.rowEnd}`);
     }
-    return parts.length ? `${item.sourceId} (${parts.join(", ")})` : item.sourceId;
+    const source = inlineText(item.sourceId);
+    return parts.length ? `${source} (${parts.join(", ")})` : source;
   }).join("; ");
 }
 
@@ -60,7 +69,8 @@ export function renderBetaReviewDossier({ input, expectedCommit, write = true })
     const review = evidence.reviews.find(item => item.caseId === entry.caseId);
     const run = evidence.runs.find(item => item.caseId === entry.caseId);
     const usage = run ? summarizeSingleRun(run) : null;
-    const { value: report } = readEvidenceJson(root, entry.reportFile, `Rapor (${entry.caseId})`);
+    const { bytes, value: report } = readEvidenceJson(root, entry.reportFile, `Rapor (${entry.caseId})`);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.reportSha256, "Rapor inceleme dosyası hazırlanırken değişti.");
     const reviewStatus = review?.status ?? "pending";
     const draftFile = `${entry.humanReviewFile.slice(0, -5)}.draft.json`;
 
@@ -127,7 +137,7 @@ export function renderBetaReviewDossier({ input, expectedCommit, write = true })
       "### Karar Kayıt Komutu",
       "",
       "```bash",
-      `npm run acceptance:review -- --input ${root} --expected-commit ${evidence.gitCommit} --case ${entry.caseId} --decision-file ${join(root, draftFile)}`,
+      `npm run acceptance:review -- --input ${shellArg(root)} --expected-commit ${evidence.gitCommit} --case ${shellArg(entry.caseId)} --decision-file ${shellArg(join(root, draftFile))}`,
       "```",
     );
   }
@@ -142,12 +152,7 @@ export function renderBetaReviewDossier({ input, expectedCommit, write = true })
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
-    const fd = openSync(outputPath, "w", 0o600);
-    try {
-      writeFileSync(fd, markdown, "utf8");
-    } finally {
-      closeSync(fd);
-    }
+    writePrivateText(outputPath, markdown);
   }
 
   return {

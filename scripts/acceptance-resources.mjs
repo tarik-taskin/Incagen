@@ -20,16 +20,20 @@ function isTabularAcceptanceEmail(email) {
     && ID.test(email.slice(tabularEmailPrefix.length, -tabularEmailDomain.length));
 }
 
-// Özel JSON'u aynı dizinde atomik olarak yayımlar. İlk oluşturma var olan dosyayı korur.
-export function writePrivateJson(path, data, { createOnly = false } = {}) {
+// Özel içeriği aynı dizinde atomik olarak yayımlar. İlk oluşturma var olan dosyayı korur.
+export function writePrivateText(path, text, { createOnly = false } = {}) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
     if (createOnly) linkSync(temporary, path);
     else renameSync(temporary, path);
   } finally { rmSync(temporary, { force: true }); }
 }
 
+// Yapılandırılmış kanıtı aynı özel dosya yazma kuralıyla saklar.
+export function writePrivateJson(path, data, options) {
+  writePrivateText(path, JSON.stringify(data, null, 2) + "\n", options);
+}
 // Her koşu ayrı özel dosyaya yazılır; yalnız sentetik kaynak kimlikleri tutulur, oturum bilgisi tutulmaz.
 export function createAcceptanceJournal(purpose, directory = resolve(".incagen-local")) {
   assert.ok(["connectivity", "preparation", "tabular"].includes(purpose), "Unexpected journal purpose.");

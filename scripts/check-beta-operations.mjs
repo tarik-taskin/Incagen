@@ -17,14 +17,16 @@ export const requiredMonitoringChecks = Object.freeze(Object.keys(monitoringPoli
 
 // Yalnız olay türünü ve tetik davranışını karşılaştırır. Cloud tarafından eklenen kaynak adları kabulü etkilemez.
 function policyCondition(policy) {
-  if (policy.combiner !== "OR" || policy.conditions?.length !== 1) return null;
+  if (policy?.combiner !== "OR" || !Array.isArray(policy.conditions) || policy.conditions.length !== 1) return null;
   const [condition] = policy.conditions;
   if (condition?.conditionMatchedLog) {
-    return { logFilter: condition.conditionMatchedLog.filter, labelExtractors: condition.conditionMatchedLog.labelExtractors ?? {},
-      rateLimit: policy.alertStrategy?.notificationRateLimit?.period };
+    const { filter, labelExtractors = {} } = condition.conditionMatchedLog;
+    const rateLimit = policy.alertStrategy?.notificationRateLimit?.period;
+    if (condition.conditionThreshold || typeof filter !== "string" || !filter.trim() || typeof rateLimit !== "string") return null;
+    return { logFilter: filter, labelExtractors, rateLimit };
   }
   const threshold = condition?.conditionThreshold;
-  if (!threshold) return null;
+  if (typeof threshold?.filter !== "string" || !threshold.filter.trim()) return null;
   return { ...threshold, thresholdValue: threshold.thresholdValue ?? 0, duration: threshold.duration ?? "0s" };
 }
 
@@ -58,7 +60,7 @@ async function observe(read) {
 }
 
 // Monitoring, Firestore ve Storage sorguları yalnız metadata okur ve birbirinden bağımsız sonuç verir.
-export async function inspectBetaOperations(request) {
+export async function inspectBetaOperations(request, { readTemplate = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")) } = {}) {
   const [policies, channels, ttl, bucket] = await Promise.all([
     observe(async () => ({ status: "observed", records: await list(request, `${monitoring}/alertPolicies`, "alertPolicies") })),
     observe(async () => ({ status: "observed", records: await list(request, `${monitoring}/notificationChannels`, "notificationChannels") })),
@@ -70,13 +72,16 @@ export async function inspectBetaOperations(request) {
     observe(async () => {
       const data = await request(storage);
       assert.equal(data?.name, `${project}.firebasestorage.app`);
-      const rules = data.lifecycle?.rule ?? [];
-      assert.ok(Array.isArray(rules));
+      const rules = data.lifecycle === undefined ? [] : data.lifecycle?.rule;
       const seconds = data.softDeletePolicy?.retentionDurationSeconds;
       const parsed = typeof seconds === "string" && /^\d+$/.test(seconds) ? Number(seconds) : seconds;
+      const softDeleteSeconds = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+      if (!Array.isArray(rules) || rules.some(rule => typeof rule?.action?.type !== "string")) {
+        return { status: "unreadable", softDeleteSeconds };
+      }
       return { status: rules.length ? "observed" : "missing", lifecycleRules: rules.length,
         deleteRules: rules.filter(rule => rule?.action?.type === "Delete").length,
-        softDeleteSeconds: Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null };
+        softDeleteSeconds };
     }),
   ]);
   const enabledChannels = new Set(channels.records?.filter(channel => channel.enabled === true
@@ -84,14 +89,22 @@ export async function inspectBetaOperations(request) {
   const activePolicies = policies.records?.filter(policy => policy.enabled === true && !policy.validity);
   const routedPolicies = activePolicies?.filter(policy => Array.isArray(policy.notificationChannels)
     && policy.notificationChannels.some(channel => enabledChannels.has(channel)));
-  const verifiedChecks = channels.records && activePolicies ? requiredMonitoringChecks.filter(check => {
-    const template = JSON.parse(readFileSync(new URL(`../${monitoringPolicyFiles[check]}`, import.meta.url), "utf8"));
-    return routedPolicies.some(policy => isDeepStrictEqual(policyCondition(policy), policyCondition(template)));
-  }) : null;
+  const templates = await observe(() => {
+    const records = requiredMonitoringChecks.map(check => {
+      const condition = policyCondition(readTemplate(monitoringPolicyFiles[check]));
+      assert.ok(condition);
+      return { check, condition };
+    });
+    return { status: "observed", records };
+  });
+  const verifiedChecks = routedPolicies && templates.records
+    ? templates.records.filter(({ condition }) => routedPolicies.some(policy => isDeepStrictEqual(policyCondition(policy), condition))).map(({ check }) => check)
+    : null;
   return { schemaVersion: 1, project, observedAt: new Date().toISOString(), releaseApproval: "manual-required", checks: {
     monitoringPolicies: policies.records ? {
       status: policies.records.length ? "observed" : "missing", count: policies.records.length, active: activePolicies.length,
       withEnabledChannel: channels.records ? routedPolicies.length : null, verifiedChecks,
+      ...(templates.status === "unreadable" ? { templateStatus: "unreadable" } : {}),
     } : policies,
     monitoringChannels: channels.records ? { status: channels.records.length ? "observed" : "missing", count: channels.records.length, enabled: enabledChannels.size } : channels,
     firestoreTtl: ttl, storageLifecycle: bucket,

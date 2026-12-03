@@ -110,3 +110,14 @@ test("verifies distinct enabled timeout, rejection and 5xx policies routed to a 
   assert.equal(doubledTimeout.withEnabledChannel, 3);
   assert.deepEqual(doubledTimeout.verifiedChecks, ["timeout-alert"]);
 });
+
+test("keeps independently readable retention data when policy templates or lifecycle metadata fail", async () => {
+  const bucket = `${project}.firebasestorage.app`;
+  const source = inventory({ [bucket]: () => ({ name: bucket, lifecycle: { rule: false }, softDeletePolicy: { retentionDurationSeconds: "604800" } }) });
+  const { checks } = await inspectBetaOperations(source.request, { readTemplate: () => ({ combiner: "OR", conditions: [{}] }) });
+  assert.deepEqual(checks.storageLifecycle, { status: "unreadable", softDeleteSeconds: 604800 });
+  assert.equal(checks.monitoringPolicies.templateStatus, "unreadable");
+  assert.equal(checks.monitoringPolicies.verifiedChecks, null);
+  assert.equal(checks.monitoringPolicies.withEnabledChannel, 1);
+  assert.equal(checks.firestoreTtl.activeFields, 1);
+});

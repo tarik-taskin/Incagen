@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -19,7 +19,7 @@ const COMMIT = "c".repeat(40);
 
 // Resmi kabul yardımcılarını kullanarak doğrulanmış sentetik bir smoke kanıt klasörü oluşturur.
 async function createSyntheticEvidenceDir() {
-  const dir = mkdtempSync(join(tmpdir(), "incagen-dossier-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "incagen dossier's evidence-"));
   const spec = expectedAcceptanceCases("smoke")[0];
   const expected = await fixture("csv");
   const sourceSha = sha256(expected.bytes);
@@ -30,7 +30,7 @@ async function createSyntheticEvidenceDir() {
   const report = {
     schemaVersion: 1,
     analysisId: "00000000-0000-4000-8000-000000000001",
-    objective: "Hizmet gelirini hesapla.",
+    objective: "Hizmet | gelirini <yıl>\r\niçin hesapla.",
     summary: [{ text: "Toplam tutar ve grup kırılımı kaynak satırlarından hesaplandı.", evidence: evidence(allRows[0], allRows[1]), metricIds: ["aggregate"] }],
     metrics: [
       { id: "rows", label: "Satırlar", value: expected.rows, unit: "count", method: "count", status: "available", evidence: evidence(allRows[0], allRows[1]) },
@@ -120,7 +120,12 @@ test("renders a verified Markdown review dossier with metrics, narrative and rev
     assert.ok(written.includes(COMMIT));
     assert.ok(written.includes(String(expected.total)));
     assert.ok(written.includes(`satır:2-${expected.rows + 1}`));
-    assert.ok(written.includes("npm run acceptance:review -- --input"));
+    assert.ok(written.includes("Hizmet \\| gelirini \\<yıl\\> için hesapla"));
+    assert.ok(written.includes("npm run acceptance:review -- --input $'"));
+    assert.ok(written.includes("incagen dossier\\'s evidence-"));
+    chmodSync(result.outputPath, 0o644);
+    renderBetaReviewDossier({ input: dir, expectedCommit: COMMIT });
+    assert.equal(statSync(result.outputPath).mode & 0o777, 0o600);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
