@@ -12,12 +12,11 @@ import { computeTable, WorkerError } from "./python-worker";
 import { analysisFingerprint, createTabularPacket, interpretTable, NarrativeRejection } from "./tabular-result";
 import { AI_JOB_LIMITS, hasActiveAnalysisLease, startAnalysisSchema, type AiJob, type AnalysisAccess, type AnalysisFailure } from "./tabular-contract";
 import { isAnalysisEmulator, tabularAnalysisAccess } from "./tabular-rollout";
-import { geminiQuotaDay, legacyProviderQuotaDays, nextQuotaReset } from "./provider-calendar";
+import { geminiQuotaDay, legacyProviderQuotaDays, nextQuotaReset, providerBackoffPath } from "./provider-calendar";
 import { readOriginalTable } from "./analysis-source";
 import { assertSyntheticSource, matchesSyntheticRequest, trialFixtures, verifySyntheticCells, type SyntheticGrant } from "./tabular-acceptance";
 import { verifySyntheticLedger } from "./tabular-probe";
 
-const providerBackoffPath = "internalAnalysisQuotas/provider-backoff";
 const maxInvocationSeconds = 180;
 
 // Platform süresi dolmadan başarısız işin Firestore kaydı ve temizliği için pay bırakır.

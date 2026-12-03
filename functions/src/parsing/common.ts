@@ -90,7 +90,9 @@ export function createTableChunks(sourceId: string, columns: string[], rows: Par
 export function normalizeColumns(values: ParsedCell[], width: number) {
   const used = new Set<string>();
   return Array.from({ length: width }, (_, index) => {
-    const base = String(values[index] ?? "").trim() || `Sütun ${index + 1}`;
+    // eslint-disable-next-line no-control-regex -- Keep label boundaries consistent with Python str.strip().
+    const trimmed = String(values[index] ?? "").replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, "");
+    const base = trimmed || `Sütun ${index + 1}`;
     let label = base;
     let suffix = 2;
     while (used.has(label)) label = `${base} (${suffix++})`;

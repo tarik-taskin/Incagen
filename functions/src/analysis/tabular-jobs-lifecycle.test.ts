@@ -158,13 +158,14 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
     expect(legacyTable.sampleRows?.map(r => r.row)).toEqual([1, 2]);
   });
 
-  it("prepares semicolon CSV with whitespace lines and preserves preview file coordinates", () => {
+  it.each(["\r", "\r\n", "\n"])("prepares semicolon CSV with whitespace and a multiline header (%j)", newline => {
     const source = { id: "file-0", name: "spaced.csv" };
-    const data = Buffer.from("\uFEFF \t\r\n\u00a0\r\nRegion;Amount\r\nNorth;120\r\n  \r\nSouth;80\r\n");
+    const data = Buffer.from(['\uFEFF \t', '\u00a0', '"Region;', 'Name";\u0085Amount\u0085', 'North;120', '  ', 'South;80', ''].join(newline));
+    const columns = ["Region;\nName", "Amount"];
     const prepared = parseDelimitedDocument({ sourceId: source.id, fileName: source.name, extension: "csv", contentType: "text/csv", data });
-    expect(prepared.chunks[0].table).toEqual({ columns: ["Region", "Amount"], rows: [["North", "120"], ["South", "80"]] });
-    expect(parseCsvTablePreview(data, source)).toMatchObject({ columns: ["Region", "Amount"], rows: 3, nonEmptyRows: 2, sampleRows: [
-      { row: 4, values: ["North", "120"] }, { row: 5, values: [null, null] }, { row: 6, values: ["South", "80"] },
+    expect(prepared.chunks[0].table).toEqual({ columns, rows: [["North", "120"], ["South", "80"]] });
+    expect(parseCsvTablePreview(data, source)).toMatchObject({ columns, rows: 3, nonEmptyRows: 2, sampleRows: [
+      { row: 5, values: ["North", "120"] }, { row: 6, values: [null, null] }, { row: 7, values: ["South", "80"] },
     ] });
   });
 

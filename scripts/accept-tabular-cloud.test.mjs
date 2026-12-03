@@ -1073,11 +1073,17 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
 test("reads only bounded Pacific day counters and refuses a partial six-case run", async () => {
   const now = Date.parse("2026-12-03T03:00:00.000Z");
   const counts = new Map([["pacific-2026-12-02", "5"], ["2026-12-02", "2"]]);
+  let pauseUntil = null;
   const request = async href => {
     const url = new URL(href);
     assert.equal(url.hostname, "firestore.googleapis.com");
-    assert.equal(url.searchParams.get("mask.fieldPaths"), "count");
     const id = url.pathname.split("/").at(-1);
+    if (id === "provider-backoff") {
+      assert.equal(url.searchParams.get("mask.fieldPaths"), "retryAfter");
+      if (pauseUntil !== null) return { fields: { retryAfter: { integerValue: String(pauseUntil) } } };
+      throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
+    }
+    assert.equal(url.searchParams.get("mask.fieldPaths"), "count");
     if (id === "2026-12-03") throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
     assert.ok(counts.has(id));
     return { fields: { count: { integerValue: counts.get(id) } } };
@@ -1088,6 +1094,13 @@ test("reads only bounded Pacific day counters and refuses a partial six-case run
   });
   counts.set("2026-12-02", "1");
   assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 6);
+  pauseUntil = now + 1;
+  await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), { code: "provider-backoff", retryAfter: pauseUntil });
+  pauseUntil = now;
+  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 6);
+  pauseUntil = "invalid";
+  await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), /bekleme kaydı geçersiz/i);
+  pauseUntil = null;
   counts.set("2026-12-02", "garbled");
   await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), /kota sayacı geçersiz/i);
   await assert.rejects(() => verifySyntheticQuotaCapacity("smoke", { now, request: async () => { throw new Error("Google Cloud isteği reddedildi (HTTP 403)."); } }), /403/);

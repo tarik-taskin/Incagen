@@ -143,10 +143,8 @@ export function verifyPriorSyntheticSmokeEvidence(smokeEvidenceDir, gitCommit) {
 }
 
 // Sentetik smoke ve tam koşu deneme sayılarını uygulama kotalarıyla eşleştirir; otomatik tekrar kapalıdır.
-export function syntheticQuotaPlan(mode) {
+export function syntheticQuotaPlan(mode, { dailyPerUser, dailyGlobal } = { dailyPerUser: 2, dailyGlobal: 12 }) {
   assert.ok(["smoke", "full"].includes(mode), "Unexpected synthetic quota mode.");
-  const dailyPerUser = 2;
-  const dailyGlobal = 12;
   const smokeAttempts = 1;
   const fullAttempts = locales.length;
   const attempts = mode === "smoke" ? smokeAttempts : fullAttempts;
@@ -166,28 +164,42 @@ export function syntheticQuotaPlan(mode) {
 
 // Aynı sağlayıcı günü ve eski sayaçlar üzerinden ücretli koşunun tamamına boşluk olup olmadığını okur.
 export async function verifySyntheticQuotaCapacity(mode, { request = cloudRequest(), now = Date.now() } = {}) {
-  const { geminiQuotaDay, legacyProviderQuotaDays } = await import("../functions/lib/analysis/provider-calendar.js");
-  const { attempts, dailyGlobal } = syntheticQuotaPlan(mode);
+  const [{ geminiQuotaDay, legacyProviderQuotaDays, providerBackoffPath }, { AI_JOB_LIMITS }] = await Promise.all([
+    import("../functions/lib/analysis/provider-calendar.js"), import("../functions/lib/analysis/tabular-contract.js"),
+  ]);
+  const { attempts, dailyGlobal } = syntheticQuotaPlan(mode, AI_JOB_LIMITS);
   const day = geminiQuotaDay(now);
   const counters = [`pacific-${day}`, ...legacyProviderQuotaDays(day)];
-  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/internalAnalysisQuotas`;
-  const counts = await Promise.all(counters.map(async id => {
-    const data = await request(`${base}/${id}?mask.fieldPaths=count`).catch(error => {
+  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+  const readField = async (path, field) => {
+    const data = await request(`${base}/${path}?mask.fieldPaths=${field}`).catch(error => {
       if (error.message === "Google Cloud isteği reddedildi (HTTP 404).") return {};
       throw error;
     });
-    const value = data.fields?.count;
-    if (value === undefined) return 0;
-    const count = Number(value?.integerValue);
-    assert.ok(typeof value?.integerValue === "string" && /^\d+$/.test(value.integerValue) && Number.isSafeInteger(count), "Sağlayıcı kota sayacı geçersiz.");
-    return count;
-  }));
+    assert.ok(data && typeof data === "object" && !Array.isArray(data), "Sağlayıcı kota kaydı geçersiz.");
+    const value = data.fields?.[field];
+    if (value === undefined) return undefined;
+    if (typeof value?.integerValue === "string" && /^-?\d+$/.test(value.integerValue)) return Number(value.integerValue);
+    return typeof value?.doubleValue === "number" ? value.doubleValue : NaN;
+  };
+  const [counts, retryAfter] = await Promise.all([
+    Promise.all(counters.map(async id => {
+      const count = await readField(`internalAnalysisQuotas/${id}`, "count") ?? 0;
+      assert.ok(Number.isSafeInteger(count) && count >= 0, "Sağlayıcı kota sayacı geçersiz.");
+      return count;
+    })),
+    readField(providerBackoffPath, "retryAfter"),
+  ]);
   const remaining = Math.max(0, dailyGlobal - counts.reduce((total, count) => total + count, 0));
   if (remaining < attempts) {
     const error = new Error("Bu sağlayıcı gününde koşunun tamamına yeterli kapasite yok.");
     error.code = "provider-day-capacity";
     error.quota = { day, remaining, required: attempts };
     throw error;
+  }
+  assert.ok(retryAfter === undefined || Number.isSafeInteger(retryAfter), "Sağlayıcı bekleme kaydı geçersiz.");
+  if (retryAfter !== undefined && retryAfter > now) {
+    throw Object.assign(new Error("Sağlayıcı bekleme süresi dolmadan kabul koşusu başlatılamaz."), { code: "provider-backoff", retryAfter });
   }
   return { day, remaining, required: attempts };
 }
@@ -213,9 +225,9 @@ export async function fixture(kind) {
 // Kapalı canlı provada hazırlanabilirlik ve gerçek satır numaraları aynı CSV ile doğrulanır.
 function closedCsvFixture() {
   return { name: "acceptance-whitespace.csv", type: "text/csv", objective: "Bölgelere göre seçilen tutarı inceleyin.",
-    bytes: Buffer.from("\uFEFF \t\r\n\u00a0\r\nRegion;Amount\r\nNorth;120\r\n  \r\nSouth;80\r\n"),
+    bytes: Buffer.from('\uFEFF \t\r\u00a0\r"Region;\rName";\u0085Amount\u0085\rNorth;120\r  \rSouth;80\r'),
     selection: { sheet: null, aggregation: "sum", valueColumn: 1, groupColumn: null, numberFormat: "plain", unit: "USD" },
-    previews: [{ sheet: null, columns: ["Region", "Amount"], nonEmptyRows: 2, values: [["North", "120"], [null, null], ["South", "80"]], fileLines: [4, 5, 6] }] };
+    previews: [{ sheet: null, columns: ["Region;\nName", "Amount"], nonEmptyRows: 2, values: [["North", "120"], [null, null], ["South", "80"]], fileLines: [5, 6, 7] }] };
 }
 
 // Katalogda yalnız gerçek kaynak, beklenen sayfalar ve fiziksel örnek satırları kabul edilir.
@@ -1118,9 +1130,11 @@ if (isDirectRun) main(process.argv.slice(2)).catch(error => {
     status: "failed",
     code: error?.code || error?.name || "unknown",
     message: error?.preflightReport ? "Sentetik ön kontrol eşliği sağlanamadı." : error?.quota
-      ? "Bu sağlayıcı gününde koşunun tamamına yeterli kapasite yok." : "Son aşamayı ve koşuya özel temizlik günlüğünü kontrol edin.",
+      ? "Bu sağlayıcı gününde koşunun tamamına yeterli kapasite yok." : error?.code === "provider-backoff"
+        ? "Sağlayıcı bekleme süresi dolmadan kabul koşusu başlatılamaz." : "Son aşamayı ve koşuya özel temizlik günlüğünü kontrol edin.",
     ...(error?.preflightReport ? { preflight: error.preflightReport } : {}),
     ...(error?.quota ? { quota: error.quota } : {}),
+    ...(error?.code === "provider-backoff" ? { retryAfter: error.retryAfter } : {}),
   }));
   process.exitCode = 1;
 });

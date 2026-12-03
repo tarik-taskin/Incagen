@@ -99,7 +99,40 @@ describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
     });
     const report = assessDocumentReadiness([scannedPdf]);
     expect(report.ocrCandidates).toHaveLength(1);
-    expect(report.ocrCandidates[0].reason).toBe("no-text-layer");
+    expect(report.ocrCandidates[0]).toMatchObject({ reason: "no-text-layer", chunkId: null, locator: {} });
+  });
+
+  it("TSV tablolarını ve uyarıda adı geçen OCR sayfasını tanır, yinelenen kaynakları reddeder", () => {
+    const tsv = { ...makeCsv(), extension: "tsv" as const, detectedMime: "text/tab-separated-values" };
+    expect(assessDocumentReadiness([tsv]).tabularDocumentIds).toEqual(["doc-csv"]);
+    const pdf = makePdf({ warnings: ["Sayfa 3: metin bulunamadı; AI/OCR aşaması gerekebilir."] });
+    expect(assessDocumentReadiness([pdf]).ocrCandidates).toEqual([
+      { sourceId: pdf.sourceId, fileName: pdf.fileName, chunkId: null, locator: { page: 3 }, reason: "no-text-layer" },
+    ]);
+    expect(() => assessDocumentReadiness([tsv, tsv])).toThrow("Yinelenen kaynak kimliği");
+    expect(() => selectBudgetedChunks([tsv, tsv], "Satış")).toThrow("Yinelenen kaynak kimliği");
+  });
+
+  it("Türkçe ve Arapça birleştirme işaretlerini farklı yazılan hedef ve içerikte eşler", () => {
+    expect(tokenizeObjective("IŞIK kârlılığı الأَرْبَاح")).toEqual(["isik", "karliligi", "الأرباح"]);
+  });
+
+  it("tam UTF-8 sınırında daha küçük parçayla ikinci belgeyi temsil eder", () => {
+    const first = makeCsv();
+    const pdf = makePdf({ chunks: [
+      { id: "too-large", kind: "text", locator: { page: 1 }, text: "Gelir ve tutar. ".repeat(100) },
+      { id: "fits", kind: "text", locator: { page: 2 }, text: "Çin: 净收入" },
+      { id: "also-fits", kind: "text", locator: { page: 3 }, text: "السعر" },
+    ] });
+    const expected = [first, { ...pdf, chunks: pdf.chunks.slice(1) }];
+    const budget = Buffer.byteLength(JSON.stringify(expected));
+    const selection = selectBudgetedChunks([first, pdf], "Gelir ve tutar", budget);
+    expect(selection.selectedDocuments).toEqual(expected);
+    expect(selection.usedBytes).toBe(budget);
+    expect(selection.omittedChunks).toEqual([
+      { sourceId: pdf.sourceId, fileName: pdf.fileName, chunkId: "too-large", locator: { page: 1 } },
+    ]);
+    expect(selectBudgetedChunks([first, pdf], "Gelir ve tutar", budget - 1).usedBytes).toBeLessThan(budget);
   });
 
   it("dar bayt bütçesinde hedefe en ilgili PDF sayfasını seçer, dışlanan sayfaları raporlar ve buildAnalysisPacket ile doğrudan uyumludur", () => {

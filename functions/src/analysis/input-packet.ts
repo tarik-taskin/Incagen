@@ -29,7 +29,8 @@ export const parsedDocumentSchema = z.object({
   chunks: z.array(chunkSchema).min(1).max(PARSING_LIMITS.chunksPerFile),
   warnings: z.array(z.string().min(1).max(4000)).max(1000),
 }).strict();
-const documentsSchema = z.array(parsedDocumentSchema).min(1).max(ANALYSIS_PACKET_LIMITS.documents);
+export const parsedDocumentsSchema = z.array(parsedDocumentSchema).min(1).max(ANALYSIS_PACKET_LIMITS.documents)
+  .refine(documents => new Set(documents.map(document => document.sourceId)).size === documents.length, "Yinelenen kaynak kimliği.");
 
 export interface AnalysisPacketInput {
   analysisId: string;
@@ -55,7 +56,7 @@ export class AnalysisPacketBudgetError extends Error {
 
 // Yalnız backend'in ayrıştırdığı belgeleri paketler; hesapları üretmez ve doğrulama bağlamını model girdisinden ayırır.
 export function buildAnalysisPacket(input: AnalysisPacketInput) {
-  const documents = documentsSchema.parse(input.documents);
+  const documents = parsedDocumentsSchema.parse(input.documents);
   const objective = z.string().trim().min(1).max(ANALYSIS_OBJECTIVE_MAX_LENGTH).parse(input.objective);
   const budget = z.number().int().min(1).max(ANALYSIS_PACKET_LIMITS.utf8Bytes).parse(input.byteBudget ?? ANALYSIS_PACKET_LIMITS.utf8Bytes);
   const validationContext = validateAiResultContext({

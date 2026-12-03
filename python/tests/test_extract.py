@@ -185,10 +185,12 @@ def test_csv_preserves_physical_lines_for_plain_blank_and_quoted_newline(tmp_pat
     ]
 
 
-def test_csv_delimiter_detection_skips_leading_whitespace_only_lines(tmp_path):
+@pytest.mark.parametrize("newline", ["\r", "\r\n", "\n"])
+def test_csv_delimiter_detection_skips_leading_whitespace_only_lines(tmp_path, newline):
     """A semicolon CSV with a leading space-only line must still detect ';' and align columns."""
     spaced = tmp_path / "leading-spaces.csv"
-    spaced.write_text("   \n\t\nRegion;Amount\nNorth;120\nSouth;80\n", encoding="utf-8-sig")
+    spaced.write_bytes(newline.join([' \t', '\u00a0', '"Region;', 'Name";\u0085Amount\u0085', 'North;120', '  ', 'South;80', '']).encode("utf-8-sig"))
     doc = extract_document(spaced)
-    assert doc["chunks"][0]["table"]["columns"] == ["Region", "Amount"]
-    assert doc["chunks"][0]["table"]["rows"] == [["North", "120"], ["South", "80"]]
+    assert doc["chunks"][0]["table"]["columns"] == ["Region;\nName", "Amount"]
+    assert doc["chunks"][0]["table"]["rows"] == [["North", "120"], [None, None], ["South", "80"]]
+    assert doc["chunks"][0]["locator"] == {"section": "table", "rowStart": 5, "rowEnd": 7}

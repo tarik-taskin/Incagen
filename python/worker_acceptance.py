@@ -51,8 +51,8 @@ def check_case(data, file_name, sheet, aggregation, expected, expected_rows):
 def main():
     """CSV boş satırını ve XLSX seçili çalışma sayfasını ayrı bağımsız vakalarla doğrula."""
     check_case(b"Channel,Amount\nWeb,0.10\n\nStore,0.20\n", "worker.csv", None, "sum", 0.3, [2, 4])
-    spaced = "\ufeff \t\r\n\u00a0\r\nRegion;Amount\r\nNorth;120\r\n  \r\nSouth;80\r\n"
-    check_case(spaced.encode("utf-8"), "spaced.csv", None, "sum", 200, [4, 6])
+    spaced = '\ufeff \t\r\u00a0\r"Region;\rName";\u0085Amount\u0085\rNorth;120\r  \rSouth;80\r'
+    check_case(spaced.encode("utf-8"), "spaced.csv", None, "sum", 200, [5, 7])
     workbook = Workbook()
     workbook.active.title = "Excluded"
     workbook.active.append(["Channel", "Amount"])

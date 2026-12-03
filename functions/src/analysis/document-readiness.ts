@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { DocumentChunk, ParsedDocument, SourceLocator } from "../contracts";
 import { ANALYSIS_OBJECTIVE_MAX_LENGTH } from "../contracts";
-import { ANALYSIS_PACKET_LIMITS, parsedDocumentSchema } from "./input-packet";
+import { ANALYSIS_PACKET_LIMITS, parsedDocumentsSchema } from "./input-packet";
 
 export type MultiDocumentReadinessStatus =
   | "tabular-ready"
@@ -12,7 +12,7 @@ export type MultiDocumentReadinessStatus =
 export interface OcrCandidate {
   sourceId: string;
   fileName: string;
-  chunkId: string;
+  chunkId: string | null;
   locator: SourceLocator;
   reason: "image-source" | "no-text-layer";
 }
@@ -51,11 +51,20 @@ export interface BudgetedSelectionResult {
 }
 
 const OCR_WARNING_PATTERN = /ocr|metin katmanı|taranmış|görsel olarak|no text layer|scanned/i;
+const OCR_PAGE_PATTERN = /^Sayfa ([1-9]\d*): metin bulunamadı;/i;
 const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+// Sıralama için vurgu ve harekeleri katlar. Kaynak ve hedef metnini değiştirmez.
+function foldTerms(text: string) {
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/\p{Script=Latin}\p{M}*/gu, letter => letter.normalize("NFD").replace(/\p{M}/gu, ""))
+    .replace(/ı/g, "i")
+    .replace(/[\u064b-\u0652\u0670]/g, "");
+}
 
 // Hedef metnini Türkçe, İngilizce, Almanca, İspanyolca, Çince ve Arapça için deterministik anahtar kelimelere ayırır.
 export function tokenizeObjective(text: string): string[] {
-  const normalized = text.normalize("NFKC").toLowerCase();
+  const normalized = foldTerms(text);
   const tokens = new Set<string>();
   for (const match of normalized.matchAll(/[\p{L}\p{N}]{2,}/gu)) {
     const word = match[0];
@@ -74,10 +83,10 @@ function scoreChunk(chunk: DocumentChunk, terms: readonly string[]): number {
   if (terms.length === 0) return 0;
   let haystack = "";
   if (chunk.kind === "text" && chunk.text) {
-    haystack = chunk.text.normalize("NFKC").toLowerCase();
+    haystack = foldTerms(chunk.text);
   } else if (chunk.kind === "table" && chunk.table) {
     const sampleRows = chunk.table.rows.slice(0, 5).map(row => row.map(cell => String(cell ?? "")).join(" ")).join(" ");
-    haystack = `${chunk.table.columns.join(" ")} ${sampleRows}`.normalize("NFKC").toLowerCase();
+    haystack = foldTerms(`${chunk.table.columns.join(" ")} ${sampleRows}`);
   }
   if (!haystack) return 0;
   let score = 0;
@@ -89,7 +98,7 @@ function scoreChunk(chunk: DocumentChunk, terms: readonly string[]): number {
 
 // Hazırlanan çoklu belge paketini tablo, metin ve OCR gereksinimi açısından değerlendirir; model çağrısı yapmaz.
 export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[]): DocumentReadinessReport {
-  const documents = z.array(parsedDocumentSchema).min(1).max(ANALYSIS_PACKET_LIMITS.documents).parse(rawDocuments);
+  const documents = parsedDocumentsSchema.parse(rawDocuments);
   const tabularDocumentIds: string[] = [];
   const narrativeDocumentIds: string[] = [];
   const ocrCandidates: OcrCandidate[] = [];
@@ -100,7 +109,8 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
   for (const doc of documents) {
     let hasTable = false;
     let hasText = false;
-    const hasOcrWarning = doc.warnings.some(warning => OCR_WARNING_PATTERN.test(warning));
+    const imagePages = new Set<number>();
+    let hasImage = false;
 
     for (const chunk of doc.chunks) {
       if (chunk.kind === "table") {
@@ -111,6 +121,8 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
         hasText = true;
       } else if (chunk.kind === "image") {
         imageChunks += 1;
+        hasImage = true;
+        if (chunk.locator.page !== undefined) imagePages.add(chunk.locator.page);
         ocrCandidates.push({
           sourceId: doc.sourceId,
           fileName: doc.fileName,
@@ -121,20 +133,25 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
       }
     }
 
-    if (hasTable && (doc.extension === "csv" || doc.extension === "xlsx")) {
+    if (hasTable && (doc.extension === "csv" || doc.extension === "tsv" || doc.extension === "xlsx")) {
       tabularDocumentIds.push(doc.sourceId);
     }
     if (hasText) {
       narrativeDocumentIds.push(doc.sourceId);
     }
-    if (hasOcrWarning && !ocrCandidates.some(candidate => candidate.sourceId === doc.sourceId)) {
-      ocrCandidates.push({
-        sourceId: doc.sourceId,
-        fileName: doc.fileName,
-        chunkId: doc.chunks[0].id,
-        locator: doc.chunks[0].locator,
-        reason: "no-text-layer",
-      });
+    if (doc.extension === "pdf") {
+      const warnedPages = new Set(doc.warnings.map(warning => Number(OCR_PAGE_PATTERN.exec(warning)?.[1]))
+        .filter(page => Number.isSafeInteger(page) && page <= (doc.metadata.pages ?? Infinity)));
+      for (const page of warnedPages) {
+        if (!imagePages.has(page)) ocrCandidates.push({
+          sourceId: doc.sourceId, fileName: doc.fileName, chunkId: null, locator: { page }, reason: "no-text-layer",
+        });
+      }
+      if (!hasImage && !warnedPages.size && doc.warnings.some(warning => OCR_WARNING_PATTERN.test(warning))) {
+        ocrCandidates.push({
+          sourceId: doc.sourceId, fileName: doc.fileName, chunkId: null, locator: {}, reason: "no-text-layer",
+        });
+      }
     }
   }
 
@@ -182,7 +199,7 @@ export function selectBudgetedChunks(
   rawObjective: string,
   byteBudget: number = ANALYSIS_PACKET_LIMITS.utf8Bytes,
 ): BudgetedSelectionResult {
-  const documents = z.array(parsedDocumentSchema).min(1).max(ANALYSIS_PACKET_LIMITS.documents).parse(rawDocuments);
+  const documents = parsedDocumentsSchema.parse(rawDocuments);
   const objective = z.string().trim().min(1).max(ANALYSIS_OBJECTIVE_MAX_LENGTH).parse(rawObjective);
   const budget = z.number().int().min(128).max(ANALYSIS_PACKET_LIMITS.utf8Bytes).parse(byteBudget);
   const terms = tokenizeObjective(objective);
@@ -194,54 +211,53 @@ export function selectBudgetedChunks(
     chunk: DocumentChunk;
     score: number;
     chunkBytes: number;
-    primaryForDoc: boolean;
   }
 
   const docShellBytes = documents.map(doc => {
     const shell = { ...doc, chunks: [] };
-    return Buffer.byteLength(JSON.stringify(shell), "utf8") + 2;
+    return Buffer.byteLength(JSON.stringify(shell), "utf8");
   });
 
-  const candidates: Candidate[] = [];
-  for (const [docIndex, doc] of documents.entries()) {
-    const scored = doc.chunks.map((chunk, chunkIndex) => ({
+  const candidates: Candidate[] = documents.flatMap((doc, docIndex) =>
+    doc.chunks.map((chunk, chunkIndex) => ({
       docIndex,
       chunkIndex,
       doc,
       chunk,
       score: scoreChunk(chunk, terms),
-      chunkBytes: Buffer.byteLength(JSON.stringify(chunk), "utf8") + 1,
-      primaryForDoc: false,
-    }));
-    // Her belgenin en ilgili parçasını ilk tura işaretleyerek tek belgenin tüm bütçeyi yutmasını engeller.
-    let bestIdx = 0;
-    for (let i = 1; i < scored.length; i += 1) {
-      if (scored[i].score > scored[bestIdx].score) bestIdx = i;
-    }
-    if (scored.length > 0) scored[bestIdx].primaryForDoc = true;
-    candidates.push(...scored);
-  }
+      chunkBytes: Buffer.byteLength(JSON.stringify(chunk), "utf8"),
+    })));
 
   candidates.sort((a, b) => {
-    if (a.primaryForDoc !== b.primaryForDoc) return a.primaryForDoc ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
     if (a.docIndex !== b.docIndex) return a.docIndex - b.docIndex;
     return a.chunkIndex - b.chunkIndex;
   });
 
   const selectedByDoc = new Map<number, Candidate[]>();
+  const selected = new Set<Candidate>();
   const omittedChunks: OmittedChunkRef[] = [];
   let runningBytes = 2; // dış dizi []
 
+  // İlk parçada boş belge kabuğu, ek parçada ise yalnız virgül gerekir.
+  function trySelect(candidate: Candidate) {
+    const list = selectedByDoc.get(candidate.docIndex);
+    const overhead = list ? 1 : docShellBytes[candidate.docIndex] + Number(selectedByDoc.size > 0);
+    const delta = overhead + candidate.chunkBytes;
+    if (runningBytes + delta > budget) return false;
+    if (list) list.push(candidate);
+    else selectedByDoc.set(candidate.docIndex, [candidate]);
+    selected.add(candidate);
+    runningBytes += delta;
+    return true;
+  }
+
+  // En yüksek puanlı parçası sığmayan belge, daha küçük bir parçayla da temsil edilebilir.
   for (const candidate of candidates) {
-    const hasDoc = selectedByDoc.has(candidate.docIndex);
-    const delta = (hasDoc ? 0 : docShellBytes[candidate.docIndex]) + candidate.chunkBytes;
-    if (runningBytes + delta <= budget) {
-      const list = selectedByDoc.get(candidate.docIndex) ?? [];
-      list.push(candidate);
-      selectedByDoc.set(candidate.docIndex, list);
-      runningBytes += delta;
-    } else {
+    if (!selectedByDoc.has(candidate.docIndex)) trySelect(candidate);
+  }
+  for (const candidate of candidates) {
+    if (!selected.has(candidate) && !trySelect(candidate)) {
       omittedChunks.push({
         sourceId: candidate.doc.sourceId,
         fileName: candidate.doc.fileName,
@@ -262,7 +278,7 @@ export function selectBudgetedChunks(
     });
   }
 
-  const usedBytes = Buffer.byteLength(JSON.stringify(selectedDocuments), "utf8");
+  const usedBytes = runningBytes;
   const limitations: string[] = [];
   if (omittedChunks.length > 0) {
     limitations.push(`${omittedChunks.length} bölüm bayt bütçesi nedeniyle bu paket kapsamı dışında bırakıldı; dışlanan konumlar ayrı listelenmiştir.`);

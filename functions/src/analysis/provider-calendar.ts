@@ -1,4 +1,5 @@
 const providerCalendar = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" });
+export const providerBackoffPath = "internalAnalysisQuotas/provider-backoff";
 
 // Gemini teşhisleri ve analiz denemeleri aynı sağlayıcı takvimini kullanır.
 export function geminiQuotaDay(now: number) {
