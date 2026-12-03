@@ -51,6 +51,7 @@ export function inspectEvidence(directory, expectedCommit) {
     : pendingReviews > 0 ? "pending" : "approved";
   return {
     status: evidence.status,
+    ...(evidence.stopped ? { stopped: evidence.stopped } : {}),
     mechanicalVerified: evidence.verified,
     mode: evidence.mode ?? evidence.readOnlySummary?.mode ?? null,
     ...(evidence.route ? { route: evidence.route } : {}),

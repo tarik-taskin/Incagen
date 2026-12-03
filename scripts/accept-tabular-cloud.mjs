@@ -367,6 +367,15 @@ export function expectedAcceptanceCases(mode) {
   throw new Error(`Bilinmeyen kabul modu: ${String(mode)}`);
 }
 
+// Bilinen XLSX engelini önce sınar; dosya ve raporların tarihsel vaka kimliklerini korur.
+export function scheduledAcceptanceCases(mode) {
+  const cases = expectedAcceptanceCases(mode);
+  if (mode !== "full") return cases;
+  const priority = cases.find(spec => spec.locale === "en" && spec.format === "xlsx");
+  assert.ok(priority, "İngilizce XLSX kabul vakası eksik.");
+  return [priority, ...cases.filter(spec => spec !== priority)];
+}
+
 // Geçerli ISO-8601 inceleme tarihini takvim sınırlarıyla (ör. 2026-02-30 hariç) doğrular.
 function isValidIsoReviewTimestamp(value) {
   if (typeof value !== "string" || value.trim() !== value) return false;
@@ -597,6 +606,44 @@ function claimEvidenceFile(fileName, reservedFiles) {
   return true;
 }
 
+// Duran koşuda yalnız beklenen vakalara bağlı kayıtları ve tanımlı hata kodlarını gösterir.
+function summarizeStoppedAcceptance(acceptance, runs, expectedCases, expectedCommit) {
+  if (acceptance.status !== "failed" || expectedCases.length === 0
+    || typeof acceptance.gitCommit !== "string" || !GIT_SHA.test(acceptance.gitCommit)
+    || (expectedCommit !== undefined && expectedCommit !== acceptance.gitCommit)
+    || !["verified", "unverified", "none-created"].includes(acceptance.cleanup)
+    || acceptance.caseCount !== expectedCases.length || !Array.isArray(acceptance.reports)
+    || !Array.isArray(runs) || runs.length !== acceptance.reports.length || runs.length > expectedCases.length) return null;
+
+  const byRunId = new Map(runs.map(run => [run?.runId, run]));
+  if (byRunId.size !== runs.length) return null;
+  const expected = new Map(expectedCases.map(spec => [spec.caseId, spec]));
+  const seen = new Set();
+  const cases = [];
+  for (const report of acceptance.reports) {
+    const spec = expected.get(report?.caseId);
+    const run = byRunId.get(report?.runId);
+    if (!spec || seen.has(spec.caseId) || !run || typeof run.runId !== "string" || !run.runId
+      || run.gitCommit !== acceptance.gitCommit || report.gitCommit !== acceptance.gitCommit
+      || run.caseId !== spec.caseId || run.locale !== spec.locale || report.locale !== spec.locale
+      || run.format !== spec.format || report.format !== spec.format || run.status !== report.status
+      || !["completed", "failed"].includes(run.status)
+      || typeof run.sourceSha256 !== "string" || !SHA256_HEX.test(run.sourceSha256) || report.sourceSha256 !== run.sourceSha256) return null;
+    seen.add(spec.caseId);
+    const failure = run.status === "failed" && run.error === report.failure
+      && (analysisFailures.has(run.error) || ["acceptance-validation", "acceptance-request"].includes(run.error)) ? run.error : null;
+    const validationReason = failure === "validation" && run.validationReason === report.validationReason
+      && NARRATIVE_REJECTION_REASONS.has(run.validationReason) ? run.validationReason : null;
+    cases.push({ ...spec, status: run.status, ...(failure && { failure }), ...(validationReason && { validationReason }) });
+  }
+
+  const completed = cases.filter(item => item.status === "completed").length;
+  if (completed !== acceptance.completedReportCount) return null;
+  return { gitCommit: acceptance.gitCommit, mode: acceptance.mode, reportedCleanup: acceptance.cleanup,
+    expected: expectedCases.length, recordedCompleted: completed, recordedFailed: cases.length - completed,
+    unrecorded: expectedCases.length - cases.length, cases };
+}
+
 // Koşuyu çevrimdışı doğrular. Bekleyen veya reddedilen insan kararı mekanik bütünlük hatası değildir.
 export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
   const root = resolve(outputDirectory);
@@ -643,6 +690,7 @@ export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
   catch (error) { return failed(error.message); }
   const expectedCases = expectedAcceptanceCases(acceptance.mode);
   const expectedCount = expectedCases.length;
+  const stopped = summarizeStoppedAcceptance(acceptance, runs, expectedCases, options.expectedCommit);
   const errors = [];
   const verifiedReports = [];
   const reviews = [];
@@ -658,7 +706,7 @@ export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
   if (!Array.isArray(acceptance.reports) || acceptance.reports.length !== expectedCount
     || !Array.isArray(runs) || runs.length !== expectedCount) {
     errors.push("Rapor ve koşu kayıtlarının sayısı koşu moduyla uyuşmuyor.");
-    return { ...failed(errors[0]), errors };
+    return { ...failed(errors[0]), errors, ...(stopped ? { stopped } : {}) };
   }
 
   const runById = new Map(runs.map(run => [run?.runId, run]));
@@ -723,6 +771,7 @@ export function verifyAcceptanceEvidence(outputDirectory, options = {}) {
   const verified = errors.length === 0;
   return {
     verified,
+    ...(stopped ? { stopped } : {}),
     status: verified ? "verified" : "failed",
     legacy: false,
     gitCommit: commitIsValid ? acceptance.gitCommit : null,
@@ -977,7 +1026,7 @@ async function main(args) {
   const outputDirectory = journal.path.replace(/\.json$/, "-evidence");
   mkdirSync(outputDirectory, { mode: 0o700 });
   const closed = mode === "closed";
-  const cases = closed ? closedFormats.map(format => ({ locale: "tr", format })) : expectedAcceptanceCases(mode);
+  const cases = closed ? closedFormats.map(format => ({ locale: "tr", format })) : scheduledAcceptanceCases(mode);
   const closedChecks = closed ? [] : undefined;
   let failure, isolationAccount;
   const browserAccounts = new Map();

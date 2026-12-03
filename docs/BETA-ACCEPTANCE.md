@@ -79,6 +79,8 @@ Mekanik kabul (`acceptance.json`) yalnız yapısal/sayısal/kaynak hash doğrulu
 
 ### İlk oturum sentetik doğrulama sırası, geri kapatma ve durma kriterleri
 
+3 Aralık `be00910` canlı koşusunda İngilizce XLSX vakası `translated-worksheet` nedeniyle durdu. Yeni tam koşuda bu vaka, mevcut kimliğiyle ilk sırada çalışır. Türkçe CSV smoke koşusu ve altı dilin vaka kimlikleri korunur.
+
 Kapalı backend için [dar kapsamlı yayın ve sürüm kanıtı](DEVELOPMENT.md#kapalı-analiz-backend-yayını) kullanılabilir. Cloud Run/Functions metadata denetimi ve sentetik kapalı mod kabulü, gerçek Gemini ve kohort onayından ayrı kaydedilir.
 
 **Geri kapatma doğrulama sırası (üretim acil kapatma / açık davetli moddan kapalı moda dönüş):**

@@ -19,6 +19,7 @@ import {
   parseAcceptanceArgs,
   prepareAcceptanceRun,
   resolveAcceptanceGitCommit,
+  scheduledAcceptanceCases,
   syntheticQuotaPlan,
   verifySyntheticQuotaCapacity,
   usageRecord,
@@ -38,6 +39,60 @@ import { writePrivateJson } from "./acceptance-resources.mjs";
 import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
 const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
+
+test("runs the English XLSX gate first without changing canonical case identities or smoke format", () => {
+  const expected = expectedAcceptanceCases("full");
+  const scheduled = scheduledAcceptanceCases("full");
+  assert.deepEqual(scheduled[0], { caseId: "full:2:en:synthetic-service-xlsx-v1", locale: "en", format: "xlsx" });
+  assert.deepEqual(new Set(scheduled), new Set(expected));
+  assert.equal(scheduled.length, expected.length);
+  assert.deepEqual(scheduledAcceptanceCases("smoke"), expectedAcceptanceCases("smoke"));
+});
+
+test("diagnoses a stopped XLSX case without treating recorded progress as approval evidence", t => {
+  const directory = mkdtempSync(join(tmpdir(), "incagen-stopped-evidence-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const gitCommit = "a".repeat(40);
+  const [en, tr] = scheduledAcceptanceCases("full");
+  const binding = (spec, runId) => ({ ...spec, runId, gitCommit, sourceSha256: "f".repeat(64) });
+  const completed = binding(tr, "completed");
+  const failed = binding(en, "stopped");
+  const results = [
+    { ...completed, status: "completed" },
+    { ...failed, status: "failed", error: "validation", validationReason: "translated-worksheet" },
+  ];
+  const reports = [
+    { ...completed, status: "completed" },
+    { ...failed, status: "failed", failure: "validation", validationReason: "translated-worksheet" },
+  ];
+  const { acceptance } = finalizeAcceptanceEvidence({
+    outputDirectory: directory, mode: "full", gitCommit, failure: new Error("synthetic failure"), results, reports,
+    cleanupStatus: "verified", synthetic: true,
+  });
+  const report = inspectEvidence(directory, gitCommit);
+  assert.equal(report.mechanicalVerified, false);
+  assert.equal(report.evidenceReady, false);
+  assert.deepEqual(report.stopped, {
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedCompleted: 1, recordedFailed: 1, unrecorded: 4,
+    cases: [
+      { ...tr, status: "completed" },
+      { ...en, status: "failed", failure: "validation", validationReason: "translated-worksheet" },
+    ],
+  });
+  assert.equal(inspectEvidence(directory, "b".repeat(40)).stopped, undefined);
+
+  const path = join(directory, "acceptance.json");
+  for (const altered of [
+    { ...acceptance, completedReportCount: 2 },
+    { ...acceptance, reports: [reports[0], reports[0]] },
+    { ...acceptance, reports: [reports[0], { ...reports[1], sourceSha256: "a".repeat(64) }] },
+  ]) {
+    writePrivateJson(path, altered);
+    assert.equal(inspectEvidence(directory, gitCommit).stopped, undefined);
+  }
+  writePrivateJson(path, { ...acceptance, reports: [reports[0], { ...reports[1], validationReason: "arbitrary provider output" }] });
+  assert.deepEqual(inspectEvidence(directory, gitCommit).stopped.cases[1], { ...en, status: "failed", failure: "validation" });
+});
 
 test("keeps the production synthetic grant and CLI fixture aligned for both formats", async () => {
   const { trialFixtures, assertSyntheticSource } = requireFunctions("./lib/analysis/tabular-acceptance");

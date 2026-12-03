@@ -189,6 +189,8 @@ Araç, her çağrılışta `.incagen-local/` altında ayrı temizlik günlüğü
 
 #### Yerel beta kanıtını kontrol etme
 
+Duran bir koşuda `stopped` alanı kaydedilmiş tamamlanan, başarısız ve henüz kaydı bulunmayan vakaları gösterir. Red nedeni yalnız izinli sabit kodlardan aktarılır. Bu durumda mekanik kabul başarısız kalır.
+
 Kanıt JSON dosyaları en çok 1 MiB ve geçerli UTF-8 olmalıdır. Özet ve bulguların fiziksel satırları, referans verilen metriklerin dayanaklarıyla eşleşir. Canlı ve çevrimdışı kabul aynı sentetik cevap anahtarıyla kayıt sayısını, toplamı veya ortalamayı, grup hesaplarını, birimi, fiziksel satırları ve grafik bağını doğrular. Ölçüm durumu aynı vaka kimliğine bağlıdır. Önceki kapalı kayıtlar okunabilir. İki format kontrolünün kanıtı yalnız `closedChecks` bulunan koşularda görünür.
 
 ```bash
