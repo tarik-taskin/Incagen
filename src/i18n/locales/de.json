@@ -1,4 +1,5 @@
 {
+  "Arşiv listesi indirilemedi. Yeniden deneyin.": "Die Archivliste konnte nicht heruntergeladen werden. Versuchen Sie es erneut.",
   " Kalanları yeniden deneyebilirsiniz.": " Die übrigen Einträge können erneut versucht werden.",
   " için diğer işlemler": " weitere Aktionen",
   " işlemleri": " Aktionen",
@@ -1257,7 +1258,6 @@
   "Bugün {0}/{1} kullanıldı": "Heute genutzt: {0}/{1}",
   "Önceki çalışmanın işletme ve hedef bilgisi aktarıldı. Yeni belgelerinizi seçebilirsiniz.": "Unternehmen und Ziel der vorherigen Analyse wurden übernommen. Sie können nun neue Dokumente auswählen.",
   "Bugün kullanılan: {0} / {1} · Kalan: {2}": "Heute genutzt: {0} / {1} · Verbleibend: {2}",
-  "Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.": "Tageskontingente werden um Mitternacht nach dem Istanbuler Kalendertag zurückgesetzt.",
   "Çalışma alanı özeti": "Arbeitsbereich-Übersicht",
   "Veri ve kota durumu": "Daten- und Kontingentstatus",
   "Kayıtlı analizleriniz yalnızca hesabınıza özeldir; dilediğiniz zaman geçmişten yönetebilirsiniz.": "Ihre gespeicherten Analysen sind nur für Ihr Konto sichtbar und jederzeit im Verlauf verwaltbar.",

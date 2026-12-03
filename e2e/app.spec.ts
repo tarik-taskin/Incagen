@@ -57,6 +57,8 @@ test("landing, Premium ve geri dönüş akışı tarayıcı geçmişini doğru y
   const navigation = getAppNavigation(page);
   await navigation.getByRole("link", { name: "Plan" }).click();
   await expect(page.getByRole("heading", { name: "Planınızı ve sınırlarınızı görün" })).toBeVisible();
+  await expect(page.getByText("Bugün kullanılan: 0 / 2 · Kalan: 2")).toBeVisible();
+  await expect(page.getByText(/İstanbul takvim gününe göre/)).toHaveCount(0);
   await expect(page.getByText("AI analiz katmanı")).toHaveCount(0);
   await expect(page.locator("dl").getByRole("definition").filter({ hasText: /High$/ })).toBeVisible();
   await expect(page.locator("dl").getByRole("definition").filter({ hasText: /Standard$/ })).toBeVisible();

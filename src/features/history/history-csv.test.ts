@@ -48,4 +48,13 @@ describe("buildHistoryCsv", () => {
     expect(csv).toContain(`"'=HYPERLINK(""https://evil.example"",""tıkla"")","'+Atlas, ""Kuzey"""`);
     expect(csv).toContain(`"'@SUM(A1:A2)\nSatır 2"`);
   });
+
+  it("önek öncesindeki boşlukları korur ve geçersiz tarihi boş bırakır", () => {
+    const csv = buildHistoryCsv([makeAnalysis({
+      title: " \u200e＝1", business: "\u00a0-2", objective: "Özgün hedef", createdAt: 1e18,
+    })]);
+    expect(csv).toContain("' \u200e＝1,'\u00a0-2,");
+    expect(csv).toContain(",,1,Özgün hedef");
+    expect(csv).not.toContain("Invalid Date");
+  });
 });

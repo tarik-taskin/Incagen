@@ -2,7 +2,7 @@ import type { Analysis } from "../../../functions/src/contracts";
 import { analysisDisplayStatus } from "../reports/analysis-status";
 import { localeTag, t } from "../../i18n/runtime";
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX = /^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠\t\r\n]/u;
 
 // RFC 4180 uyumlu kaçış uygular ve elektronik tablo formül enjeksiyonunu (CSV injection) etkisizleştirir.
 function escapeCsvCell(value: string) {
@@ -33,9 +33,8 @@ export function buildHistoryCsv(rows: readonly Analysis[], now = Date.now(), loc
 
   const lines = rows.map(analysis => {
     const statusLabel = t(analysisDisplayStatus(analysis, now).label);
-    const createdAt = Number.isFinite(analysis.createdAt)
-      ? new Date(analysis.createdAt).toLocaleString(locale)
-      : "";
+    const date = new Date(analysis.createdAt);
+    const createdAt = Number.isFinite(analysis.createdAt) && Number.isFinite(date.getTime()) ? date.toLocaleString(locale) : "";
     const fileCount = analysisDocumentCount(analysis);
     return [
       analysis.title ?? "",

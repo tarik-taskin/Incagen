@@ -4,6 +4,7 @@ import type { DocumentCategory, Report } from "../../functions/src/contracts";
 import { formatFileSize } from "../features/files/file-rules";
 import { downloadBlob } from "../features/reports/download-blob";
 import { createPreparedSummaryMarkdown } from "../features/reports/prepared-summary";
+import { createSourceSearch } from "../features/reports/source-search";
 import { localeTag, t, useLocale } from "../i18n/runtime";
 import { Button } from "./ui/button";
 
@@ -17,14 +18,17 @@ interface PreparedDocumentsProps {
 // Kapsam ve uyarıları görünür tutar; çoklu belgede kategori filtresi, arama ve yerel Markdown özet dışa aktarımı sunar.
 export function PreparedDocuments({ report, title, business, objective }: PreparedDocumentsProps) {
   useLocale();
-  const number = (value: number) => value.toLocaleString(localeTag());
+  const locale = localeTag();
+  const number = (value: number) => value.toLocaleString(locale);
   const [selectedCategory, setSelectedCategory] = useState<"all" | DocumentCategory>("all");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  const lastAction = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -45,18 +49,15 @@ export function PreparedDocuments({ report, title, business, objective }: Prepar
     [report.sources],
   );
 
-  const visibleSources = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase(localeTag());
-    return report.sources.filter(source => {
-      if (selectedCategory !== "all" && source.category !== selectedCategory) return false;
-      if (!needle) return true;
-      return source.name.toLocaleLowerCase(localeTag()).includes(needle)
-        || source.detectedMime.toLocaleLowerCase(localeTag()).includes(needle);
-    });
-  }, [report.sources, selectedCategory, query]);
+  const search = createSourceSearch(query, locale);
+  const visibleSources = report.sources.filter(source =>
+    (selectedCategory === "all" || source.category === selectedCategory)
+    && (search.includes(source.name) || search.includes(source.detectedMime)));
 
   // Doğrulanmış hazırlık manifestini yerel Markdown dosyası olarak indirir.
   function downloadSummary() {
+    lastAction.current += 1;
+    setCopied(false);
     setActionError("");
     try {
       const markdown = createPreparedSummaryMarkdown({ report, title, business, objective });
@@ -70,12 +71,17 @@ export function PreparedDocuments({ report, title, business, objective }: Prepar
 
   // Doğrulanmış hazırlık manifestini panoya kopyalar.
   async function copySummary() {
+    if (copying) return;
+    const action = ++lastAction.current;
+    setCopying(true);
+    setCopied(false);
+    setStatusMessage("");
     setActionError("");
     try {
       const markdown = createPreparedSummaryMarkdown({ report, title, business, objective });
       if (!navigator.clipboard?.writeText) throw new Error("clipboard-unavailable");
       await navigator.clipboard.writeText(markdown);
-      if (!mounted.current) return;
+      if (!mounted.current || lastAction.current !== action) return;
       setCopied(true);
       setStatusMessage("Hazırlık özeti panoya kopyalandı.");
       if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -83,10 +89,10 @@ export function PreparedDocuments({ report, title, business, objective }: Prepar
         if (mounted.current) setCopied(false);
       }, 2500);
     } catch {
-      if (!mounted.current) return;
-      setCopied(false);
-      setStatusMessage("");
+      if (!mounted.current || lastAction.current !== action) return;
       setActionError("Hazırlık özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.");
+    } finally {
+      if (mounted.current) setCopying(false);
     }
   }
 
@@ -105,7 +111,7 @@ export function PreparedDocuments({ report, title, business, objective }: Prepar
             <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {t("Özeti indir (.md)")}
           </Button>
-          <Button type="button" variant="outline" size="sm" className="min-h-9 gap-1.5 rounded-xl" onClick={() => { void copySummary(); }}>
+          <Button type="button" variant="outline" size="sm" className="min-h-9 gap-1.5 rounded-xl" disabled={copying} onClick={() => { void copySummary(); }}>
             {copied ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
             {copied ? t("Kopyalandı") : t("Özeti kopyala")}
           </Button>

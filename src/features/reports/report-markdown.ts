@@ -1,16 +1,8 @@
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import { languages, translateForLocale } from "../../i18n/runtime";
+import { markdownLiteral as literal } from "./markdown-literal";
 import type { Evidence } from "./source-dialog";
 import { matchesEvidence } from "./source-view";
-
-// Belge adlarını ve rapor metnini bağlantı, HTML veya Markdown komutu olarak yorumlatmaz.
-function literal(value: string) {
-  const line = value.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim();
-  if (!line) return "—";
-  const ticks = (line.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
-  const fence = "`".repeat(ticks + 1);
-  return fence + " " + line + " " + fence;
-}
 
 // Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
 export function createReportMarkdown({ result, sources, scope, locale }: AiArtifact) {

@@ -1,4 +1,5 @@
 {
+  "Arşiv listesi indirilemedi. Yeniden deneyin.": "无法下载归档列表，请重试。",
   " Kalanları yeniden deneyebilirsiniz.": " 可重试其余项目。",
   " için diğer işlemler": " 更多操作",
   " işlemleri": " 操作",
@@ -1257,7 +1258,6 @@
   "Bugün {0}/{1} kullanıldı": "今日已用：{0}/{1}",
   "Önceki çalışmanın işletme ve hedef bilgisi aktarıldı. Yeni belgelerinizi seçebilirsiniz.": "已载入先前研究的企业与分析目标。现在可以选择新文档。",
   "Bugün kullanılan: {0} / {1} · Kalan: {2}": "今日已用：{0} / {1} · 剩余：{2}",
-  "Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.": "每日额度按伊斯坦布尔日历日午夜重置。",
   "Çalışma alanı özeti": "工作区摘要",
   "Veri ve kota durumu": "数据与额度状态",
   "Kayıtlı analizleriniz yalnızca hesabınıza özeldir; dilediğiniz zaman geçmişten yönetebilirsiniz.": "已保存的分析仅限您的账户访问，您随时可在历史记录中管理。",

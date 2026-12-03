@@ -88,7 +88,7 @@ export function HistoryPage() {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState<{ items: DeleteItem[]; bulk: boolean; opener: HTMLElement | null } | null>(null);
-  const [exportStatus, setExportStatus] = useState("");
+  const [exportStatus, setExportStatus] = useState<"downloaded" | "failed" | null>(null);
   const { progress, pendingIds, accountPending } = useWorkspaceDeletion();
   const [searchParams, setSearchParams] = useSearchParams();
   const view = parseHistoryView(searchParams);
@@ -214,9 +214,13 @@ export function HistoryPage() {
   // Görünür arşiv kayıtlarının meta verilerini yerel UTF-8 CSV dosyası olarak indirir.
   function exportVisibleHistory() {
     if (visibleRows.length === 0) return;
-    const csv = buildHistoryCsv(visibleRows, now, localeTag());
-    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "incagen-analysis-history.csv");
-    setExportStatus("Arşiv listesi CSV olarak indirildi.");
+    try {
+      const csv = buildHistoryCsv(visibleRows, now, localeTag());
+      downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "incagen-analysis-history.csv");
+      setExportStatus("downloaded");
+    } catch {
+      setExportStatus("failed");
+    }
   }
 
   return <section aria-labelledby="history-title" className="max-w-6xl">
@@ -241,7 +245,8 @@ export function HistoryPage() {
             {selectionMode ? <X className="h-4 w-4" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
             {selectionMode ? t("Seçimi bitir") : t("Seç ve sil")}
           </Button>
-          {exportStatus && <span role="status" className="sr-only">{t(exportStatus)}</span>}
+          {exportStatus === "downloaded" && <span role="status" className="sr-only">{t("Arşiv listesi CSV olarak indirildi.")}</span>}
+          {exportStatus === "failed" && <p role="alert" className="w-full text-sm text-red-700 dark:text-red-300">{t("Arşiv listesi indirilemedi. Yeniden deneyin.")}</p>}
         </div>}
       </div>
       {!loading && !error && rows.length > 0 && <div className="relative mt-8 flex flex-wrap items-center gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground"><span className="inline-flex items-center gap-2"><Layers3 className="h-4 w-4" aria-hidden="true" /> {summary.total.toLocaleString(localeTag())}  {t("kayıt")}</span><span className="hidden h-1 w-1 rounded-full bg-primary/30 sm:block" aria-hidden="true" /><span>{t("Arama, filtreleme ve toplu yönetim bir arada")}</span></div>}

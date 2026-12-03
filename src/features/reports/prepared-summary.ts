@@ -1,11 +1,7 @@
 import type { Report } from "../../../functions/src/contracts";
 import { formatFileSize } from "../files/file-rules";
 import { localeTag, t } from "../../i18n/runtime";
-
-// Tek satır Markdown alanlarında satır sonu veya başlık kırılmalarını önler.
-function inline(value: string) {
-  return value.replace(/\r?\n+/g, " ").trim();
-}
+import { markdownLiteral } from "./markdown-literal";
 
 export interface PreparedSummaryInput {
   report: Report;
@@ -18,12 +14,12 @@ export interface PreparedSummaryInput {
 export function createPreparedSummaryMarkdown({ report, title, business, objective }: PreparedSummaryInput): string {
   const num = (value: number) => value.toLocaleString(localeTag());
   const lines: string[] = [
-    `# ${inline(title || t("Belgelerin içeriği ayrıştırıldı"))}`,
+    `# ${title?.trim() ? markdownLiteral(title) : t("Belgelerin içeriği ayrıştırıldı")}`,
     "",
   ];
 
-  if (business) lines.push(`- **${t("İşletme")}:** ${inline(business)}`);
-  if (objective) lines.push(`- **${t("Analiz hedefi")}:** ${inline(objective)}`);
+  if (business?.trim()) lines.push(`- **${t("İşletme")}:** ${markdownLiteral(business)}`);
+  if (objective?.trim()) lines.push(`- **${t("Analiz hedefi")}:** ${markdownLiteral(objective)}`);
   lines.push(
     `- **${t("Hazırlanan belge")}:** ${num(report.fileCount)}`,
     `- **${t("Toplam kaynak boyutu")}:** ${formatFileSize(report.totalBytes)}`,
@@ -45,16 +41,16 @@ export function createPreparedSummaryMarkdown({ report, title, business, objecti
     ].filter(Boolean).join(" · ");
 
     lines.push(
-      `### ${inline(source.name)}`,
+      `### ${markdownLiteral(source.name)}`,
       `- **${t("Kapsam")}:** ${details}`,
-      `- **${t("İçerik türü")}:** \`${inline(source.detectedMime)}\``,
+      `- **${t("İçerik türü")}:** ${markdownLiteral(source.detectedMime)}`,
       `- **${t("İçerik parçası")} / ${t("Ayrıştırılan karakter")}:** ${num(source.chunkCount)} / ${num(source.characterCount)}`,
       `- **SHA-256:** \`${source.sha256}\``,
     );
     if (source.warnings.length > 0) {
       lines.push(`- **${t("Okuma notları")}:**`);
       for (const warning of source.warnings) {
-        lines.push(`  - ${inline(t(warning))}`);
+        lines.push(`  - ${markdownLiteral(t(warning))}`);
       }
     }
     lines.push("");
@@ -63,7 +59,7 @@ export function createPreparedSummaryMarkdown({ report, title, business, objecti
   if (report.excludedSources && report.excludedSources.length > 0) {
     lines.push(`## ${t("Kapsam dışında kalan {0} belge", report.excludedSources.length)}`, "");
     for (const excluded of report.excludedSources) {
-      lines.push(`- **${inline(excluded.name)}** — ${inline(t(excluded.reason))}`);
+      lines.push(`- **${markdownLiteral(excluded.name)}** — ${markdownLiteral(t(excluded.reason))}`);
     }
     lines.push("");
   }

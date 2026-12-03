@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Report } from "../../functions/src/contracts";
+import { setLocale } from "../i18n/runtime";
 import { PreparedDocuments } from "./prepared-documents";
 
 const downloadBlobMock = vi.hoisted(() => vi.fn());
@@ -65,5 +66,42 @@ describe("PreparedDocuments", () => {
 
     await user.click(screen.getByRole("button", { name: "Özeti indir (.md)" }));
     expect(downloadBlobMock).toHaveBeenCalledWith(expect.objectContaining({ type: "text/markdown;charset=utf-8" }), "incagen-prepared-summary.md");
+  });
+
+  it("Unicode dosya adlarını bulur ve dil değişiminde aynı sorguyu yeniden değerlendirir", async () => {
+    const user = userEvent.setup();
+    const report = { ...MULTI_REPORT, sources: [{ ...MULTI_REPORT.sources[0], name: "ISIK-cafe\u0301.csv" }, MULTI_REPORT.sources[1]] };
+    render(<PreparedDocuments report={report} />);
+    const search = screen.getByRole("searchbox");
+    const list = screen.getByRole("list", { name: "Hazırlanan belgeler" });
+    await user.type(search, "café");
+    expect(within(list).getByText("ISIK-cafe\u0301.csv")).toBeVisible();
+    await user.clear(search);
+    await user.type(search, "isik");
+    expect(within(list).queryByText("ISIK-cafe\u0301.csv")).not.toBeInTheDocument();
+    try {
+      act(() => setLocale("en"));
+      expect(within(list).getByText("ISIK-cafe\u0301.csv")).toBeVisible();
+    } finally {
+      act(() => setLocale("tr"));
+    }
+  });
+
+  it("bekleyen panoyu tekilleştirir ve sonraki indirme mesajını korur", async () => {
+    const user = userEvent.setup();
+    let finishCopy!: () => void;
+    const copy = vi.spyOn(navigator.clipboard, "writeText")
+      .mockImplementationOnce(() => new Promise(resolve => { finishCopy = resolve; }));
+    render(<PreparedDocuments report={MULTI_REPORT} />);
+    const copyButton = screen.getByRole("button", { name: "Özeti kopyala" });
+    await user.click(copyButton);
+    expect(copyButton).toBeDisabled();
+    await user.click(copyButton);
+    expect(copy).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Özeti indir (.md)" }));
+    await act(async () => finishCopy());
+    expect(copyButton).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Hazırlık özeti indirildi.");
+    copy.mockRestore();
   });
 });

@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   loading: false,
   error: null as string | null,
   call: vi.fn(),
+  download: vi.fn(),
 }));
+
+vi.mock("../features/reports/download-blob", () => ({ downloadBlob: mocks.download }));
 
 vi.mock("../hooks/use-analyses", () => ({
   useAnalyses: () => ({
@@ -42,6 +45,19 @@ describe("HistoryPage - reaktif zaman aşımı ve yaşam döngüsü kabulü", ()
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("arşiv indirmesi başarısız olduğunda hata gösterir ve yeniden denemeyi kabul eder", () => {
+    mocks.rows = [{ id: "export-1", title: "Satış", business: "Atlas", status: "completed", createdAt: 1000, updatedAt: 1000 }];
+    mocks.download.mockReset().mockImplementationOnce(() => { throw new Error("download unavailable"); });
+    render(<MemoryRouter><WorkspaceDeletionProvider uid="test-user"><HistoryPage /></WorkspaceDeletionProvider></MemoryRouter>);
+    const download = screen.getByRole("button", { name: "Listeyi indir (.csv)" });
+    fireEvent.click(download);
+    expect(screen.getByRole("alert")).toHaveTextContent("Arşiv listesi indirilemedi. Yeniden deneyin.");
+    fireEvent.click(download);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Arşiv listesi CSV olarak indirildi.")).toBeInTheDocument();
+    expect(mocks.download).toHaveBeenCalledTimes(2);
   });
 
   it("açık geçmiş ekranında snapshot gelmeden lease dolduğunda etiket ve sayaçlar birlikte güncellenir", () => {

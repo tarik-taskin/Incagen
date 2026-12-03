@@ -50,12 +50,24 @@ describe("createPreparedSummaryMarkdown", () => {
       objective: "Gelir ve sunum özetini hazırla.",
       report: SAMPLE_REPORT,
     });
-    expect(md).toContain("# Q4 Değerlendirme");
+    expect(md).toContain("# ` Q4 Değerlendirme `");
     expect(md).toContain("Atlas A.Ş.");
     expect(md).toContain("q4-gelir.xlsx");
     expect(md).toContain("sunum.pdf");
     expect(md).toContain(`\`${"a".repeat(64)}\``);
     expect(md).toContain("Bazı sayfalarda metin katmanı bulunamadı.");
     expect(md).toContain("bozuk.zip");
+  });
+
+  it("başlık, dosya adı ve okuma notunda satır veya komut açmaz", () => {
+    const source = { ...SAMPLE_REPORT.sources[0], name: "<a>\r\n`dosya`", warnings: ["Not\u2028## Başlık"] };
+    const md = createPreparedSummaryMarkdown({
+      title: "\t\u2029 ", objective: "[İncele](adres)\rYeni satır",
+      report: { ...SAMPLE_REPORT, sources: [source] },
+    });
+    expect(md).toMatch(/^# Belgelerin içeriği ayrıştırıldı\n/);
+    expect(md).toContain("` [İncele](adres) Yeni satır `");
+    expect(md).toContain("### `` <a> `dosya` ``");
+    expect(md).toContain("  - ` Not ## Başlık `");
   });
 });

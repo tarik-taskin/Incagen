@@ -79,7 +79,6 @@ export function PlanPage() {
             </span>
           )}
         </div>
-        {quota.ready && <p className="mt-3 text-xs text-white/75">{t("Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.")}</p>}
       </div>
     </div>
 

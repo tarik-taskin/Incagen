@@ -1,4 +1,5 @@
 {
+  "Arşiv listesi indirilemedi. Yeniden deneyin.": "Could not download the archive list. Try again.",
   " Kalanları yeniden deneyebilirsiniz.": " You can retry the remaining items.",
   " için diğer işlemler": " more actions",
   " işlemleri": " actions",
@@ -1257,7 +1258,6 @@
   "Bugün {0}/{1} kullanıldı": "Used today: {0}/{1}",
   "Önceki çalışmanın işletme ve hedef bilgisi aktarıldı. Yeni belgelerinizi seçebilirsiniz.": "Business and objective from the previous study were carried over. You can now select new documents.",
   "Bugün kullanılan: {0} / {1} · Kalan: {2}": "Used today: {0} / {1} · Remaining: {2}",
-  "Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.": "Daily allowances reset at midnight according to the Istanbul calendar day.",
   "Çalışma alanı özeti": "Workspace summary",
   "Veri ve kota durumu": "Data and quota status",
   "Kayıtlı analizleriniz yalnızca hesabınıza özeldir; dilediğiniz zaman geçmişten yönetebilirsiniz.": "Your saved analyses are private to your account and can be managed from History at any time.",

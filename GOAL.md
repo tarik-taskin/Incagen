@@ -7,6 +7,25 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-03 — Furkan / Codex: TASK-0028, güvenilir kaynak ve beta teslimi (50 görev)
+
+- [x] Sahip: Furkan — Kullanıcı isteğiyle Plan kartındaki İstanbul takvimi açıklama satırını kaldır ve kota kartını doğrula.
+- [x] Sahip: Furkan — **1–4 · Hazırlık özeti.** (1) Başlık ve kapsamı güvenli Markdown metni yap. (2) Dosya adlarını ve notları aynı kuralla göster. (3) Satır ayırıcılarını ve boş başlığı işle. (4) Hazırlık ve canlı raporda ortak kaçış kuralını regresyonla doğrula.
+- [x] Sahip: Furkan — **5–8 · Belge keşfi.** (5) Dil değişince arama sonuçlarını yenile. (6) Aramayı Unicode yazım biçimlerine dayanıklı yap. (7) Pano isteği sürerken tekrar tıklamayı kilitle. (8) İndirme ile pano geri bildirimlerinin sırasını tarayıcı bileşeni testinde doğrula.
+- [x] Sahip: Furkan — **9–12 · Arşiv aktarımı.** (9) Boşluk ve kontrol karakterleriyle başlayan formül benzeri hücreleri düz metin yap. (10) Geçersiz eski tarihleri boş dışa aktar. (11) İndirme hatasını erişilebilir ve yerelleştirilmiş göster. (12) Formül, eski kayıt ve yeniden denemeyi sınayan regresyonları çalıştır.
+- [x] Sahip: Furkan — **13–16 · Belge bütçesi.** (13) JSON dizi ve nesne ek yükünü bayt hassasiyetinde hesapla. (14) Tam sınıra sığan UTF-8 parçayı koru. (15) Her belge için sınıra sığan ilk uygun parçaya fırsat ver. (16) Kaynak sırasını ve kapsam dışı konumları doğrula.
+- [x] Sahip: Furkan — **17–20 · Çoklu belge doğruluğu.** (17) Türkçe ve Arapça birleştirme işaretleriyle hedef eşleşmesini düzelt. (18) TSV tablo içeriğini hazırlık sınıflamasında tanı. (19) Metin katmanı uyarısına uygun kaynak konumu kullan. (20) Belge kimliği çakışmasını paket bağlamı kurulmadan yakala.
+- [x] Sahip: Furkan — **21–24 · Fiziksel CSV kaynağı.** (21) Tek CR ile biten satırlarda ayıracı başlıktan seç. (22) LF/CRLF ve tırnak içi satır sonu davranışını koru. (23) Python ve TypeScript testlerini aynı kaynak satırlarına bağla. (24) Kapalı kabul örneğinde ayraç, toplam ve kaynak eşliğini sınayacak kanıt oluştur.
+- [x] Sahip: Furkan — **25–28 · İnsan incelemesi dosyası.** (25) Rapor metninin tablo ve Markdown yapısını bozmamasını sağla. (26) Özet üretiminde okunan rapor baytlarını tekrar doğrula. (27) İnceleme komutunda boşluklu ve özel karakterli yolları doğru aktar. (28) Dosyayı özel izinle atomik güncelle.
+- [x] Sahip: Furkan — **29–32 · Operasyon kanıtı.** (29) Kaynak şablonu bulunmazsa envanter kontrolünü açıklanabilir tut. (30) Silme kuralı ve soft delete ölçümünü eksik metadata durumunda ayır. (31) Kural ve kanal eşleşmesinin yanlış olumlu sonuçlarını sınamaya al. (32) Güncel canlı gözlemle operatör kararlarını ayrı kaydet.
+- [x] Sahip: Furkan — **33–36 · Canlı kabul ön kontrolü.** (33) Depolanan kota sayacı ile uygulama kotasının eşliğini kontrol et. (34) Aktif sağlayıcı beklemesini yeni kabul hesabından önce kontrol et. (35) Okuma hatası ve eksik kayıt durumlarını ayrı doğrula. (36) Ön kontrolün modele veya yeni hesaba geçmediğini regresyonla kanıtla.
+- [x] Sahip: Furkan — **37–38 · Aday ve worker kaynak kanıtı.** Önceki aday `1f1420d` dört dal, beş kapalı Functions ucu, Cloud Run ve 85 dosyalı Netlify manifestinde eşleşti. [Quality](https://github.com/tarik-taskin/Incagen/actions/runs/46960413270). Yeni worker kaynak arşivi ve yerel izole CSV/XLSX kabulü doğrulandı.
+- [~] Sahip: Furkan — **39–40 · Kapalı yayın.** Cloud Build ve worker geçişi ile aynı adayın Netlify dosyalarını ve beş kapalı Firebase ucunu doğrula.
+- [x] Sahip: Furkan — **41–43 · Yerel kalite.** Lint ve iki derleme, 327 ön yüz, 215 Functions, 126 script, 57 Python ve 9 Python-rapor testi ile 19 Firebase entegrasyonu geçti.
+- [~] Sahip: Furkan — **44 · Tarayıcı kabulü.** Masaüstü ve mobil Chromium tüm akışları doğrula.
+- [~] Sahip: Furkan — **45–48 · Git ve üretim kanıtı.** (45) Farkı incele ve stage sonrasında sır taramasını çalıştır. (46) İlgili paketleri commit et ve dalları eşitle. (47) GitHub Quality sonucunu aday SHA ile eşleştir. (48) Kapalı mod CSV/XLSX kabulünü model çağrısı olmadan doğrula.
+- [~] Sahip: Furkan — **49–50 · Beta çıkışı.** (49) Aynı adayda tek gerçek sentetik rapor ve koşula bağlı altı dil, kullanım ve temizlik kanıtlarını doğrula. (50) İnsan incelemesi, bildirim teslimi, saklama ve kohort için kalan gerçek kararları kaydet.
+
 ### 2026-12-02 — Furkan / Codex: TASK-0027, sabit CSV/XLSX beta adayı
 
 - [x] Sahip: Furkan — 1–10. `2c1a8ef` için dört dal, Quality, 86 Netlify dosyası, 7 rota, kapalı 5 Firebase ucu ve worker doğrulandı. Tarihsel `c3666cf` tam kanıtı 6/6. Worker son CSV değişikliklerinden eski, canlı operasyon envanteri boş.

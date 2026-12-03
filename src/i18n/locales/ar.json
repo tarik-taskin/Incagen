@@ -1,4 +1,5 @@
 {
+  "Arşiv listesi indirilemedi. Yeniden deneyin.": "تعذر تنزيل قائمة الأرشيف. حاول مرة أخرى.",
   " Kalanları yeniden deneyebilirsiniz.": " يمكنك إعادة محاولة العناصر المتبقية.",
   " için diğer işlemler": " إجراءات أخرى",
   " işlemleri": " إجراءات",
@@ -1257,7 +1258,6 @@
   "Bugün {0}/{1} kullanıldı": "المستخدم اليوم: {0}/{1}",
   "Önceki çalışmanın işletme ve hedef bilgisi aktarıldı. Yeni belgelerinizi seçebilirsiniz.": "تم نقل بيانات النشاط التجاري والهدف من الدراسة السابقة. يمكنك الآن اختيار مستندات جديدة.",
   "Bugün kullanılan: {0} / {1} · Kalan: {2}": "المستخدم اليوم: {0} / {1} · المتبقي: {2}",
-  "Günlük haklar İstanbul takvim gününe göre gece yarısı yenilenir.": "تُعاد ضبط الحصص اليومية عند منتصف الليل وفق التقويم اليومي لإسطنبول.",
   "Çalışma alanı özeti": "ملخص مساحة العمل",
   "Veri ve kota durumu": "حالة البيانات والحصة",
   "Kayıtlı analizleriniz yalnızca hesabınıza özeldir; dilediğiniz zaman geçmişten yönetebilirsiniz.": "تحليلاتك المحفوظة خاصة بحسابك فقط ويمكنك إدارتها من السجل في أي وقت.",
