@@ -44,7 +44,7 @@ Yerel dosyalar seçiliyken veya işlem sürerken `beforeunload` dinleyicisi bağ
 
 Tarayıcı çevrimdışı bildirdiğinde çalışma alanında tek bir bağlantı notu görünür; yeniden çevrimiçi olunca kaldırılır. Bu sinyal backend sağlığı veya internete erişim garantisi değildir. Taslağı değiştirmez, iş başlatmaz, düğmeleri kalıcı engellemez ve otomatik yeniden deneme yapmaz. Hatalar mevcut servis yanıtlarıyla ayrı ele alınır.
 
-Tamamlanan hazırlıkta belge adları, kategorileri, boyutları, sayfa/çalışma sayfası/slayt bilgileri ve okuma uyarıları görünür. Birden fazla belge varsa kategori filtresi ve belge adı araması kullanılabilir. MIME, parça, karakter ve SHA-256 parmak izi “Teknik ayrıntılar” alanında gösterilir. OCR ve AI yorumu ayrı aşamalardır. Kısmi kapsam ve dışlanan belgeler ayrıca belirtilir.
+Tamamlanan hazırlıkta belge adları, kategorileri, boyutları, sayfa/çalışma sayfası/slayt/görsel boyut bilgileri, her belgenin gerçek okuma durumu (metin katmanı okundu, metin katmanı bulunamadı/OCR gerekli veya görsel bilgileri hazır) ve okuma uyarıları görünür; üst açıklama tek görsel, kapalı tablo AI veya karma kapsamı doğrudan yansıtır. Hazırlık özeti eksik eski kayıtlarda yanlış tamamlanma uyarısı gösterilmez. Birden fazla belge varsa kategori filtresi ve belge adı araması kullanılabilir. MIME, parça, karakter ve SHA-256 parmak izi “Teknik ayrıntılar” alanında gösterilir. OCR ve AI yorumu ayrı aşamalardır. Kısmi kapsam ve dışlanan belgeler ayrıca belirtilir.
 
 ### Analiz denemesi ve özgün belge indirme
 

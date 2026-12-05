@@ -82,4 +82,131 @@ describe("PreparedDocuments", () => {
       act(() => setLocale("tr"));
     }
   });
+
+  it("tek görselde OCR ve görsel yorum kapsamını açık gösterir", () => {
+    const imageReport: Report = {
+      version: 3,
+      fileCount: 1,
+      totalBytes: 4096,
+      totalChunks: 1,
+      totalCharacters: 0,
+      sources: [{
+        id: "img-1",
+        name: "fatura-tarama.png",
+        size: 4096,
+        declaredContentType: "image/png",
+        detectedMime: "image/png",
+        sha256: "3".repeat(64),
+        category: "Görsel",
+        chunkCount: 1,
+        characterCount: 0,
+        warnings: [],
+        metadata: { width: 1200, height: 800 },
+      }],
+    };
+    render(<PreparedDocuments report={imageReport} />);
+    expect(screen.getByText("Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.")).toBeVisible();
+    expect(screen.getByText("Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada")).toBeVisible();
+    expect(screen.getByText("1.200×800px")).toBeVisible();
+  });
+
+  it("metin katmanı olan ve olmayan belgeleri ayrı kaynak satırlarında tutarlı durumla gösterir", () => {
+    const mixedReport: Report = {
+      version: 3,
+      fileCount: 3,
+      totalBytes: 9000,
+      totalChunks: 4,
+      totalCharacters: 500,
+      sources: [
+        {
+          id: "doc-readable",
+          name: "okunabilir.pdf",
+          size: 3000,
+          declaredContentType: "application/pdf",
+          detectedMime: "application/pdf",
+          sha256: "4".repeat(64),
+          category: "Belge",
+          chunkCount: 2,
+          characterCount: 500,
+          warnings: [],
+          metadata: { pages: 2 },
+        },
+        {
+          id: "doc-scan",
+          name: "taranmis.pdf",
+          size: 4000,
+          declaredContentType: "application/pdf",
+          detectedMime: "application/pdf",
+          sha256: "5".repeat(64),
+          category: "Belge",
+          chunkCount: 1,
+          characterCount: 0,
+          warnings: ["PDF metin katmanı içermiyor; sonraki AI/OCR aşamasında görsel olarak işlenecek."],
+          metadata: { pages: 1 },
+        },
+        {
+          id: "doc-img",
+          name: "ekran.png",
+          size: 2000,
+          declaredContentType: "image/png",
+          detectedMime: "image/png",
+          sha256: "6".repeat(64),
+          category: "Görsel",
+          chunkCount: 1,
+          characterCount: 0,
+          warnings: [],
+          metadata: { width: 640, height: 480 },
+        },
+      ],
+    };
+    render(<PreparedDocuments report={mixedReport} />);
+    expect(screen.getByText("Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.")).toBeVisible();
+    const list = screen.getByRole("list", { name: "Hazırlanan belgeler" });
+    const items = within(list).getAllByRole("listitem");
+    const readableRow = items.find(item => item.textContent?.includes("okunabilir.pdf"))!;
+    const scanRow = items.find(item => item.textContent?.includes("taranmis.pdf"))!;
+    const imgRow = items.find(item => item.textContent?.includes("ekran.png"))!;
+    expect(within(readableRow).getByText("Metin katmanı okundu")).toBeVisible();
+    expect(within(scanRow).getByText("Metin katmanı bulunamadı · OCR gerekli")).toBeVisible();
+    expect(within(scanRow).getByText("PDF metin katmanı içermiyor; sonraki AI/OCR aşamasında görsel olarak işlenecek.")).toBeVisible();
+    expect(within(imgRow).getByText("Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada")).toBeVisible();
+  });
+
+  it("kapalı tablo AI akışını, eski eksik alanları ve Arapça RTL yerelleştirmesini güvenle işler", () => {
+    const legacyCsvReport = {
+      version: 3 as const,
+      fileCount: 1,
+      totalBytes: 512,
+      totalChunks: 1,
+      totalCharacters: 220,
+      sources: [{
+        id: "csv-1",
+        name: "satis-2025.csv",
+        size: 512,
+        declaredContentType: "text/csv",
+        detectedMime: "text/csv",
+        sha256: "",
+        category: "Tablo" as const,
+        chunkCount: 1,
+        characterCount: 220,
+        warnings: undefined as unknown as string[],
+        metadata: undefined as unknown as Record<string, never>,
+      }],
+    };
+    const { rerender } = render(<PreparedDocuments report={legacyCsvReport} tabularClosed />);
+    expect(screen.getByText("Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.")).toBeVisible();
+    expect(screen.getByText("İçerik okundu")).toBeVisible();
+    const list = screen.getByRole("list", { name: "Hazırlanan belgeler" });
+    expect(within(list).getByText("satis-2025.csv").tagName).toBe("BDI");
+
+    try {
+      act(() => setLocale("ar"));
+      rerender(<PreparedDocuments report={legacyCsvReport} tabularClosed />);
+      expect(document.documentElement.dir).toBe("rtl");
+      expect(screen.getByText("مصادر الجداول جاهزة. التفسير بالذكاء الاصطناعي للجداول مغلق حاليًا؛ وتُحفظ تفاصيل الملفات أدناه.")).toBeVisible();
+      expect(screen.getByText("تمت قراءة المحتوى")).toBeVisible();
+    } finally {
+      act(() => setLocale("tr"));
+    }
+  });
 });

@@ -1274,5 +1274,17 @@
   "İlk kez mi deniyorsunuz?": "Trying Incagen for the first time?",
   "Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.": "If your own files are not ready yet, download our synthetic sales CSV and drop it here, or explore the live examples.",
   "Örnek CSV indir": "Download sample CSV",
-  "Taslağı temizle": "Clear draft"
+  "Taslağı temizle": "Clear draft",
+  "Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.": "Documents were verified and read. Detailed file information is kept below.",
+  "Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.": "File details and dimensions are ready. OCR and visual interpretation are not enabled yet.",
+  "Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.": "Table sources are prepared. Tabular AI interpretation is currently closed; file details are kept below.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.": "Some documents have reading notes or visual-only scope. Each document's reading status is shown below.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Tablo AI yorumu şu anda kapalı; her belgenin durumu aşağıda yer alır.": "Some documents have reading notes or visual-only scope. Tabular AI interpretation is currently closed; each file's status is shown below.",
+  "Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada": "Image details ready · OCR and visual interpretation come in a later phase",
+  "Metin katmanı bulunamadı · OCR gerekli": "No text layer found · OCR required",
+  "Metin katmanı okundu · Okuma notu var": "Text layer read · Has reading notes",
+  "Metin katmanı okundu": "Text layer read",
+  "İçerik okundu": "Content read",
+  "Bu kayıt için hazırlık özeti bulunmuyor.": "No preparation summary is available for this record.",
+  "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.": "Preparation has not started yet. You can select your documents on the New analysis page."
 }

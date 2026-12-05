@@ -406,6 +406,72 @@ it("geçmiş arama ve filtre sorgusunu geri dönüşte, eksik kayıtta ve silme 
     .toHaveTextContent("/app/history?q=Sat%C4%B1%C5%9F&status=completed&period=30d&sort=title");
 });
 
+it("kayıtlı gerçek AI raporunu, taslak/eski eksik kayıtları ve bekleyen durumları tutarlı gösterir", async () => {
+  // 37: Kayıtlı gerçek AI raporu açıldığında "Analiz hazır" durumu görünür ve hazırlık uyarısı gizlenir.
+  state.analyses.a = {
+    id: "a",
+    title: "Saved AI Report",
+    business: "Synthetic Co",
+    objective: "Compare amounts",
+    status: "completed",
+    createdAt: 1,
+    updatedAt: 2,
+    report: {
+      version: 3,
+      fileCount: 1,
+      totalBytes: 120,
+      totalChunks: 1,
+      totalCharacters: 80,
+      sources: [{
+        id: "file-0",
+        name: "sales.csv",
+        size: 120,
+        declaredContentType: "text/csv",
+        detectedMime: "text/csv",
+        sha256: "a".repeat(64),
+        category: "Tablo",
+        chunkCount: 1,
+        characterCount: 80,
+        warnings: [],
+        metadata: {},
+      }],
+    },
+    ai: {
+      status: "completed",
+      leaseUntil: 0,
+      attempts: 1,
+      maxAttempts: 3,
+      attemptId: "att-1",
+      startedAt: 1000,
+      stage: "saving",
+      locale: "tr",
+      sourceId: "file-0",
+      selection: { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" },
+    },
+  };
+  const view = mount();
+  expect(await screen.findByText("Analysis panel")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Analiz hazır");
+  expect(screen.queryByText(/Belge içerikleri ayrıştırıldı/)).not.toBeInTheDocument();
+
+  // 38: Eski/eksik hazırlık özeti olmayan completed kayıtta yanlış tamamlanma uyarısı verilmez.
+  state.analyses.a = { id: "a", title: "Legacy", business: "Synthetic", status: "completed", createdAt: 1, updatedAt: 2 };
+  view.rerender(<MemoryRouter><App /></MemoryRouter>);
+  expect(screen.getByText("Bu kayıt için hazırlık özeti bulunmuyor.")).toBeVisible();
+  expect(screen.queryByText(/Belge içerikleri ayrıştırıldı/)).not.toBeInTheDocument();
+
+  // 38: Taslak, yükleme ve başarısız kayıtlarda tamamlanma uyarısı gösterilmez.
+  for (const [status, expectedText] of [
+    ["draft", "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz."],
+    ["uploading", "Yükleme tamamlanmadıysa Yeni analiz sayfasından aynı belgelerle devam edin."],
+  ] as const) {
+    state.analyses.a = { id: "a", title: `Record ${status}`, business: "Synthetic", status, createdAt: 1, updatedAt: 2 };
+    view.rerender(<MemoryRouter><App /></MemoryRouter>);
+    expect(screen.getByText(expectedText)).toBeVisible();
+    expect(screen.queryByText(/Belge içerikleri ayrıştırıldı/)).not.toBeInTheDocument();
+  }
+});
+
 function HistoryTargetEcho() {
   const location = useLocation();
   return <p data-testid="history-location">{location.pathname + location.search}</p>;

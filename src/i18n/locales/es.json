@@ -1274,5 +1274,17 @@
   "İlk kez mi deniyorsunuz?": "¿Prueba Incagen por primera vez?",
   "Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.": "Si aún no tiene sus propios archivos, descargue nuestro CSV sintético de ventas y arrástrelo aquí o explore los ejemplos en vivo.",
   "Örnek CSV indir": "Descargar CSV de ejemplo",
-  "Taslağı temizle": "Limpiar borrador"
+  "Taslağı temizle": "Limpiar borrador",
+  "Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.": "Los documentos se verificaron y leyeron. Los detalles de cada archivo se conservan abajo.",
+  "Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.": "Los datos y dimensiones del archivo están listos. El OCR y la interpretación visual aún no están activos.",
+  "Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.": "Las fuentes tabulares están preparadas. La interpretación tabular con IA está cerrada actualmente; los detalles siguen abajo.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.": "Algunos documentos tienen notas de lectura o alcance visual. El estado de lectura de cada documento figura abajo.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Tablo AI yorumu şu anda kapalı; her belgenin durumu aşağıda yer alır.": "Algunos documentos tienen notas de lectura o alcance visual. La interpretación tabular con IA está cerrada actualmente; el estado de cada archivo figura abajo.",
+  "Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada": "Datos de imagen listos · El OCR y la interpretación visual llegarán en una fase posterior",
+  "Metin katmanı bulunamadı · OCR gerekli": "No se encontró capa de texto · Requiere OCR",
+  "Metin katmanı okundu · Okuma notu var": "Capa de texto leída · Con notas de lectura",
+  "Metin katmanı okundu": "Capa de texto leída",
+  "İçerik okundu": "Contenido leído",
+  "Bu kayıt için hazırlık özeti bulunmuyor.": "No hay un resumen de preparación disponible para este registro.",
+  "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.": "La preparación aún no ha comenzado. Puedes seleccionar tus documentos en la página Nuevo análisis."
 }

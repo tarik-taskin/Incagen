@@ -1274,5 +1274,17 @@
   "İlk kez mi deniyorsunuz?": "هل تجرب Incagen لأول مرة؟",
   "Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.": "إذا لم تكن ملفاتك جاهزة بعد، يمكنك تنزيل ملف CSV للمبيعات الاصطناعية وإفلاته هنا، أو استعراض الأمثلة الحية.",
   "Örnek CSV indir": "تنزيل ملف CSV نموذجي",
-  "Taslağı temizle": "مسح المسودة"
+  "Taslağı temizle": "مسح المسودة",
+  "Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.": "تم التحقق من المستندات وقراءتها. تُحفظ معلومات الملفات التفصيلية أدناه.",
+  "Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.": "معلومات الملف وأبعاده جاهزة. لم يتم تفعيل OCR والتفسير البصري بعد.",
+  "Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.": "مصادر الجداول جاهزة. التفسير بالذكاء الاصطناعي للجداول مغلق حاليًا؛ وتُحفظ تفاصيل الملفات أدناه.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.": "تتضمن بعض المستندات ملاحظات قراءة أو نطاقًا بصريًا فقط. تظهر حالة قراءة كل مستند أدناه.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Tablo AI yorumu şu anda kapalı; her belgenin durumu aşağıda yer alır.": "تتضمن بعض المستندات ملاحظات قراءة أو نطاقًا بصريًا. التفسير بالذكاء الاصطناعي للجداول مغلق حاليًا؛ وتظهر حالة كل ملف أدناه.",
+  "Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada": "معلومات الصورة جاهزة · يتبع OCR والتفسير البصري في مرحلة لاحقة",
+  "Metin katmanı bulunamadı · OCR gerekli": "لم يتم العثور على طبقة نصية · يتطلب OCR",
+  "Metin katmanı okundu · Okuma notu var": "تمت قراءة الطبقة النصية · توجد ملاحظات قراءة",
+  "Metin katmanı okundu": "تمت قراءة الطبقة النصية",
+  "İçerik okundu": "تمت قراءة المحتوى",
+  "Bu kayıt için hazırlık özeti bulunmuyor.": "لا يتوفر ملخص تحضير لهذا السجل.",
+  "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.": "لم يبدأ التحضير بعد. يمكنك اختيار مستنداتك من صفحة تحليل جديد."
 }

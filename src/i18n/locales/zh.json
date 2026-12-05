@@ -1274,5 +1274,17 @@
   "İlk kez mi deniyorsunuz?": "首次试用 Incagen？",
   "Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.": "如果您的文件尚未准备好，可以下载合成销售 CSV 拖放到此处，或先浏览实时示例。",
   "Örnek CSV indir": "下载示例 CSV",
-  "Taslağı temizle": "清空草稿"
+  "Taslağı temizle": "清空草稿",
+  "Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.": "文档已验证并读取。详细文件信息保留在下方。",
+  "Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.": "文件信息和尺寸已就绪。OCR 和图像解读尚未启用。",
+  "Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.": "表格来源已准备就绪。表格 AI 解读当前未开放；文件详情保留在下方。",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.": "部分文档包含读取提示或仅限图像范围。每份文档的读取状态显示在下方。",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Tablo AI yorumu şu anda kapalı; her belgenin durumu aşağıda yer alır.": "部分文档包含读取提示或图像范围。表格 AI 解读当前未开放；每份文件的状态显示在下方。",
+  "Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada": "图像信息已就绪 · OCR 和图像解读将在后续阶段支持",
+  "Metin katmanı bulunamadı · OCR gerekli": "未找到文本层 · 需要 OCR",
+  "Metin katmanı okundu · Okuma notu var": "已读取文本层 · 含读取提示",
+  "Metin katmanı okundu": "已读取文本层",
+  "İçerik okundu": "已读取内容",
+  "Bu kayıt için hazırlık özeti bulunmuyor.": "此记录没有可用的准备摘要。",
+  "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.": "准备工作尚未开始。你可以在“新建分析”页面选择文档。"
 }

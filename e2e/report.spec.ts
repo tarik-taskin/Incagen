@@ -45,7 +45,9 @@ test("kayıt, belge hazırlığı, geçmiş, silme ve çıkış", async ({ page 
   const preparation = page.getByRole("region", { name: "Belgelerin içeriği ayrıştırıldı" });
   await expect(preparation.getByRole("button", { name: "Özeti indir (.md)" })).toHaveCount(0);
   await expect(preparation.getByRole("button", { name: "Özeti kopyala" })).toHaveCount(0);
+  await expect(preparation.getByText("Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Hazırlanan belgeler" }).getByText("faaliyet-ozeti.txt", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Hazırlanan belgeler" }).getByText("Metin katmanı okundu", { exact: true })).toBeVisible();
   const technical = page.locator("details").filter({ has: page.getByText("Teknik ayrıntılar", { exact: true }) });
   await expect(technical).not.toHaveAttribute("open");
   await page.getByText("Teknik ayrıntılar", { exact: true }).click();
@@ -355,5 +357,65 @@ test("geçmişte toplu silme gerçek ilerleme, arka plan kilidi, Arapça RTL ve 
   expect(retryIds).toEqual([bulkSentIds[1]]);
   await expect(page.getByRole("status").filter({ hasText: "1 analiz ve kaynak belgeleri silindi." })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Henüz analiziniz yok.")).toBeVisible({ timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("PNG ve metin belgesi karma hazırlığı, klavye, RTL ve azaltılmış hareket uyumu", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app/new-analysis");
+  await expect(page.getByRole("dialog", { name: "Giriş yap" })).toBeVisible();
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await page.getByLabel("E-posta", { exact: true }).fill(`mixed-${crypto.randomUUID()}@example.test`);
+  await page.getByLabel("Parola", { exact: true }).fill("Synthetic123!");
+  await page.getByLabel("Parola tekrarı", { exact: true }).fill("Synthetic123!");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın" })).toBeVisible();
+
+  const pngBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles([
+    { name: "fatura-ekran.png", mimeType: "image/png", buffer: pngBytes },
+    { name: "notlar.txt", mimeType: "text/plain", buffer: Buffer.from("Sentetik metin katmanı içeriği.") },
+  ]);
+  await page.getByLabel("İşletme adı", { exact: true }).fill("Sentetik Karma");
+  await page.getByLabel("Analiz başlığı", { exact: true }).fill("Karma görsel ve metin hazırlığı");
+  await page.getByLabel("Analiz hedefi", { exact: true }).fill("Görsel ve metin belgelerinin hazırlık kapsamını doğrulamak.");
+  await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/analyses\//, { timeout: 30_000 });
+
+  const preparation = page.getByRole("region", { name: "Belgelerin içeriği ayrıştırıldı" });
+  await expect(preparation.getByText("Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.")).toBeVisible();
+  const list = preparation.getByRole("list", { name: "Hazırlanan belgeler" });
+  await expect(list.getByText("fatura-ekran.png", { exact: true })).toBeVisible();
+  await expect(list.getByText("Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada", { exact: true })).toBeVisible();
+  await expect(list.getByText("1×1px", { exact: true })).toBeVisible();
+  await expect(list.getByText("notlar.txt", { exact: true })).toBeVisible();
+  await expect(list.getByText("Metin katmanı okundu", { exact: true })).toBeVisible();
+
+  // Klavyeyle Teknik ayrıntılar açılır ve iki kaynak türü birlikte görünür.
+  const technicalSummary = preparation.locator("details summary", { hasText: "Teknik ayrıntılar" });
+  await technicalSummary.focus();
+  await expect(technicalSummary).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(preparation.getByText("image/png", { exact: true })).toBeVisible();
+  await expect(preparation.getByText("text/plain", { exact: true })).toBeVisible();
+
+  for (const mode of ["light", "dark"] as const) {
+    await setTheme(page, { mode });
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  // Arapça RTL görünümde durum metinleri ve kullanıcı verisi taşmadan görünür.
+  await chooseLanguage(page, "ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.getByText("معلومات الصورة جاهزة · يتبع OCR والتفسير البصري في مرحلة لاحقة", { exact: true })).toBeVisible();
+  await expect(page.getByText("تمت قراءة الطبقة النصية", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await chooseLanguage(page, "tr");
   expect(errors).toEqual([]);
 });

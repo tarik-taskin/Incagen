@@ -1274,5 +1274,17 @@
   "İlk kez mi deniyorsunuz?": "Testen Sie Incagen zum ersten Mal?",
   "Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.": "Falls Ihre eigenen Dateien noch nicht bereit sind, laden Sie unsere synthetische Umsatz-CSV herunter und ziehen Sie sie hierher oder sehen Sie sich die Beispiele an.",
   "Örnek CSV indir": "Beispiel-CSV laden",
-  "Taslağı temizle": "Entwurf leeren"
+  "Taslağı temizle": "Entwurf leeren",
+  "Belgeler doğrulandı ve okundu. Ayrıntılı dosya bilgileri aşağıda korunur.": "Dokumente wurden geprüft und gelesen. Ausführliche Dateiinformationen bleiben unten erhalten.",
+  "Dosya bilgileri ve boyutlar hazır. OCR ve görsel yorum henüz etkin değil.": "Dateiinformationen und Abmessungen sind bereit. OCR und visuelle Auswertung sind noch nicht aktiv.",
+  "Tablo kaynakları hazırlandı. Tablo AI yorumu şu anda kapalı; belge ayrıntıları aşağıda korunur.": "Tabellenquellen wurden vorbereitet. Die KI-Tabellenauswertung ist derzeit geschlossen; Dateidetails bleiben unten erhalten.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Her belgenin okuma durumu aşağıda yer alır.": "Einige Dokumente enthalten Lesehinweise oder rein visuelle Inhalte. Der Lesestatus jedes Dokuments steht unten.",
+  "Bazı belgelerde okuma notu veya görsel kapsamı var. Tablo AI yorumu şu anda kapalı; her belgenin durumu aşağıda yer alır.": "Einige Dokumente enthalten Lesehinweise oder visuelle Inhalte. Die KI-Tabellenauswertung ist derzeit geschlossen; der Status jedes Dokuments steht unten.",
+  "Görsel bilgileri hazır · OCR ve görsel yorum sonraki aşamada": "Bildinformationen bereit · OCR und visuelle Auswertung folgen später",
+  "Metin katmanı bulunamadı · OCR gerekli": "Keine Textebene gefunden · OCR erforderlich",
+  "Metin katmanı okundu · Okuma notu var": "Textebene gelesen · Mit Lesehinweisen",
+  "Metin katmanı okundu": "Textebene gelesen",
+  "İçerik okundu": "Inhalt gelesen",
+  "Bu kayıt için hazırlık özeti bulunmuyor.": "Für diesen Eintrag liegt keine Vorbereitungsübersicht vor.",
+  "Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.": "Die Vorbereitung wurde noch nicht gestartet. Du kannst deine Dokumente auf der Seite „Neue Analyse“ auswählen."
 }

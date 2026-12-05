@@ -108,8 +108,10 @@ function AnalysisScreen({ id }: { id: string }) {
     body = <div><p role="alert">{t(error || "Analiz bulunamadı veya silindi.")}</p><Link ref={backToHistoryRef} className="underline" to={backToHistoryPath}>{t("Geçmişe dön")}</Link></div>;
   } else {
     const report = visibleAnalysis.report;
-    const tabular = (import.meta.env.VITE_TABULAR_ANALYSIS_ENABLED === "true" || Boolean(visibleAnalysis.ai))
+    const tabularEnabled = import.meta.env.VITE_TABULAR_ANALYSIS_ENABLED === "true";
+    const tabular = (tabularEnabled || Boolean(visibleAnalysis.ai))
       && report?.sources.some(source => /\.(csv|xlsx)$/i.test(source.name));
+    const tabularClosed = !tabularEnabled && !visibleAnalysis.ai;
     const status = analysisDisplayStatus(visibleAnalysis).label;
     const preparing = visibleAnalysis.status === "processing" && !preparationExpired;
     const canRetry = visibleAnalysis.status === "failed" || (visibleAnalysis.status === "processing" && preparationExpired);
@@ -118,10 +120,12 @@ function AnalysisScreen({ id }: { id: string }) {
 
     body = <section aria-labelledby="report-title">
       <Link to={backToHistoryPath} className="text-sm text-primary underline dark:text-secondary">{t("← Geçmiş analizler")}</Link>
-      <div className="mt-4 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted-foreground">{visibleAnalysis.business}</p><h1 ref={reportTitleRef} id="report-title" tabIndex={-1} className="mt-1 break-words text-3xl font-semibold focus:outline-none">{visibleAnalysis.title}</h1></div><span role="status" className="rounded-full border border-border bg-card px-4 py-2 text-sm">{t(status)}</span></div>
-      {visibleAnalysis.objective && <section className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-5" aria-labelledby="saved-objective-title"><h2 id="saved-objective-title" className="text-xs font-semibold uppercase tracking-wider text-primary dark:text-secondary">{t("Analiz hedefi")}</h2><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{visibleAnalysis.objective}</p></section>}
-      {visibleAnalysis.status === "completed" && !tabular && <p className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm dark:border-secondary/20">{t(tr.analysis.disclaimer)}</p>}
+      <div className="mt-4 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted-foreground"><bdi dir="auto">{visibleAnalysis.business}</bdi></p><h1 ref={reportTitleRef} id="report-title" tabIndex={-1} className="mt-1 break-words text-3xl font-semibold focus:outline-none"><bdi dir="auto">{visibleAnalysis.title}</bdi></h1></div><span role="status" className="rounded-full border border-border bg-card px-4 py-2 text-sm">{t(status)}</span></div>
+      {visibleAnalysis.objective && <section className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-5" aria-labelledby="saved-objective-title"><h2 id="saved-objective-title" className="text-xs font-semibold uppercase tracking-wider text-primary dark:text-secondary">{t("Analiz hedefi")}</h2><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6"><bdi dir="auto">{visibleAnalysis.objective}</bdi></p></section>}
+      {visibleAnalysis.status === "completed" && report && !tabular && <p className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm dark:border-secondary/20">{t(tr.analysis.disclaimer)}</p>}
+      {visibleAnalysis.status === "completed" && !report && <p className="mt-4 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{t("Bu kayıt için hazırlık özeti bulunmuyor.")}</p>}
       {(visibleAnalysis.error || actionError) && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">{t(actionError || visibleAnalysis.error)}</p>}
+      {visibleAnalysis.status === "draft" && <p className="mt-5 text-sm text-muted-foreground">{t("Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.")}</p>}
       {visibleAnalysis.status === "uploading" && <p className="mt-5 text-sm">{t("Yükleme tamamlanmadıysa Yeni analiz sayfasından aynı belgelerle devam edin.")}</p>}
       {(busy || preparing) && <div className="mt-5"><OperationStatus>{t("Belgelerin içeriği ayrıştırılıyor. İşlem sürerken sayfadan ayrılabilirsiniz.")}</OperationStatus></div>}
       {canRetry && visibleAnalysis.status === "processing" && !busy && <p className="mt-5 rounded-xl border border-border bg-card p-4 text-sm">{t("Belge hazırlığı zamanında tamamlanamadı. Bu kayıttan yeniden deneyebilirsiniz.")}</p>}
@@ -145,7 +149,7 @@ function AnalysisScreen({ id }: { id: string }) {
       </section>}
       {visibleAnalysis.status === "failed" && !!visibleAnalysis.preparationFailures?.length && <ul className="mt-5 space-y-3 rounded-2xl border border-border bg-card p-5 text-sm" aria-label={t("Hazırlanamayan belgeler")}>{visibleAnalysis.preparationFailures.map(source => <li key={source.id}><p className="break-all font-medium">{source.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t(source.reason)}</p></li>)}</ul>}
       {visibleAnalysis.status === "completed" && report && <>
-        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense><details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <PreparedDocuments key={id} report={report} />}
+        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense><details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <PreparedDocuments key={id} report={report} tabularClosed={tabularClosed} />}
         {!!report.excludedSources?.length && <details className="mt-5 rounded-2xl border border-border bg-card p-5"><summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Kapsam dışında kalan {0} belge", report.excludedSources.length)}</summary><ul className="mt-4 space-y-3 text-xs leading-6 text-muted-foreground">{report.excludedSources.map(source => <li key={source.id}><span className="break-all font-medium text-foreground">{source.name}</span> — {t(source.reason)}</li>)}</ul></details>}
       </>}
       <div className="mt-6 flex flex-wrap gap-3">
