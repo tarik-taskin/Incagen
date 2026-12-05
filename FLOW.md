@@ -12,7 +12,7 @@ Oturumlu çalışma alanında Incagen logosu yeni analiz ekranına gider. Çalı
 
 ## Dil ve rapor deneyimi
 
-Hazırlanan belgelerde ad ve içerik türü araması seçili dili ve kanonik Unicode eşliğini kullanır. Yerel hazırlık Markdown özeti dosya adlarını, çalışma kapsamını, okuma notlarını ve parmak izlerini düz metin olarak taşır. Geçmiş CSV aktarımı görünür kayıtları kullanır. İndirme başlatılamazsa kullanıcı aynı işlem düğmesinden yeniden deneyebilir.
+Hazırlanan belgelerde ad ve içerik türü araması seçili dili ve kanonik Unicode eşliğini kullanır. Geçmiş CSV aktarımı görünür kayıtları kullanır. İndirme başlatılamazsa kullanıcı aynı işlem düğmesinden yeniden deneyebilir.
 
 Arayüz Türkçe, İngilizce, Almanca, İspanyolca, basitleştirilmiş Çince ve Arapça sunulur. Dil seçimi tarayıcıda korunur; rota, oturum ve taslak sıfırlanmaz. Dil adları seçili dilde gösterilir. Arapça RTL yerleşim, sayılar/tarihler seçili yerel biçimi kullanır. Kullanıcı girdileri ve özgün kaynak belgeler çevrilmez. Kaynak araması seçili dilin harf kurallarını ve Unicode kanonik eşliğini kullanır; vurgulama özgün metnin karakter sınırlarını korur. Fiziksel satırlar hem özgün rakamlarla hem ekranda görünen yerel rakamlarla aranabilir. Rapor metinleri ve arşiv başlıkları seçili dilde doğal sıraya dizilir; tutarlar ham sayı ve dönemler ay sırasıyla değerlendirilir. Arşiv araması hazırlık incelemesindeki, hata veren ve kapsam dışı bırakılmış belge adlarını da mevcut kayıttan kapsar; yeni veri çekmez. Kaynaklar [dil rehberinde](docs/LOCALIZATION.md) tanımlıdır.
 
@@ -44,7 +44,7 @@ Yerel dosyalar seçiliyken veya işlem sürerken `beforeunload` dinleyicisi bağ
 
 Tarayıcı çevrimdışı bildirdiğinde çalışma alanında tek bir bağlantı notu görünür; yeniden çevrimiçi olunca kaldırılır. Bu sinyal backend sağlığı veya internete erişim garantisi değildir. Taslağı değiştirmez, iş başlatmaz, düğmeleri kalıcı engellemez ve otomatik yeniden deneme yapmaz. Hatalar mevcut servis yanıtlarıyla ayrı ele alınır.
 
-Tamamlanan hazırlıkta belge adları, kategorileri, boyutları, sayfa/çalışma sayfası/slayt bilgileri ve okuma uyarıları görünürdür; birden fazla belgede kategori filtresi, belge adı araması ve ham belge içeriği kopyalamadan doğrulanmış hazırlık manifestini Markdown olarak indirme/panoya kopyalama sunulur. MIME, parça, karakter ve SHA-256 parmak izi ortak “Teknik ayrıntılar” alanında korunur. Başarılı ayrıştırma OCR veya AI yorumu olarak sunulmaz; kısmi kapsam ve dışlanan belgeler ayrıca belirtilir.
+Tamamlanan hazırlıkta belge adları, kategorileri, boyutları, sayfa/çalışma sayfası/slayt bilgileri ve okuma uyarıları görünür. Birden fazla belge varsa kategori filtresi ve belge adı araması kullanılabilir. MIME, parça, karakter ve SHA-256 parmak izi “Teknik ayrıntılar” alanında gösterilir. OCR ve AI yorumu ayrı aşamalardır. Kısmi kapsam ve dışlanan belgeler ayrıca belirtilir.
 
 ### Analiz denemesi ve özgün belge indirme
 

@@ -38,6 +38,9 @@ async function register(page: Page) {
 test("landing, Premium ve geri dönüş akışı tarayıcı geçmişini doğru yönetir", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Verilerinizdeki büyüme fırsatlarını keşfedin." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Örnek raporu incele" })).toHaveAttribute("href", "/ornek-rapor");
+  await expect(page.getByRole("heading", { name: "İki farklı veri türünde canlı örnekleri inceleyin" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Desteklenen belge türleri ve Free sınırları" })).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
 
   await setTheme(page, { mode: "dark" });
@@ -287,6 +290,7 @@ test("boş geçmiş, bağlantı taslakları ve doğrulanmış hesap silme", asyn
   await navigation.getByRole("link", { name: "Ayarlar" }).click();
   await expect(page.getByRole("heading", { name: "Google Analytics" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Microsoft Clarity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Veri ve kota durumu" })).toHaveCount(0);
   const settingsOrder = await page.locator("#connections-title, #session-settings-title").allTextContents();
   expect(settingsOrder).toEqual(["Kaynakları bir araya getirin", "Aktif oturum"]);
   await expect(page.getByText("Yerel demo ortamı")).toHaveCount(0);

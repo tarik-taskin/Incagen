@@ -1,43 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, Download, FileCheck2, Files, HardDrive, Layers, Search, TriangleAlert, Type } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, FileCheck2, Files, HardDrive, Layers, Search, TriangleAlert, Type } from "lucide-react";
 import type { DocumentCategory, Report } from "../../functions/src/contracts";
 import { formatFileSize } from "../features/files/file-rules";
-import { downloadBlob } from "../features/reports/download-blob";
-import { createPreparedSummaryMarkdown } from "../features/reports/prepared-summary";
 import { createSourceSearch } from "../features/reports/source-search";
 import { localeTag, t, useLocale } from "../i18n/runtime";
-import { Button } from "./ui/button";
 
 interface PreparedDocumentsProps {
   report: Report;
-  title?: string;
-  business?: string;
-  objective?: string;
 }
 
-// Kapsam ve uyarıları görünür tutar; çoklu belgede kategori filtresi, arama ve yerel Markdown özet dışa aktarımı sunar.
-export function PreparedDocuments({ report, title, business, objective }: PreparedDocumentsProps) {
+// Hazırlanan belgelerin kapsamını ve uyarılarını gösterir, çoklu belgede kategori filtresi ve arama sunar.
+export function PreparedDocuments({ report }: PreparedDocumentsProps) {
   useLocale();
   const locale = localeTag();
   const number = (value: number) => value.toLocaleString(locale);
   const [selectedCategory, setSelectedCategory] = useState<"all" | DocumentCategory>("all");
   const [query, setQuery] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [statusMessage, setStatusMessage] = useState("");
-  const [actionError, setActionError] = useState("");
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mounted = useRef(true);
-  const lastAction = useRef(0);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-    };
-  }, []);
-
   const categories = useMemo(() => {
     const present = new Set<DocumentCategory>();
     for (const source of report.sources) present.add(source.category);
@@ -54,71 +32,15 @@ export function PreparedDocuments({ report, title, business, objective }: Prepar
     (selectedCategory === "all" || source.category === selectedCategory)
     && (search.includes(source.name) || search.includes(source.detectedMime)));
 
-  // Doğrulanmış hazırlık manifestini yerel Markdown dosyası olarak indirir.
-  function downloadSummary() {
-    lastAction.current += 1;
-    setCopied(false);
-    setActionError("");
-    try {
-      const markdown = createPreparedSummaryMarkdown({ report, title, business, objective });
-      downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), "incagen-prepared-summary.md");
-      setStatusMessage("Hazırlık özeti indirildi.");
-    } catch {
-      setStatusMessage("");
-      setActionError("Hazırlık özeti hazırlanamadı.");
-    }
-  }
-
-  // Doğrulanmış hazırlık manifestini panoya kopyalar.
-  async function copySummary() {
-    if (copying) return;
-    const action = ++lastAction.current;
-    setCopying(true);
-    setCopied(false);
-    setStatusMessage("");
-    setActionError("");
-    try {
-      const markdown = createPreparedSummaryMarkdown({ report, title, business, objective });
-      if (!navigator.clipboard?.writeText) throw new Error("clipboard-unavailable");
-      await navigator.clipboard.writeText(markdown);
-      if (!mounted.current || lastAction.current !== action) return;
-      setCopied(true);
-      setStatusMessage("Hazırlık özeti panoya kopyalandı.");
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => {
-        if (mounted.current) setCopied(false);
-      }, 2500);
-    } catch {
-      if (!mounted.current || lastAction.current !== action) return;
-      setActionError("Hazırlık özeti panoya kopyalanamadı. Tarayıcı izinlerini kontrol edip yeniden deneyin.");
-    } finally {
-      if (mounted.current) setCopying(false);
-    }
-  }
-
   return <section className="surface mt-6 overflow-hidden rounded-3xl border border-border bg-card" aria-labelledby="prepared-sources-title">
     <div className="p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/5 text-primary dark:bg-secondary/10 dark:text-secondary"><FileCheck2 className="h-5 w-5" aria-hidden="true" /></span>
-          <div>
-            <h2 id="prepared-sources-title" className="font-semibold tracking-tight">{t("Belgelerin içeriği ayrıştırıldı")}</h2>
-            <p className="mt-1 text-xs leading-6 text-muted-foreground">{t("Belge kapsamını ve okuma notlarını inceleyin. Ayrıntılı dosya bilgileri aşağıda korunur.")}</p>
-          </div>
-        </div>
-        <div className="print:hidden flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" className="min-h-9 gap-1.5 rounded-xl" onClick={downloadSummary}>
-            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {t("Özeti indir (.md)")}
-          </Button>
-          <Button type="button" variant="outline" size="sm" className="min-h-9 gap-1.5 rounded-xl" disabled={copying} onClick={() => { void copySummary(); }}>
-            {copied ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-            {copied ? t("Kopyalandı") : t("Özeti kopyala")}
-          </Button>
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/5 text-primary dark:bg-secondary/10 dark:text-secondary"><FileCheck2 className="h-5 w-5" aria-hidden="true" /></span>
+        <div>
+          <h2 id="prepared-sources-title" className="font-semibold tracking-tight">{t("Belgelerin içeriği ayrıştırıldı")}</h2>
+          <p className="mt-1 text-xs leading-6 text-muted-foreground">{t("Belge kapsamını ve okuma notlarını inceleyin. Ayrıntılı dosya bilgileri aşağıda korunur.")}</p>
         </div>
       </div>
-      {statusMessage && !actionError && <span role="status" className="sr-only">{t(statusMessage)}</span>}
-      {actionError && <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-300">{t(actionError)}</p>}
 
       <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-border/60 pt-4 text-sm sm:grid-cols-4">
         <div><dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><Files className="h-3.5 w-3.5" aria-hidden="true" />{t("Hazırlanan belge")}</dt><dd className="mt-1.5 text-xl font-semibold tabular-nums">{number(report.fileCount)}</dd></div>

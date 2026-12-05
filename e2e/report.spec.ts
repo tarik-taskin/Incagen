@@ -42,6 +42,9 @@ test("kayıt, belge hazırlığı, geçmiş, silme ve çıkış", async ({ page 
   await expect(page.getByText(objective, { exact: true })).toBeVisible();
   await expect(page.getByText("Belge içerikleri ayrıştırıldı — AI yorumu henüz eklenmedi")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Belgelerin içeriği ayrıştırıldı" })).toBeVisible();
+  const preparation = page.getByRole("region", { name: "Belgelerin içeriği ayrıştırıldı" });
+  await expect(preparation.getByRole("button", { name: "Özeti indir (.md)" })).toHaveCount(0);
+  await expect(preparation.getByRole("button", { name: "Özeti kopyala" })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Hazırlanan belgeler" }).getByText("faaliyet-ozeti.txt", { exact: true })).toBeVisible();
   const technical = page.locator("details").filter({ has: page.getByText("Teknik ayrıntılar", { exact: true }) });
   await expect(technical).not.toHaveAttribute("open");

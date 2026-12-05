@@ -7,6 +7,12 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-05 — Furkan / Codex: TASK-0030, hazırlık ve çalışma alanı sadeleştirmesi
+
+- [x] Sahip: Furkan — Ana sayfadaki örnek ve belge kapsamı kartları kaldırıldı. Üstteki örnek rapor bağlantısı masaüstü ve mobil Chromium’da doğrulandı.
+- [x] Sahip: Furkan — Ayarlar’daki veri ve kota kartı ve bu karta ait arşiv aboneliği kaldırıldı. Ayarlar akışı ve 19 Firebase entegrasyonu geçti.
+- [x] Sahip: Furkan — Hazırlık ekranındaki Markdown indirme ve pano eylemleri kaldırıldı. Belge ayrıntıları ile gerçek rapor eylemleri doğrulandı. Lint, derleme, 324 ön yüz, 215 Functions, 128 betik ve 8 Chromium testi geçti.
+
 ### 2026-12-03 — Furkan / Codex: TASK-0029, çalışma sayfası doğruluğu ve altı dilli beta kabulü (48 görev)
 
 - [x] Sahip: Furkan — **1–4 · Açık XLSX engeli.** (1) Önceki EN reddini `be00910` kabul kaydına bağla. (2) Normal İngilizce kapsam ifadesinin yanlış reddini yeniden üret. (3) Aynı metindeki doğru ve yanlış sayfa adının birlikte geçtiği açığı yeniden üret. (4) Ham model yanıtı almadan kod bulgusunu önceki canlı red nedeninden ayır.
@@ -16,11 +22,13 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — **17–20 · Canlı deneme sırası.** (17) Tam koşuda önce kırılan EN XLSX’i çalıştır. (18) Altı vaka kimliğinin ve dosya formatının aynı kalmasını sağla. (19) Tarihsel kanıtın doğrulanmasını geriye dönük koru. (20) İlk redde durma ve çağrı sınırını koru.
 - [x] Sahip: Furkan — **21–24 · Kısmi koşu bilgisi.** (21) Duran tam koşunun tamamlanan ve bekleyen vaka sayılarını göster. (22) İlk redde yalnız tanımlı güvenli neden kodlarını göster. (23) Yanlış SHA, yinelenen vaka veya bozuk sayacı reddet. (24) Kısmi kanıtla açılış kapısının kapalı kaldığını doğrula.
 - [x] Sahip: Furkan — **25–28 · Önceki aday ve operasyon.** (25) Dört dal ve GitHub Quality kanıtını yeniden kontrol et. (26) Worker imajı ile üretimdeki beş kapalı Firebase ucunu doğrula. (27) Mevcut Netlify manifestini ve kapalı mod kanıtını eşleştir. (28) Önceki adayın gerçek sağlayıcı gününde 9 deneme hakkı bulunduğu çağrısız doğrulandı.
-- [~] Sahip: Furkan — **29–32 · Yerel kalite.** (29) Linti tamamla. (30) Ön yüz, Functions ve script paketlerini tamamla. (31) Python sözleşme testleri ile iki derlemeyi doğrula. (32) Firebase entegrasyonu ve masaüstü/mobil tarayıcı kabulünü tamamla.
-- [~] Sahip: Furkan — **33–36 · Git teslimi.** (33) Paket farklarını incele ve stage et. (34) Stage sonrasında sır taramasını çalıştır. (35) Anlamlı paketleri commit edip dört dalı eşitle. (36) Yeni SHA için GitHub Quality sonucunu doğrula.
-- [~] Sahip: Furkan — **37–40 · Sabit kapalı aday.** (37) Temiz adayın canlı ön yüz paketini doğrula. (38) Beş Firebase ucunu yeni SHA’da kapalı dağıt. (39) 7 Netlify rotasını, sunulan dosyaları ve mevcut worker imajını doğrula. (40) Kapalı CSV/XLSX kabulünü ve sıfır model çağrısını kanıtla.
-- [~] Sahip: Furkan — **41–44 · TASK-0028 devamı.** (41) Yeni adayın tek canlı sentetik provasını al. (42) İlk gerçek EN XLSX vakasının kabulünü doğrula. (43) Aynı adayda altı dilin tamamını doğrula. (44) Geçici hesap temizliğini, model sürelerini ve tokenları kaydet.
-- [~] Sahip: Furkan — **45–48 · Çıkış kanıtı.** (45) İnceleme dosyasını doğrulanmış raporlardan üret. (46) Bekleyen inceleme taslaklarının rapor hash’i ve kayıtlı dille eşliğini denetle. (47) Açılış ön koşullarını canlı ve yerel kanıtla kontrol et. (48) Açık bildirim, saklama, insan incelemesi ve kohort kararlarını kaydet.
+- [x] Sahip: Furkan — **29–32 · Yerel kalite.** Lint, iki derleme, 327 ön yüz, 215 Functions, 128 betik, 57 Python, 9 Python-rapor, 19 Firebase entegrasyonu ve 14 masaüstü/mobil tablo testi geçti.
+- [x] Sahip: Furkan — **33–36 · Git teslimi.** 414 dosyada sır bulgusu yok. `af1fae4` ve `24f76a3` dört dalda. [GitHub Quality](https://github.com/tarik-taskin/Incagen/actions/runs/47145056255) geçti.
+- [x] Sahip: Furkan — **37–40 · Sabit kapalı aday.** `24f76a3` için 86 Netlify dosyası, yedi rota, kapalı beş Firebase ucu ve mevcut özel worker doğrulandı. Kapalı CSV/XLSX kabulü sıfır model çağrısı ve doğrulanmış temizlikle geçti.
+- [x] Sahip: Furkan — **41–42 · TASK-0028 EN XLSX engeli.** `24f76a3` Türkçe smoke 48.367 ms ve 970 token ile geçti. Tam koşuda ilk vaka EN XLSX geçti. `Services` sayfasının fiziksel kaynak satırlarına bağlı 40 EUR ortalama doğrulandı (30.184 ms, 981 token).
+- [!] Sahip: Furkan — **43 · Altı dilin tamamı.** EN ve TR geçti. DE CSV anlatısı `unsupported-performance` nedeniyle reddedildi ve koşu 2/6’da durdu. ES, ZH ve AR için koşu kaydı oluşmadı. Sağlayıcı gününde 5 deneme kaldı, tam koşu için 6 gerekiyor. Yerel sentetik provada Almanca olumsuz bir performans ifadesi de aynı kodla reddediliyor. Canlı redde yol açan cümle kaydedilmedi. Beklenen kanıt geçerli DE anlatısı ve kota hazır olduğunda aynı adayda altı dilin tamamlanması.
+- [x] Sahip: Furkan — **44 · Ölçüm ve temizlik.** Tam koşunun EN, TR ve DE süreleri ve tokenları kaydedildi. Kapalı prova, smoke ve duran tam koşuda sırasıyla 1, 2 ve 4 geçici hesabın temizliği doğrulandı.
+- [x] Sahip: Furkan — **45–48 · Çıkış kanıtı.** Doğrulanmış TR smoke için inceleme dosyası ve rapor hash’ine bağlı bekleyen taslak hazır. Kapalı yayın eşliği doğrulandı. Altı dilli koşu, insan incelemesi, uyarı teslimi, saklama ve ilk kohort onayı açık.
 
 ### 2026-12-03 — Furkan / Codex: TASK-0028, güvenilir kaynak ve beta teslimi (50 görev)
 
@@ -39,7 +47,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — **41–43 · Yerel kalite.** Lint ve iki derleme, 327 ön yüz, 215 Functions, 126 script, 57 Python ve 9 Python-rapor testi ile 19 Firebase entegrasyonu geçti.
 - [x] Sahip: Furkan — **44 · Tarayıcı kabulü.** 107 masaüstü/mobil Chromium testi geçti, üç platform senaryosu atlandı.
 - [x] Sahip: Furkan — **45–48 · Git ve üretim kanıtı.** 414 dosyada sır bulgusu yok. `34e67ee`, `a77d5a2` ve `be00910` dört dala eşitlendi. [GitHub Quality](https://github.com/tarik-taskin/Incagen/actions/runs/47139020314) 4/4. Kapalı CSV/XLSX provası kaynak satırlarını, tarayıcıyı, sıfır model çağrısını ve temizliği doğruladı.
-- [!] Sahip: Furkan — **49 · Altı dil kabulü.** `be00910` Türkçe gerçek prova 84.298 ms ve 926 token ile geçti. Tam koşuda TR geçti, EN XLSX `translated-worksheet` doğrulamasında reddedildi. İlk redde duruldu ve üç geçici hesabın temizliği doğrulandı. Beklenen kanıt İngilizce XLSX çalışma sayfası adı denetiminin geçerli çıktıyla doğrulanması ve aynı adayda altı dilin tamamlanması.
+- [!] Sahip: Furkan — **49 · Altı dil kabulü.** `be00910` Türkçe gerçek prova 84.298 ms ve 926 token ile geçti. Tam koşuda TR geçti, EN XLSX `translated-worksheet` doğrulamasında reddedildi. İlk redde duruldu ve üç geçici hesabın temizliği doğrulandı. EN XLSX engeli TASK-0029’da canlı olarak giderildi. Altı dilin kalan kabulü TASK-0029 görev 43’te izleniyor.
 - [x] Sahip: Furkan — **50 · Beta çıkış engelleri.** Kapalı yayın doğrulandı. Tam altı dilli koşu, insan incelemesi, izleme/bildirim teslimi, saklama ve ilk kohort onayı bekliyor. Gerçek sentetik Türkçe raporun inceleme dosyası ve red kaydı özel kabul dosyalarında saklandı.
 
 ### 2026-12-02 — Furkan / Codex: TASK-0027, sabit CSV/XLSX beta adayı
