@@ -367,13 +367,14 @@ export function expectedAcceptanceCases(mode) {
   throw new Error(`Bilinmeyen kabul modu: ${String(mode)}`);
 }
 
-// Bilinen XLSX engelini önce sınar; dosya ve raporların tarihsel vaka kimliklerini korur.
+// Bilinen DE CSV engelini birinci, EN XLSX regresyonunu ikinci sırada sınar; tarihsel vaka kimliklerini korur.
 export function scheduledAcceptanceCases(mode) {
   const cases = expectedAcceptanceCases(mode);
   if (mode !== "full") return cases;
-  const priority = cases.find(spec => spec.locale === "en" && spec.format === "xlsx");
-  assert.ok(priority, "İngilizce XLSX kabul vakası eksik.");
-  return [priority, ...cases.filter(spec => spec !== priority)];
+  const deCsv = cases.find(spec => spec.locale === "de" && spec.format === "csv");
+  const enXlsx = cases.find(spec => spec.locale === "en" && spec.format === "xlsx");
+  assert.ok(deCsv && enXlsx, "Almanca CSV veya İngilizce XLSX kabul vakası eksik.");
+  return [deCsv, enXlsx, ...cases.filter(spec => spec !== deCsv && spec !== enXlsx)];
 }
 
 // Geçerli ISO-8601 inceleme tarihini takvim sınırlarıyla (ör. 2026-02-30 hariç) doğrular.
@@ -640,8 +641,8 @@ function summarizeStoppedAcceptance(acceptance, runs, expectedCases, expectedCom
   const completed = cases.filter(item => item.status === "completed").length;
   if (completed !== acceptance.completedReportCount) return null;
   return { gitCommit: acceptance.gitCommit, mode: acceptance.mode, reportedCleanup: acceptance.cleanup,
-    expected: expectedCases.length, recordedCompleted: completed, recordedFailed: cases.length - completed,
-    unrecorded: expectedCases.length - cases.length, cases };
+    expected: expectedCases.length, recordedStarted: cases.length, recordedCompleted: completed,
+    recordedFailed: cases.length - completed, unrecorded: expectedCases.length - cases.length, cases };
 }
 
 // Koşuyu çevrimdışı doğrular. Bekleyen veya reddedilen insan kararı mekanik bütünlük hatası değildir.

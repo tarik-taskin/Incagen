@@ -548,4 +548,152 @@ describe("real table result boundary", () => {
     expect(neutralResult.datasets[0].points.map(point => point.label)).toEqual(["B", "A"]);
     expect(neutralResult.metrics.find(m => m.id === "aggregate")?.evidence[0].locator.sheet).toBe("Support");
   });
+
+  it("handles German performance caveats narrowly while rejecting positive, chained, correlative, and limitation claims", async () => {
+    const csvEvAll = [{ sourceId: "file-0", sha256: "f".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
+    const csvEvCloud = [{ sourceId: "file-0", sha256: "f".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
+    const csvEvCons = [{ sourceId: "file-0", sha256: "f".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
+    const deCsvWorker: WorkerResult = {
+      version: 1,
+      document: {
+        version: 1, sourceId: "file-0", fileName: "synthetic-service-revenue.csv", sha256: "f".repeat(64), extension: "csv",
+        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
+        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["Service", "NetRevenue"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
+      },
+      metrics: [
+        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: csvEvAll },
+        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: csvEvAll },
+        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: csvEvCloud },
+        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: csvEvCons },
+      ],
+      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
+      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "NetRevenue", group: "Service", selection: { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" } },
+    };
+    const dePacket = createTabularPacket("de-csv-1", "Vergleiche NetRevenue zwischen Cloud und Consulting.", deCsvWorker, "de");
+    const baseDe = {
+      summary: [{ text: "Die ausgewählten Zeilen fassen NetRevenue für Cloud und Consulting zusammen.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Umsatzvergleich", text: "Cloud weist eine höhere NetRevenue-Summe auf als Consulting.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [{ id: "action-1", action: "Weitere Kostendaten ergänzen, bevor operative Schlüsse gezogen werden.", basisFindingIds: ["finding-1"] }],
+      limitations: ["Kostendaten sind im ausgewählten Auszug nicht enthalten."],
+    };
+
+    // 11 & 14 & 17: Geçerli Almanca olumsuz "eldeki veriden çıkarılamaz" uyarısı özet, bulgu, öneri ve sınırlamada kabul edilir.
+    const validCaveat = "Aus diesen Werten lassen sich keine Leistungsunterschiede ableiten.";
+    for (const payload of [
+      { ...baseDe, summary: [{ text: `${baseDe.summary[0].text} ${validCaveat}`, metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, findings: [{ ...baseDe.findings[0], text: `${baseDe.findings[0].text} ${validCaveat}` }] },
+      { ...baseDe, recommendations: [{ ...baseDe.recommendations[0], action: `Kostendaten prüfen, da sich aus diesen Werten keine Leistungsunterschiede ableiten lassen.` }] },
+      { ...baseDe, limitations: [validCaveat] },
+      { ...baseDe, limitations: ["„Aus diesen Werten lassen sich keine Leistungsunterschiede ableiten.“"] },
+    ]) {
+      const result = await interpretTable(dePacket, "de", async () => JSON.stringify(payload));
+      expect(result.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
+    }
+
+    // 12, 15, 16, 17, 18, 27: Olumlu iddia, ardışık olumlu cümle, "nicht nur … sondern auch", kanıtsız eşitlik iddiası, Unicode tırnak/sınır ve sınırlamadaki hüküm reddedilir.
+    const rejectedPayloads = [
+      { ...baseDe, summary: [{ text: "Diese Werte zeigen klare Leistungsunterschiede zwischen Cloud und Consulting.", metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, findings: [{ ...baseDe.findings[0], text: "Cloud erzielt eine höhere Leistung als Consulting." }] },
+      { ...baseDe, recommendations: [{ ...baseDe.recommendations[0], action: "Die Leistungsunterschiede zwischen Cloud und Consulting gezielt ausbauen." }] },
+      { ...baseDe, summary: [{ text: `${validCaveat} Cloud zeigt jedoch eine höhere Leistung als Consulting.`, metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, summary: [{ text: `${validCaveat} — „Cloud zeigt eine höhere Leistung als Consulting.“`, metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, summary: [{ text: "Aus diesen Werten lassen sich nicht nur Umsatz-, sondern auch Leistungsunterschiede ableiten.", metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, summary: [{ text: "Aus diesen Werten lassen sich nicht nur Umsatzunterschiede sondern auch Leistungsunterschiede ableiten.", metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, summary: [{ text: "Die Werte zeigen keine Leistungsunterschiede zwischen Cloud und Consulting.", metricIds: ["rows", "aggregate"] }] },
+      { ...baseDe, limitations: ["Cloud zeigt eine höhere Leistung als Consulting, obwohl Kostendaten fehlen."] },
+    ];
+    for (const payload of rejectedPayloads) {
+      await expect(interpretTable(dePacket, "de", async () => JSON.stringify(payload))).rejects.toMatchObject({ reason: "unsupported-performance" });
+    }
+
+    // 13: Gerçek performans ölçümü ("Leistung") seçildiğinde olumlu performans ifadesi geçer ve metrik kanıtları korunur.
+    const perfWorker = structuredClone(deCsvWorker);
+    perfWorker.scope.measure = "Leistung";
+    perfWorker.document.chunks[0].table!.columns = ["Service", "Leistung"];
+    const perfPacket = createTabularPacket("de-perf-1", "Vergleiche die gemessene Leistung zwischen Cloud und Consulting.", perfWorker, "de");
+    const perfResult = await interpretTable(perfPacket, "de", async () => JSON.stringify({
+      ...baseDe,
+      summary: [{ text: "Zwischen Cloud und Consulting bestehen gemessene Leistungsunterschiede.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Leistungsvergleich", text: "Cloud weist eine höhere Leistung auf als Consulting.", metricIds: ["group-1", "group-2"] }],
+    }));
+    expect(perfResult.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
+    expect(perfResult.metrics.find(m => m.id === "group-1")?.evidence).toEqual(csvEvCloud);
+    expect(perfResult.metrics.find(m => m.id === "group-2")?.evidence).toEqual(csvEvCons);
+  });
+
+  it("enforces six-language grounding matrix, Unicode clause boundaries, and strict model output contract", async () => {
+    const csvEvAll = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
+    const csvEvCloud = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
+    const csvEvCons = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
+    const csvWorker: WorkerResult = {
+      version: 1,
+      document: {
+        version: 1, sourceId: "file-0", fileName: "synthetic-service-revenue.csv", sha256: "a".repeat(64), extension: "csv",
+        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
+        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["Service", "NetRevenue"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
+      },
+      metrics: [
+        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: csvEvAll },
+        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: csvEvAll },
+        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: csvEvCloud },
+        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: csvEvCons },
+      ],
+      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
+      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "NetRevenue", group: "Service", selection: { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" } },
+    };
+
+    // 21: Türkçe CSV'de gelir ve operasyonel performans ayrımı (geçerli gelir karşılaştırması kabul, performans iddiası ret).
+    const trPacket = createTabularPacket("tr-matrix-1", "Hizmet bazında NetRevenue toplamlarını karşılaştır.", csvWorker, "tr");
+    const trOk = await interpretTable(trPacket, "tr", async () => JSON.stringify({
+      summary: [{ text: "Seçilen tablo Cloud ve Consulting için NetRevenue toplamlarını özetler.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Gelir dağılımı", text: "Cloud toplam NetRevenue tutarı Consulting toplamından yüksektir.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [{ id: "action-1", action: "Operasyonel kararlar öncesinde maliyet ve kapasite kayıtlarını ekleyin.", basisFindingIds: ["finding-1"] }],
+      limitations: ["Bu verilerden operasyonel performans farkı çıkarılamaz."],
+    }));
+    expect(trOk.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
+    await expect(interpretTable(trPacket, "tr", async () => JSON.stringify({
+      summary: [{ text: "Cloud daha yüksek performans göstermektedir.", metricIds: ["group-1", "group-2"] }],
+      findings: [{ id: "finding-1", title: "Gelir dağılımı", text: "Cloud toplamı Consulting toplamından yüksektir.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Maliyet verisi eksik."],
+    }))).rejects.toMatchObject({ reason: "unsupported-performance" });
+    await expect(interpretTable(trPacket, "tr", async () => JSON.stringify({
+      summary: [{ text: "Seçilen tablo özetlendi.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Performans farkı", text: "Cloud ile Consulting arasında belirgin performans farkı vardır.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Maliyet verisi eksik."],
+    }))).rejects.toMatchObject({ reason: "unsupported-performance" });
+    await expect(interpretTable(trPacket, "tr", async () => JSON.stringify({
+      summary: [{ text: "Seçilen tablo özetlendi.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Gelir dağılımı", text: "Cloud toplamı Consulting toplamından yüksektir.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Cloud daha yüksek performans gösteriyor, ancak maliyet verisi eksiktir."],
+    }))).rejects.toMatchObject({ reason: "unsupported-performance" });
+
+    // 23 & 27: Almanca CSV'de grup adları korunur; Unicode tırnaklar ve cümle sınırları kapsam kısıtı ile iddiayı karıştırmaz.
+    const dePacket = createTabularPacket("de-matrix-1", "NetRevenue nach Service vergleichen.", csvWorker, "de");
+    await expect(interpretTable(dePacket, "de", async () => JSON.stringify({
+      summary: [{ text: "Die ausgewählten Zeilen fassen NetRevenue zusammen.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Vergleich", text: "Der erste Dienst übertrifft den zweiten Dienst deutlich.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Kostendaten fehlen."],
+    }))).rejects.toMatchObject({ reason: "missing-group-label" });
+    await expect(interpretTable(dePacket, "de", async () => JSON.stringify({
+      summary: [{ text: "Die ausgewählten Zeilen zeigen Cloud und Consulting.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Vergleich", text: "«Aus diesen Werten lassen sich keine Leistungsunterschiede ableiten»; Cloud weist jedoch eine bessere Leistung auf.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [],
+      limitations: ["Kostendaten fehlen."],
+    }))).rejects.toMatchObject({ reason: "unsupported-performance" });
+
+    // 29 & 30: Model metrik değeri/birim/konum enjekte edemez; bozuk JSON, bilinmeyen metrik ve geçersiz öneri dayanağı reddedilir.
+    for (const [badResponse, expectedReason] of [
+      ["{broken json", "invalid-json"],
+      [JSON.stringify({ ...narrative, metrics: [{ id: "aggregate", value: 1, unit: "EUR", evidence }] }), "invalid-structure"],
+      [JSON.stringify({ ...narrative, summary: [{ text: "Unknown metric reference.", metricIds: ["not-a-metric"] }] }), "invalid-structure"],
+      [JSON.stringify({ ...narrative, recommendations: [{ id: "action-1", action: "Check context.", basisFindingIds: ["finding-3"] }] }), "invalid-result"],
+    ] as const) {
+      const enPacket = createTabularPacket("contract-1", "Compare totals", worker, "en");
+      await expect(interpretTable(enPacket, "en", async () => badResponse)).rejects.toMatchObject({ reason: expectedReason });
+    }
+  });
 });

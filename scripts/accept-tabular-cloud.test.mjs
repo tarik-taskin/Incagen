@@ -40,30 +40,36 @@ import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
 const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
 
-test("runs the English XLSX gate first without changing canonical case identities or smoke format", () => {
+test("runs DE CSV first and EN XLSX second without changing canonical case identities or smoke format", () => {
   const expected = expectedAcceptanceCases("full");
   const scheduled = scheduledAcceptanceCases("full");
-  assert.deepEqual(scheduled[0], { caseId: "full:2:en:synthetic-service-xlsx-v1", locale: "en", format: "xlsx" });
+  assert.deepEqual(scheduled[0], { caseId: "full:3:de:synthetic-service-csv-v1", locale: "de", format: "csv" });
+  assert.deepEqual(scheduled[1], { caseId: "full:2:en:synthetic-service-xlsx-v1", locale: "en", format: "xlsx" });
   assert.deepEqual(new Set(scheduled), new Set(expected));
   assert.equal(scheduled.length, expected.length);
   assert.deepEqual(scheduledAcceptanceCases("smoke"), expectedAcceptanceCases("smoke"));
 });
 
-test("diagnoses a stopped XLSX case without treating recorded progress as approval evidence", t => {
+test("diagnoses stopped DE/EN cases, keeps backward compatibility with older orderings, and never promotes partial runs to launch", async t => {
   const directory = mkdtempSync(join(tmpdir(), "incagen-stopped-evidence-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const gitCommit = "a".repeat(40);
-  const [en, tr] = scheduledAcceptanceCases("full");
+  const [de, en, tr] = scheduledAcceptanceCases("full");
   const binding = (spec, runId) => ({ ...spec, runId, gitCommit, sourceSha256: "f".repeat(64) });
-  const completed = binding(tr, "completed");
-  const failed = binding(en, "stopped");
+
+  // Önceki sırayla (EN -> TR -> DE) yazılmış kısmi kanıt geriye dönük doğru okunur.
+  const completedEn = binding(en, "completed-en");
+  const completedTr = binding(tr, "completed-tr");
+  const failedDe = binding(de, "stopped-de");
   const results = [
-    { ...completed, status: "completed" },
-    { ...failed, status: "failed", error: "validation", validationReason: "translated-worksheet" },
+    { ...completedEn, status: "completed" },
+    { ...completedTr, status: "completed" },
+    { ...failedDe, status: "failed", error: "validation", validationReason: "unsupported-performance" },
   ];
   const reports = [
-    { ...completed, status: "completed" },
-    { ...failed, status: "failed", failure: "validation", validationReason: "translated-worksheet" },
+    { ...completedEn, status: "completed" },
+    { ...completedTr, status: "completed" },
+    { ...failedDe, status: "failed", failure: "validation", validationReason: "unsupported-performance" },
   ];
   const { acceptance } = finalizeAcceptanceEvidence({
     outputDirectory: directory, mode: "full", gitCommit, failure: new Error("synthetic failure"), results, reports,
@@ -73,25 +79,46 @@ test("diagnoses a stopped XLSX case without treating recorded progress as approv
   assert.equal(report.mechanicalVerified, false);
   assert.equal(report.evidenceReady, false);
   assert.deepEqual(report.stopped, {
-    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedCompleted: 1, recordedFailed: 1, unrecorded: 4,
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 3, recordedCompleted: 2, recordedFailed: 1, unrecorded: 3,
     cases: [
+      { ...en, status: "completed" },
       { ...tr, status: "completed" },
-      { ...en, status: "failed", failure: "validation", validationReason: "translated-worksheet" },
+      { ...de, status: "failed", failure: "validation", validationReason: "unsupported-performance" },
     ],
   });
   assert.equal(inspectEvidence(directory, "b".repeat(40)).stopped, undefined);
 
+  // İlk vaka reddinde (DE CSV) sonraki vakalar kayda girmez ve açılış kapısı kapalı kalır.
+  const firstFailDir = mkdtempSync(join(tmpdir(), "incagen-first-fail-"));
+  t.after(() => rmSync(firstFailDir, { recursive: true, force: true }));
+  finalizeAcceptanceEvidence({
+    outputDirectory: firstFailDir, mode: "full", gitCommit, failure: new Error("first-case failure"),
+    results: [{ ...failedDe, status: "failed", error: "validation", validationReason: "unsupported-performance" }],
+    reports: [{ ...failedDe, status: "failed", failure: "validation", validationReason: "unsupported-performance" }],
+    cleanupStatus: "verified", synthetic: true,
+  });
+  const firstFailReport = inspectEvidence(firstFailDir, gitCommit);
+  assert.deepEqual(firstFailReport.stopped, {
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 1, recordedCompleted: 0, recordedFailed: 1, unrecorded: 5,
+    cases: [{ ...de, status: "failed", failure: "validation", validationReason: "unsupported-performance" }],
+  });
+  const launch = await inspectLaunchReadiness(firstFailDir, firstFailReport, {
+    verifyRelease: async () => ({ status: "ready", mismatches: [] }),
+    readOperations: async () => ({ checks: { monitoringPolicies: { status: "missing" }, firestoreTtl: { status: "missing" }, storageRetention: { status: "missing" } } }),
+  });
+  assert.equal(launch.status, "blocked");
+
   const path = join(directory, "acceptance.json");
   for (const altered of [
-    { ...acceptance, completedReportCount: 2 },
-    { ...acceptance, reports: [reports[0], reports[0]] },
-    { ...acceptance, reports: [reports[0], { ...reports[1], sourceSha256: "a".repeat(64) }] },
+    { ...acceptance, completedReportCount: 3 },
+    { ...acceptance, reports: [reports[0], reports[0], reports[2]] },
+    { ...acceptance, reports: [reports[0], reports[1], { ...reports[2], sourceSha256: "a".repeat(64) }] },
   ]) {
     writePrivateJson(path, altered);
     assert.equal(inspectEvidence(directory, gitCommit).stopped, undefined);
   }
-  writePrivateJson(path, { ...acceptance, reports: [reports[0], { ...reports[1], validationReason: "arbitrary provider output" }] });
-  assert.deepEqual(inspectEvidence(directory, gitCommit).stopped.cases[1], { ...en, status: "failed", failure: "validation" });
+  writePrivateJson(path, { ...acceptance, reports: [reports[0], reports[1], { ...reports[2], validationReason: "arbitrary provider output" }] });
+  assert.deepEqual(inspectEvidence(directory, gitCommit).stopped.cases[2], { ...de, status: "failed", failure: "validation" });
 });
 
 test("keeps the production synthetic grant and CLI fixture aligned for both formats", async () => {
