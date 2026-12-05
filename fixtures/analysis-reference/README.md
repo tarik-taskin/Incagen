@@ -71,3 +71,14 @@ Uygulama protokolü, puanlama örnekleri ve kötü girdi senaryoları [evaluatio
 v1'in CSV'leri ve elle yazılmış cevapları korunur. Veri, hedef, sınıflandırma veya hesap anlamı değişirse eski sürümü koruyarak v2 oluşturun. Değerlendirme politikasında anlamlı değişiklik ayrıca `policyVersion` artırır; aynı veri farklı politikayla değerlendirildiyse sonuçlar eşdeğer koşu sayılmaz. Cevaplar test veya model çıktısından otomatik güncellenmez.
 
 Bu set Excel, PDF/OCR, karma para birimi, büyük dosya, yük/maliyet veya gerçek müşteri dağılımını kapsamaz. İki açık örnekte iyi sonuç, genel güvenilirlik kanıtı değildir; sonraki aşamada görülmemiş sentetik vakalar ve farklı formatlar eklenmelidir. Mimari bağlantı: [FLOW.md kalite kapısı](../../FLOW.md#uygulama-sırası-ve-kalite-kapısı).
+
+## Sonraki OCR ve çoklu belge kalite kapısı girdileri (M3-B hazırlık sözleşmesi)
+
+M3-B çoklu belge hazırlık değerlendiricisi ([document-readiness.ts](../../functions/src/analysis/document-readiness.ts) ve [document-readiness.test.ts](../../functions/src/analysis/document-readiness.test.ts)) sonraki OCR ve karma belge kalite kapısına deterministik, sıfır sağlayıcı çağrılı girdi sağlar. Beklenen sentetik vakalar ve kaynak konumları:
+
+| Sentetik vaka | Girdi kapsamı | Beklenen hazırlık durumu | Beklenen kaynak/OCR konumları |
+| --- | --- | --- | --- |
+| Tek PNG görsel | `image/png`, `1200×800px` | `ocr-required` | `ocrCandidates`: `{ sourceId, sha256, detectedMime: "image/png", dimensions: { width: 1200, height: 800 }, locator: { section: "image" }, reason: "image-source" }` |
+| Karma PDF (okunabilir + taranmış sayfa) | Sayfa 1 metin katmanı + Sayfa 2 metin katmanı yok uyarısı | `mixed-ready` | `narrativeDocumentIds` + `ocrCandidates`: `{ locator: { page: 2 }, reason: "no-text-layer" }` |
+| Karma ofis + tablo + görsel paketi | CSV + DOCX (`section: "body"`) + PPTX (`slide: 1` metin, `slide: 2` metinsiz) + PNG | `mixed-ready` | `tabularDocumentIds`, `narrativeDocumentIds` ve `ocrCandidates`: PPTX `{ locator: { slide: 2 }, reason: "no-text-layer" }` + PNG `{ locator: { section: "image" }, reason: "image-source" }` |
+| Aynı adlı çoklu belge + dar UTF-8 bütçesi | İki farklı `ayni-ad.pdf` (`sourceId`/`sha256` farklı) | `mixed-ready` | Her belge `(sourceId, sha256, locator)` üçlüsüyle ayrılır; bütçe dışı kalan parçalar `omittedChunks` listesinde özgün konum ve SHA-256 ile raporlanır |

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ParsedDocument } from "../contracts";
 import { buildAnalysisPacket } from "./input-packet";
 import { assessDocumentReadiness, selectBudgetedChunks, tokenizeObjective } from "./document-readiness";
@@ -6,6 +6,8 @@ import { assessDocumentReadiness, selectBudgetedChunks, tokenizeObjective } from
 const SHA_A = "a".repeat(64);
 const SHA_B = "b".repeat(64);
 const SHA_C = "c".repeat(64);
+const SHA_D = "d".repeat(64);
+const SHA_E = "e".repeat(64);
 
 function makePdf(overrides: Partial<ParsedDocument> = {}): ParsedDocument {
   return {
@@ -107,7 +109,15 @@ describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
     expect(assessDocumentReadiness([tsv]).tabularDocumentIds).toEqual(["doc-csv"]);
     const pdf = makePdf({ warnings: ["Sayfa 3: metin bulunamadı; AI/OCR aşaması gerekebilir."] });
     expect(assessDocumentReadiness([pdf]).ocrCandidates).toEqual([
-      { sourceId: pdf.sourceId, fileName: pdf.fileName, chunkId: null, locator: { page: 3 }, reason: "no-text-layer" },
+      {
+        sourceId: pdf.sourceId,
+        fileName: pdf.fileName,
+        sha256: pdf.sha256,
+        detectedMime: pdf.detectedMime,
+        chunkId: null,
+        locator: { page: 3 },
+        reason: "no-text-layer",
+      },
     ]);
     expect(() => assessDocumentReadiness([tsv, tsv])).toThrow("Yinelenen kaynak kimliği");
     expect(() => selectBudgetedChunks([tsv, tsv], "Satış")).toThrow("Yinelenen kaynak kimliği");
@@ -130,7 +140,7 @@ describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
     expect(selection.selectedDocuments).toEqual(expected);
     expect(selection.usedBytes).toBe(budget);
     expect(selection.omittedChunks).toEqual([
-      { sourceId: pdf.sourceId, fileName: pdf.fileName, chunkId: "too-large", locator: { page: 1 } },
+      { sourceId: pdf.sourceId, fileName: pdf.fileName, sha256: pdf.sha256, chunkId: "too-large", locator: { page: 1 } },
     ]);
     expect(selectBudgetedChunks([first, pdf], "Gelir ve tutar", budget - 1).usedBytes).toBeLessThan(budget);
   });
@@ -158,5 +168,134 @@ describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
       byteBudget: 8192,
     });
     expect(packet.modelInput.documents[0].chunks.map(c => c.id)).toContain("p2");
+  });
+
+  it("tek PNG, karma PDF/DOCX/PPTX, aynı adlı çoklu belge ve dışlanan bütçe konumlarını sağlayıcı çağrısı olmadan doğrular", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      // 42: Tek PNG için MIME, boyutlar ve özgün görsel kaynak konumu doğrulanır.
+      const singlePng = assessDocumentReadiness([makeImage()]);
+      expect(singlePng.status).toBe("ocr-required");
+      expect(singlePng.ocrCandidates).toEqual([{
+        sourceId: "doc-img",
+        fileName: "fatura.png",
+        sha256: SHA_C,
+        detectedMime: "image/png",
+        chunkId: "img-1",
+        locator: { section: "image" },
+        dimensions: { width: 1200, height: 800 },
+        reason: "image-source",
+      }]);
+
+      // 43 & 44: Aynı PDF'de okunabilir sayfa ve metin katmanı olmayan sayfa ayrı konumlarla izlenir.
+      const hybridPdf = makePdf({
+        chunks: [{ id: "p1", kind: "text", locator: { page: 1 }, text: "Okunabilir yönetim özeti." }],
+        warnings: ["Sayfa 2: metin bulunamadı; AI/OCR aşaması gerekebilir."],
+      });
+      const hybridReadiness = assessDocumentReadiness([hybridPdf]);
+      expect(hybridReadiness.status).toBe("mixed-ready");
+      expect(hybridReadiness.narrativeDocumentIds).toEqual(["doc-pdf"]);
+      expect(hybridReadiness.ocrCandidates).toEqual([{
+        sourceId: "doc-pdf",
+        fileName: "q4-report.pdf",
+        sha256: SHA_A,
+        detectedMime: "application/pdf",
+        chunkId: null,
+        locator: { page: 2 },
+        reason: "no-text-layer",
+      }]);
+
+      // 41 & 45: Okunabilir DOCX/PPTX parçasıyla metin katmanı olmayan PPTX slaytı ve PNG görseli karma kapsamda ayrılır.
+      const docx: ParsedDocument = {
+        version: 1,
+        sourceId: "doc-docx",
+        fileName: "notlar.docx",
+        sha256: SHA_D,
+        extension: "docx",
+        detectedMime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        category: "Belge",
+        parserVersion: "1.0.0",
+        metadata: {},
+        chunks: [{ id: "d1", kind: "text", locator: { section: "body" }, text: "Operasyonel değerlendirme ve maliyet planı." }],
+        warnings: [],
+      };
+      const pptx: ParsedDocument = {
+        version: 1,
+        sourceId: "doc-pptx",
+        fileName: "sunum.pptx",
+        sha256: SHA_E,
+        extension: "pptx",
+        detectedMime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        category: "Sunum",
+        parserVersion: "1.0.0",
+        metadata: { slides: 2 },
+        chunks: [{ id: "s1", kind: "text", locator: { slide: 1 }, text: "Yönetim sunumu başlık slaytı." }],
+        warnings: ["Slayt 2: metin bulunamadı; görseller AI aşamasında değerlendirilecek."],
+      };
+      const mixedOffice = assessDocumentReadiness([makeCsv(), docx, pptx, makeImage()]);
+      expect(mixedOffice.status).toBe("mixed-ready");
+      expect(mixedOffice.tabularDocumentIds).toEqual(["doc-csv"]);
+      expect(mixedOffice.narrativeDocumentIds).toEqual(["doc-docx", "doc-pptx"]);
+      expect(mixedOffice.ocrCandidates).toEqual([
+        {
+          sourceId: "doc-pptx",
+          fileName: "sunum.pptx",
+          sha256: SHA_E,
+          detectedMime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          chunkId: null,
+          locator: { slide: 2 },
+          reason: "no-text-layer",
+        },
+        {
+          sourceId: "doc-img",
+          fileName: "fatura.png",
+          sha256: SHA_C,
+          detectedMime: "image/png",
+          chunkId: "img-1",
+          locator: { section: "image" },
+          dimensions: { width: 1200, height: 800 },
+          reason: "image-source",
+        },
+      ]);
+      expect(mixedOffice.limitations[0]).toContain("2 bölüm veya görsel için OCR/görsel okuma");
+
+      // 46 & 48: Aynı adlı dosyalar kimlik, SHA-256 ve konum bazında ayrılır; dar bütçede dışlanan belge konumu raporlanır.
+      const dupOne = makePdf({
+        sourceId: "dup-1",
+        fileName: "ayni-ad.pdf",
+        sha256: SHA_A,
+        chunks: [{ id: "dup1-p1", kind: "text", locator: { page: 1 }, text: "Bulut maliyet özeti." }],
+        warnings: ["Sayfa 2: metin bulunamadı; AI/OCR aşaması gerekebilir."],
+      });
+      const dupTwo = makePdf({
+        sourceId: "dup-2",
+        fileName: "ayni-ad.pdf",
+        sha256: SHA_B,
+        metadata: { pages: 6 },
+        chunks: [{ id: "dup2-p4", kind: "text", locator: { page: 4 }, text: "Çok uzun ek metin bölümü. ".repeat(150) }],
+        warnings: ["Sayfa 5: metin bulunamadı; AI/OCR aşaması gerekebilir."],
+      });
+      const dupReadiness = assessDocumentReadiness([dupOne, dupTwo]);
+      expect(dupReadiness.ocrCandidates.map(c => [c.sourceId, c.sha256, c.locator])).toEqual([
+        ["dup-1", SHA_A, { page: 2 }],
+        ["dup-2", SHA_B, { page: 5 }],
+      ]);
+      const tightBudget = Buffer.byteLength(JSON.stringify([dupOne]), "utf8") + 32;
+      const dupSelection = selectBudgetedChunks([dupOne, dupTwo], "Bulut maliyet özeti", tightBudget);
+      expect(dupSelection.selectedDocuments.map(d => d.sourceId)).toEqual(["dup-1"]);
+      expect(dupSelection.omittedChunks).toEqual([{
+        sourceId: "dup-2",
+        fileName: "ayni-ad.pdf",
+        sha256: SHA_B,
+        chunkId: "dup2-p4",
+        locator: { page: 4 },
+      }]);
+      expect(dupSelection.limitations[0]).toContain("1 bölüm bayt bütçesi nedeniyle");
+
+      // 50: Hazırlık değerlendirmesi ve bütçeli seçim hiçbir harici ağ veya model çağrısı üretmez.
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

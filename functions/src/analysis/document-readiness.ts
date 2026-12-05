@@ -12,8 +12,11 @@ export type MultiDocumentReadinessStatus =
 export interface OcrCandidate {
   sourceId: string;
   fileName: string;
+  sha256: string;
+  detectedMime: string;
   chunkId: string | null;
   locator: SourceLocator;
+  dimensions?: { width: number; height: number };
   reason: "image-source" | "no-text-layer";
 }
 
@@ -38,6 +41,7 @@ export interface DocumentReadinessReport {
 export interface OmittedChunkRef {
   sourceId: string;
   fileName: string;
+  sha256: string;
   chunkId: string;
   locator: SourceLocator;
 }
@@ -50,8 +54,9 @@ export interface BudgetedSelectionResult {
   limitations: string[];
 }
 
-const OCR_WARNING_PATTERN = /ocr|metin katmanı|taranmış|görsel olarak|no text layer|scanned/i;
+const OCR_WARNING_PATTERN = /ocr|metin katmanı|metin içermiyor|taranmış|görsel olarak|görsel analiz|no text layer|scanned/i;
 const OCR_PAGE_PATTERN = /^Sayfa ([1-9]\d*): metin bulunamadı;/i;
+const OCR_SLIDE_PATTERN = /^Slayt ([1-9]\d*): metin bulunamadı;/i;
 const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff]/;
 
 // Sıralama için vurgu ve harekeleri katlar. Kaynak ve hedef metnini değiştirmez.
@@ -110,7 +115,11 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
     let hasTable = false;
     let hasText = false;
     const imagePages = new Set<number>();
+    const imageSlides = new Set<number>();
     let hasImage = false;
+    const dimensions = doc.metadata.width && doc.metadata.height
+      ? { width: doc.metadata.width, height: doc.metadata.height }
+      : undefined;
 
     for (const chunk of doc.chunks) {
       if (chunk.kind === "table") {
@@ -123,11 +132,15 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
         imageChunks += 1;
         hasImage = true;
         if (chunk.locator.page !== undefined) imagePages.add(chunk.locator.page);
+        if (chunk.locator.slide !== undefined) imageSlides.add(chunk.locator.slide);
         ocrCandidates.push({
           sourceId: doc.sourceId,
           fileName: doc.fileName,
+          sha256: doc.sha256,
+          detectedMime: doc.detectedMime,
           chunkId: chunk.id,
           locator: chunk.locator,
+          ...(dimensions ? { dimensions } : {}),
           reason: doc.category === "Görsel" ? "image-source" : "no-text-layer",
         });
       }
@@ -144,12 +157,49 @@ export function assessDocumentReadiness(rawDocuments: readonly ParsedDocument[])
         .filter(page => Number.isSafeInteger(page) && page <= (doc.metadata.pages ?? Infinity)));
       for (const page of warnedPages) {
         if (!imagePages.has(page)) ocrCandidates.push({
-          sourceId: doc.sourceId, fileName: doc.fileName, chunkId: null, locator: { page }, reason: "no-text-layer",
+          sourceId: doc.sourceId,
+          fileName: doc.fileName,
+          sha256: doc.sha256,
+          detectedMime: doc.detectedMime,
+          chunkId: null,
+          locator: { page },
+          reason: "no-text-layer",
         });
       }
       if (!hasImage && !warnedPages.size && doc.warnings.some(warning => OCR_WARNING_PATTERN.test(warning))) {
         ocrCandidates.push({
-          sourceId: doc.sourceId, fileName: doc.fileName, chunkId: null, locator: {}, reason: "no-text-layer",
+          sourceId: doc.sourceId,
+          fileName: doc.fileName,
+          sha256: doc.sha256,
+          detectedMime: doc.detectedMime,
+          chunkId: null,
+          locator: {},
+          reason: "no-text-layer",
+        });
+      }
+    } else if (doc.extension === "pptx") {
+      const warnedSlides = new Set(doc.warnings.map(warning => Number(OCR_SLIDE_PATTERN.exec(warning)?.[1]))
+        .filter(slide => Number.isSafeInteger(slide) && slide <= (doc.metadata.slides ?? Infinity)));
+      for (const slide of warnedSlides) {
+        if (!imageSlides.has(slide)) ocrCandidates.push({
+          sourceId: doc.sourceId,
+          fileName: doc.fileName,
+          sha256: doc.sha256,
+          detectedMime: doc.detectedMime,
+          chunkId: null,
+          locator: { slide },
+          reason: "no-text-layer",
+        });
+      }
+      if (!hasImage && !warnedSlides.size && doc.warnings.some(warning => OCR_WARNING_PATTERN.test(warning))) {
+        ocrCandidates.push({
+          sourceId: doc.sourceId,
+          fileName: doc.fileName,
+          sha256: doc.sha256,
+          detectedMime: doc.detectedMime,
+          chunkId: null,
+          locator: {},
+          reason: "no-text-layer",
         });
       }
     }
@@ -261,6 +311,7 @@ export function selectBudgetedChunks(
       omittedChunks.push({
         sourceId: candidate.doc.sourceId,
         fileName: candidate.doc.fileName,
+        sha256: candidate.doc.sha256,
         chunkId: candidate.chunk.id,
         locator: candidate.chunk.locator,
       });
