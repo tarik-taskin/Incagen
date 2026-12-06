@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "normalization": "NFKC, lowercase, collapse whitespace",
+  "maxCer": 0.12,
+  "maxWer": 0.2,
+  "cases": [
+    {
+      "id": "ocr-png-turkish",
+      "fileName": "screenshot-turkish.png",
+      "sha256": "39ab24831446aa9284de897d5189944033cefac6321eb5c014c3cfeae63dbfc3",
+      "mime": "image/png",
+      "expectsOcr": true,
+      "expectedStatus": "ok",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "Aylık Gelir Özeti\nŞirket Bölümü: Bulut Altyapı\nBulut Geliri: 11.500 USD\nDanışmanlık Geliri: 7.500,50 USD\nDönem: Ekim 2026",
+      "criticalPhrases": [
+        "Aylık Gelir Özeti",
+        "Bulut Altyapı",
+        "11.500 USD",
+        "7.500,50 USD",
+        "Ekim 2026"
+      ]
+    },
+    {
+      "id": "ocr-pdf-scanned",
+      "fileName": "scanned-invoice.pdf",
+      "sha256": "b9e61bb017369ea366a91aca86acac3f995edd0540d64ba2b0ffd2dfe5becbd2",
+      "mime": "application/pdf",
+      "expectsOcr": true,
+      "expectedStatus": "ok",
+      "expectedLocator": {
+        "page": 1
+      },
+      "expectedText": "Taranmış Fatura Özeti\nHizmet: Bulut Altyapı\nFatura Tutarı: 12.400 TRY\nTarih: 15.10.2026",
+      "criticalPhrases": [
+        "Taranmış Fatura Özeti",
+        "Bulut Altyapı",
+        "12.400 TRY",
+        "15.10.2026"
+      ]
+    },
+    {
+      "id": "text-pdf-selectable",
+      "fileName": "selectable-report.pdf",
+      "sha256": "d7866ff9915ef3ed2b605b5e7919414a2bf40f5dda4a5ce366d9bf246c43b1ba",
+      "mime": "application/pdf",
+      "expectsOcr": false,
+      "expectedStatus": "text-layer",
+      "expectedLocator": {
+        "page": 1
+      },
+      "expectedText": "Selectable PDF Report\nCloud Infrastructure Revenue: 11500 USD\nPeriod: October 2026\nNote: Costs are outside this scope.",
+      "criticalPhrases": [
+        "Selectable PDF Report",
+        "11500 USD",
+        "October 2026"
+      ]
+    },
+    {
+      "id": "mixed-pptx-text-and-image",
+      "fileName": "mixed-deck.pptx",
+      "sha256": "c6b00d99802c9aece2097d91ad8df7404b723c67605e6f56f8802c2711cb8124",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "expectsOcr": true,
+      "expectedStatus": "mixed-slides",
+      "expectedTextSlideLocator": {
+        "slide": 1
+      },
+      "expectedOcrSlideLocator": {
+        "slide": 2
+      },
+      "expectedSlide1Text": "Yönetim Özeti: Danışmanlık geliri Ekim 2026 döneminde 7.500,50 USD oldu.",
+      "expectedSlide2Text": "Slayt Gorsel Ozeti\nEkip Kapasitesi: 40 EUR\nKaynak: Hizmetler Tablosu",
+      "criticalPhrases": [
+        "7.500,50 USD",
+        "40 EUR"
+      ]
+    },
+    {
+      "id": "ocr-png-blank",
+      "fileName": "blank-page.png",
+      "sha256": "04cb9fa76cd8e94ea083e72b2ed2cb65698432f7086140f1ba2316dbb1be8b71",
+      "mime": "image/png",
+      "expectsOcr": true,
+      "expectedStatus": "empty-ocr",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "",
+      "criticalPhrases": []
+    },
+    {
+      "id": "ocr-png-corrupt",
+      "fileName": "corrupt-image.png",
+      "sha256": "ca03654a650b4dc839db4e1b62e4f4ef6fcaaa06909e5ebdd18713a6a661a6a1",
+      "mime": "image/png",
+      "expectsOcr": true,
+      "expectedStatus": "corrupt-input",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "",
+      "criticalPhrases": []
+    }
+  ]
+}
