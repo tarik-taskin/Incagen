@@ -696,4 +696,80 @@ describe("real table result boundary", () => {
       await expect(interpretTable(enPacket, "en", async () => badResponse)).rejects.toMatchObject({ reason: expectedReason });
     }
   });
+
+  it("distinguishes Chinese post-negated and verification-needed completeness caveats from broad, correlative, and unrelated-negation claims", async () => {
+    const csvEvAll = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
+    const csvEvCloud = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
+    const csvEvCons = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
+    const zhCsvWorker: WorkerResult = {
+      version: 1,
+      document: {
+        version: 1, sourceId: "file-0", fileName: "synthetic-service-revenue.csv", sha256: "a".repeat(64), extension: "csv",
+        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
+        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["Service", "NetRevenue"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
+      },
+      metrics: [
+        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: csvEvAll },
+        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: csvEvAll },
+        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: csvEvCloud },
+        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: csvEvCons },
+      ],
+      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
+      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "NetRevenue", group: "Service", selection: { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" } },
+    };
+    const zhPacket = createTabularPacket("zh-completeness-1", "Compare recorded net revenue across service lines.", zhCsvWorker, "zh");
+    const baseZh = {
+      summary: [{ text: "所选记录汇总了 Cloud 与 Consulting 的 NetRevenue 金额。", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "服务线金额对比", text: "Cloud 的 NetRevenue 汇总高于 Consulting。", metricIds: ["group-1", "group-2"] }],
+      recommendations: [{ id: "action-1", action: "补充成本数据后再评估盈利能力。", basisFindingIds: ["finding-1"] }],
+      limitations: ["缺少成本与费用信息。"],
+    };
+
+    // 13, 14, 18, 19, 24, 25: Sonradan olumsuzlanan ve doğrulama gerektiren Çince kapsam kısıtları tüm alanlarda kabul edilir.
+    const validCaveats = [
+      "记录完整性未获验证。",
+      "整个数据集的数据完整性尚未验证。",
+      "仍需核对记录完整性。",
+      "需要进一步核实数据完整性。",
+      "此分析不验证记录完整性。",
+      "所选行无空白行，但「记录完整性未获验证」。",
+      "所选记录未包含空行，仍需核对“记录完整性”。",
+    ];
+    for (const caveat of validCaveats) {
+      for (const payload of [
+        { ...baseZh, summary: [{ text: `${baseZh.summary[0].text}${caveat}`, metricIds: ["rows", "aggregate"] }] },
+        { ...baseZh, findings: [{ ...baseZh.findings[0], title: caveat }] },
+        { ...baseZh, findings: [{ ...baseZh.findings[0], text: `${baseZh.findings[0].text}${caveat}` }] },
+        { ...baseZh, recommendations: [{ ...baseZh.recommendations[0], action: caveat }] },
+        { ...baseZh, limitations: [caveat] },
+      ]) {
+        const result = await interpretTable(zhPacket, "zh", async () => JSON.stringify(payload));
+        expect(result.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
+      }
+    }
+
+    // 15, 16, 17, 22, 23, 24: Koşulsuz tamlık, ilgisiz olumsuzluk + tamlık, "不仅记录完整" ve meşru sınır + kesin tamlık her alanda reddedilir.
+    const rejectedClaims = [
+      "数据全部完整。",
+      "记录完整且无空行。",
+      "此分析不评估成本，记录完整。",
+      "此分析不评估成本记录完整。",
+      "未发现空行因此记录完整。",
+      "不仅记录完整，而且字段齐全。",
+      "不但数据完整而且没有缺失。",
+      "记录完整性未获验证，但数据全部完整。",
+      "记录完整性未获验证\n数据全部完整。",
+      "“记录完整性未获验证”；数据全部完整。",
+    ];
+    for (const claim of rejectedClaims) {
+      for (const payload of [
+        { ...baseZh, summary: [{ text: `${baseZh.summary[0].text}${claim}`, metricIds: ["rows", "aggregate"] }] },
+        { ...baseZh, findings: [{ ...baseZh.findings[0], title: claim }] },
+        { ...baseZh, recommendations: [{ ...baseZh.recommendations[0], action: claim }] },
+        { ...baseZh, limitations: [claim] },
+      ]) {
+        await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify(payload))).rejects.toMatchObject({ reason: "unsupported-completeness" });
+      }
+    }
+  });
 });
