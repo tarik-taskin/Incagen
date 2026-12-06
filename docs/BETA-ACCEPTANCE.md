@@ -79,7 +79,7 @@ Mekanik kabul (`acceptance.json`) yalnız yapısal/sayısal/kaynak hash doğrulu
 
 ### İlk oturum sentetik doğrulama sırası, geri kapatma ve durma kriterleri
 
-3 Aralık `be00910` canlı koşusunda İngilizce XLSX vakası `translated-worksheet` nedeniyle, `24f76a3` tam koşusunda ise Almanca CSV vakası `unsupported-performance` nedeniyle durdu. Yeni tam koşuda Almanca CSV birinci, İngilizce XLSX ikinci sırada mevcut kanonik kimlikleriyle çalışır. Türkçe CSV smoke koşusu ve altı dilin kanonik vaka kimlikleri korunur.
+3 Aralık `be00910` canlı koşusunda EN XLSX (`translated-worksheet`), `24f76a3` tam koşusunda DE CSV (`unsupported-performance`), 6 Aralık `2aacf0cb` tam koşusunda ise ZH CSV (`unsupported-completeness`) durdu ve AR XLSX başlamadı. Yeni tam koşuda ZH CSV birinci, AR XLSX ikinci, ardından DE, EN, TR ve ES regresyonları mevcut kanonik kimlikleriyle çalışır. Türkçe CSV smoke koşusu ve altı dilin kanonik vaka kimlikleri korunur. Makinece okunacak kanıt dosyası üretirken npm başlıklarının JSON’a karışmaması için doğrudan `node scripts/check-beta-evidence.mjs --input <kanıt-dizini> --expected-commit <tam-SHA> --output <dosya.json>` (veya `npm run --silent acceptance:check -- ...`) kullanılır.
 
 Kapalı backend için [dar kapsamlı yayın ve sürüm kanıtı](DEVELOPMENT.md#kapalı-analiz-backend-yayını) kullanılabilir. Cloud Run/Functions metadata denetimi ve sentetik kapalı mod kabulü, gerçek Gemini ve kohort onayından ayrı kaydedilir.
 

@@ -367,14 +367,24 @@ export function expectedAcceptanceCases(mode) {
   throw new Error(`Bilinmeyen kabul modu: ${String(mode)}`);
 }
 
-// Bilinen DE CSV engelini birinci, EN XLSX regresyonunu ikinci sırada sınar; tarihsel vaka kimliklerini korur.
+// Bilinen ZH CSV engelini birinci, denenmeyen AR XLSX'i ikinci, ardından DE/EN/TR/ES regresyonlarını sıralar; kanonik kimlikleri korur.
 export function scheduledAcceptanceCases(mode) {
   const cases = expectedAcceptanceCases(mode);
   if (mode !== "full") return cases;
-  const deCsv = cases.find(spec => spec.locale === "de" && spec.format === "csv");
-  const enXlsx = cases.find(spec => spec.locale === "en" && spec.format === "xlsx");
-  assert.ok(deCsv && enXlsx, "Almanca CSV veya İngilizce XLSX kabul vakası eksik.");
-  return [deCsv, enXlsx, ...cases.filter(spec => spec !== deCsv && spec !== enXlsx)];
+  const order = [
+    ["zh", "csv"],
+    ["ar", "xlsx"],
+    ["de", "csv"],
+    ["en", "xlsx"],
+    ["tr", "csv"],
+    ["es", "xlsx"],
+  ];
+  const scheduled = order.map(([locale, format]) => {
+    const found = cases.find(spec => spec.locale === locale && spec.format === format);
+    assert.ok(found, `${locale}/${format} kabul vakası eksik.`);
+    return found;
+  });
+  return scheduled;
 }
 
 // Geçerli ISO-8601 inceleme tarihini takvim sınırlarıyla (ör. 2026-02-30 hariç) doğrular.

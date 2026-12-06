@@ -40,21 +40,27 @@ import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
 const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
 
-test("runs DE CSV first and EN XLSX second without changing canonical case identities or smoke format", () => {
+test("runs ZH CSV first, AR XLSX second, then DE/EN/TR/ES without changing canonical case identities or smoke format", () => {
   const expected = expectedAcceptanceCases("full");
   const scheduled = scheduledAcceptanceCases("full");
-  assert.deepEqual(scheduled[0], { caseId: "full:3:de:synthetic-service-csv-v1", locale: "de", format: "csv" });
-  assert.deepEqual(scheduled[1], { caseId: "full:2:en:synthetic-service-xlsx-v1", locale: "en", format: "xlsx" });
+  assert.deepEqual(scheduled.map(spec => spec.caseId), [
+    "full:5:zh:synthetic-service-csv-v1",
+    "full:6:ar:synthetic-service-xlsx-v1",
+    "full:3:de:synthetic-service-csv-v1",
+    "full:2:en:synthetic-service-xlsx-v1",
+    "full:1:tr:synthetic-service-csv-v1",
+    "full:4:es:synthetic-service-xlsx-v1",
+  ]);
   assert.deepEqual(new Set(scheduled), new Set(expected));
   assert.equal(scheduled.length, expected.length);
   assert.deepEqual(scheduledAcceptanceCases("smoke"), expectedAcceptanceCases("smoke"));
 });
 
-test("diagnoses stopped DE/EN cases, keeps backward compatibility with older orderings, and never promotes partial runs to launch", async t => {
+test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older orderings, emits clean JSON via --output, and never promotes partial runs to launch", async t => {
   const directory = mkdtempSync(join(tmpdir(), "incagen-stopped-evidence-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const gitCommit = "a".repeat(40);
-  const [de, en, tr] = scheduledAcceptanceCases("full");
+  const [zh, , de, en, tr] = scheduledAcceptanceCases("full");
   const binding = (spec, runId) => ({ ...spec, runId, gitCommit, sourceSha256: "f".repeat(64) });
 
   // Önceki sırayla (EN -> TR -> DE) yazılmış kısmi kanıt geriye dönük doğru okunur.
@@ -88,21 +94,29 @@ test("diagnoses stopped DE/EN cases, keeps backward compatibility with older ord
   });
   assert.equal(inspectEvidence(directory, "b".repeat(40)).stopped, undefined);
 
-  // İlk vaka reddinde (DE CSV) sonraki vakalar kayda girmez ve açılış kapısı kapalı kalır.
+  // İlk vaka reddinde (ZH CSV) diğer beş vaka atlanır, --output salt JSON yazar ve açılış kapısı kapalı kalır.
   const firstFailDir = mkdtempSync(join(tmpdir(), "incagen-first-fail-"));
   t.after(() => rmSync(firstFailDir, { recursive: true, force: true }));
+  const failedZh = binding(zh, "stopped-zh");
   finalizeAcceptanceEvidence({
     outputDirectory: firstFailDir, mode: "full", gitCommit, failure: new Error("first-case failure"),
-    results: [{ ...failedDe, status: "failed", error: "validation", validationReason: "unsupported-performance" }],
-    reports: [{ ...failedDe, status: "failed", failure: "validation", validationReason: "unsupported-performance" }],
+    results: [{ ...failedZh, status: "failed", error: "validation", validationReason: "unsupported-completeness" }],
+    reports: [{ ...failedZh, status: "failed", failure: "validation", validationReason: "unsupported-completeness" }],
     cleanupStatus: "verified", synthetic: true,
   });
-  const firstFailReport = inspectEvidence(firstFailDir, gitCommit);
-  assert.deepEqual(firstFailReport.stopped, {
+  const outJsonPath = join(firstFailDir, "clean-stopped.json");
+  const cli = spawnSync(process.execPath, [
+    "scripts/check-beta-evidence.mjs", "--input", firstFailDir, "--expected-commit", gitCommit, "--output", outJsonPath,
+  ], { encoding: "utf8" });
+  assert.equal(cli.status, 1);
+  const parsedStdout = JSON.parse(cli.stdout);
+  const parsedFile = JSON.parse(readFileSync(outJsonPath, "utf8"));
+  assert.deepEqual(parsedFile, parsedStdout);
+  assert.deepEqual(parsedFile.stopped, {
     gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 1, recordedCompleted: 0, recordedFailed: 1, unrecorded: 5,
-    cases: [{ ...de, status: "failed", failure: "validation", validationReason: "unsupported-performance" }],
+    cases: [{ ...zh, status: "failed", failure: "validation", validationReason: "unsupported-completeness" }],
   });
-  const launch = await inspectLaunchReadiness(firstFailDir, firstFailReport, {
+  const launch = await inspectLaunchReadiness(firstFailDir, parsedFile, {
     verifyRelease: async () => ({ status: "ready", mismatches: [] }),
     readOperations: async () => ({ checks: { monitoringPolicies: { status: "missing" }, firestoreTtl: { status: "missing" }, storageRetention: { status: "missing" } } }),
   });

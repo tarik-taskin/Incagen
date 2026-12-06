@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { writePrivateJson } from "./acceptance-resources.mjs";
 import { verifyAcceptanceEvidence, verifySyntheticRelease } from "./accept-tabular-cloud.mjs";
 import { cloudRequest } from "./closed-backend.mjs";
 import { inspectBetaOperations } from "./check-beta-operations.mjs";
@@ -93,6 +94,7 @@ async function checkEvidence(args) {
     tokens: true,
     options: {
       input: { type: "string" },
+      output: { type: "string" },
       "expected-commit": { type: "string" },
       "require-ready": { type: "boolean" },
       "live-operations": { type: "boolean" },
@@ -101,17 +103,25 @@ async function checkEvidence(args) {
     },
   });
   const expectedCommit = values["expected-commit"];
+  const outputPath = values.output?.trim();
   const modes = ["live-operations", "launch", "draft-launch"].filter(mode => values[mode]);
   if (new Set(tokens.map(token => token.name)).size !== tokens.length
-    || !values.input?.trim() || (expectedCommit !== undefined && !fullCommit.test(expectedCommit))
+    || !values.input?.trim() || (values.output !== undefined && !outputPath)
+    || (expectedCommit !== undefined && !fullCommit.test(expectedCommit))
     || modes.length > 1 || (modes.length > 0 && !expectedCommit)
     || ((values.launch || values["draft-launch"]) && values["require-ready"])) {
     throw new Error("Kanıt dizini ve isteğe bağlı tam Git commit SHA’sı gereklidir.");
   }
 
+  // Makine kanıtı stdout yanında isteğe bağlı --output yoluna npm başlıkları olmadan salt JSON olarak yazılır.
+  const emit = payload => {
+    if (outputPath) writePrivateJson(outputPath, payload);
+    console.log(JSON.stringify(payload, null, 2));
+  };
+
   const report = values["live-operations"] ? await inspectCandidateOperations(values.input, expectedCommit) : inspectEvidence(values.input, expectedCommit);
   if (values["draft-launch"]) {
-    console.log(JSON.stringify(draftLaunchDecision(values.input, report)));
+    emit(draftLaunchDecision(values.input, report));
     return 0;
   }
   if (values.launch) {
@@ -119,10 +129,10 @@ async function checkEvidence(args) {
       verifyRelease: commit => verifySyntheticRelease({ url: DEFAULT_SITE_URL }, commit),
       readOperations: () => inspectBetaOperations(cloudRequest()),
     });
-    console.log(JSON.stringify({ ...report, launch }, null, 2));
+    emit({ ...report, launch });
     return launch.status === "ready" ? 0 : 1;
   }
-  console.log(JSON.stringify(report, null, 2));
+  emit(report);
   return report.mechanicalVerified && (!values["require-ready"] || report.evidenceReady) && report.operationRead !== "partial" ? 0 : 1;
 }
 
@@ -130,7 +140,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     process.exitCode = await checkEvidence(process.argv.slice(2));
   } catch {
-    console.error("Kullanım: npm run acceptance:check -- --input <kanıt-dizini> [--expected-commit <tam-sha>] [--require-ready] [--live-operations]");
+    console.error("Kullanım: node scripts/check-beta-evidence.mjs --input <kanıt-dizini> [--expected-commit <tam-sha>] [--output <json-dosyası>] [--require-ready] [--live-operations]");
     process.exitCode = 1;
   }
 }
