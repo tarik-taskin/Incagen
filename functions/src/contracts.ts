@@ -159,6 +159,19 @@ export interface PreparationReview {
   rejected: PreparationFailure[];
 }
 
+export interface LocalSummaryMeta {
+  version: 1;
+  status: "running" | "ready" | "partial" | "empty" | "failed";
+  attemptId: string;
+  attempts: number;
+  startedAt: number;
+  finishedAt?: number;
+  engine?: string;
+  artifactPath?: string;
+  artifactSha256?: string;
+  error?: string | null;
+}
+
 export interface Analysis {
   id: string;
   title: string;
@@ -172,4 +185,5 @@ export interface Analysis {
   preparationFailures?: PreparationFailure[];
   report?: Report;
   ai?: import("./analysis/tabular-contract").AiJob;
+  localSummary?: LocalSummaryMeta;
 }

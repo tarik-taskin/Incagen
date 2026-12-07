@@ -238,3 +238,5 @@ export const deleteAccount = onCall(options, async request => {
 export { checkGemini } from "./analysis/gemini-diagnostic";
 export { startAnalysis } from "./analysis/tabular-jobs";
 export { getAnalysisTables, getAnalysisResult } from "./analysis/tabular-storage";
+// Yerel OCR kaynaklı özet çağrıları yalnızca FUNCTIONS_EMULATOR=true ortamında çalışır; üretim dağıtımına dahil edilmez.
+export { runLocalGroundedSummary, getLocalGroundedSummary, getLocalSummarySource } from "./analysis/local-summary";

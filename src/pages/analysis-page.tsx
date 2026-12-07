@@ -19,9 +19,13 @@ import { useDeadlineReached } from "../hooks/use-deadline-reached";
 import { getServices } from "../lib/firebase";
 import { useAuth } from "../lib/auth-context";
 import { userError } from "../lib/errors";
+import { localOcrSummaryEnabled } from "../features/reports/local-summary-flag";
 import { tr } from "../i18n/tr";
 
 const TabularAnalysisPanel = lazy(() => import("../features/reports/tabular-analysis-panel").then(module => ({ default: module.TabularAnalysisPanel })));
+const LocalGroundedSummaryPanel = localOcrSummaryEnabled
+  ? lazy(() => import("../features/reports/local-summary-panel").then(module => ({ default: module.LocalGroundedSummaryPanel })))
+  : null;
 
 // Yerel işlem ve dialog durumunu hem oturum hem kayıt değişiminde yeni bir ekrana ayırır.
 export function AnalysisPage() {
@@ -149,7 +153,10 @@ function AnalysisScreen({ id }: { id: string }) {
       </section>}
       {visibleAnalysis.status === "failed" && !!visibleAnalysis.preparationFailures?.length && <ul className="mt-5 space-y-3 rounded-2xl border border-border bg-card p-5 text-sm" aria-label={t("Hazırlanamayan belgeler")}>{visibleAnalysis.preparationFailures.map(source => <li key={source.id}><p className="break-all font-medium">{source.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t(source.reason)}</p></li>)}</ul>}
       {visibleAnalysis.status === "completed" && report && <>
-        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense><details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <PreparedDocuments key={id} report={report} tabularClosed={tabularClosed} />}
+        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense><details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <>
+          {LocalGroundedSummaryPanel && <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LocalGroundedSummaryPanel key={id} analysis={visibleAnalysis} /></Suspense>}
+          <PreparedDocuments key={id} report={report} tabularClosed={tabularClosed} />
+        </>}
         {!!report.excludedSources?.length && <details className="mt-5 rounded-2xl border border-border bg-card p-5"><summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Kapsam dışında kalan {0} belge", report.excludedSources.length)}</summary><ul className="mt-4 space-y-3 text-xs leading-6 text-muted-foreground">{report.excludedSources.map(source => <li key={source.id}><span className="break-all font-medium text-foreground">{source.name}</span> — {t(source.reason)}</li>)}</ul></details>}
       </>}
       <div className="mt-6 flex flex-wrap gap-3">
