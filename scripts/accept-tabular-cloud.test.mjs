@@ -40,14 +40,14 @@ import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
 const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
 
-test("runs ZH CSV first, AR XLSX second, then DE/EN/TR/ES without changing canonical case identities or smoke format", () => {
+test("runs EN XLSX first, then ZH/AR/DE/TR/ES without changing canonical case identities or smoke format", () => {
   const expected = expectedAcceptanceCases("full");
   const scheduled = scheduledAcceptanceCases("full");
   assert.deepEqual(scheduled.map(spec => spec.caseId), [
+    "full:2:en:synthetic-service-xlsx-v1",
     "full:5:zh:synthetic-service-csv-v1",
     "full:6:ar:synthetic-service-xlsx-v1",
     "full:3:de:synthetic-service-csv-v1",
-    "full:2:en:synthetic-service-xlsx-v1",
     "full:1:tr:synthetic-service-csv-v1",
     "full:4:es:synthetic-service-xlsx-v1",
   ]);
@@ -56,11 +56,11 @@ test("runs ZH CSV first, AR XLSX second, then DE/EN/TR/ES without changing canon
   assert.deepEqual(scheduledAcceptanceCases("smoke"), expectedAcceptanceCases("smoke"));
 });
 
-test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older orderings, emits clean JSON via --output, and never promotes partial runs to launch", async t => {
+test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validates bounded validationField, blocks cross-SHA mixing, and emits clean JSON via --output", async t => {
   const directory = mkdtempSync(join(tmpdir(), "incagen-stopped-evidence-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const gitCommit = "a".repeat(40);
-  const [zh, , de, en, tr] = scheduledAcceptanceCases("full");
+  const [en, zh, ar, de, tr, es] = scheduledAcceptanceCases("full");
   const binding = (spec, runId) => ({ ...spec, runId, gitCommit, sourceSha256: "f".repeat(64) });
 
   // Önceki sırayla (EN -> TR -> DE) yazılmış kısmi kanıt geriye dönük doğru okunur.
@@ -70,12 +70,12 @@ test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older 
   const results = [
     { ...completedEn, status: "completed" },
     { ...completedTr, status: "completed" },
-    { ...failedDe, status: "failed", error: "validation", validationReason: "unsupported-performance" },
+    { ...failedDe, status: "failed", error: "validation", validationReason: "unsupported-performance", validationField: "summary" },
   ];
   const reports = [
     { ...completedEn, status: "completed" },
     { ...completedTr, status: "completed" },
-    { ...failedDe, status: "failed", failure: "validation", validationReason: "unsupported-performance" },
+    { ...failedDe, status: "failed", failure: "validation", validationReason: "unsupported-performance", validationField: "summary" },
   ];
   const { acceptance } = finalizeAcceptanceEvidence({
     outputDirectory: directory, mode: "full", gitCommit, failure: new Error("synthetic failure"), results, reports,
@@ -89,19 +89,19 @@ test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older 
     cases: [
       { ...en, status: "completed" },
       { ...tr, status: "completed" },
-      { ...de, status: "failed", failure: "validation", validationReason: "unsupported-performance" },
+      { ...de, status: "failed", failure: "validation", validationReason: "unsupported-performance", validationField: "summary" },
     ],
   });
   assert.equal(inspectEvidence(directory, "b".repeat(40)).stopped, undefined);
 
-  // İlk vaka reddinde (ZH CSV) diğer beş vaka atlanır, --output salt JSON yazar ve açılış kapısı kapalı kalır.
+  // İlk vaka reddinde (EN XLSX) diğer beş vaka atlanır, --output salt JSON yazar ve açılış kapısı kapalı kalır.
   const firstFailDir = mkdtempSync(join(tmpdir(), "incagen-first-fail-"));
   t.after(() => rmSync(firstFailDir, { recursive: true, force: true }));
-  const failedZh = binding(zh, "stopped-zh");
+  const failedEnFirst = binding(en, "stopped-en-1");
   finalizeAcceptanceEvidence({
     outputDirectory: firstFailDir, mode: "full", gitCommit, failure: new Error("first-case failure"),
-    results: [{ ...failedZh, status: "failed", error: "validation", validationReason: "unsupported-completeness" }],
-    reports: [{ ...failedZh, status: "failed", failure: "validation", validationReason: "unsupported-completeness" }],
+    results: [{ ...failedEnFirst, status: "failed", error: "validation", validationReason: "unsupported-performance", validationField: "limitations" }],
+    reports: [{ ...failedEnFirst, status: "failed", failure: "validation", validationReason: "unsupported-performance", validationField: "limitations" }],
     cleanupStatus: "verified", synthetic: true,
   });
   const outJsonPath = join(firstFailDir, "clean-stopped.json");
@@ -114,8 +114,44 @@ test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older 
   assert.deepEqual(parsedFile, parsedStdout);
   assert.deepEqual(parsedFile.stopped, {
     gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 1, recordedCompleted: 0, recordedFailed: 1, unrecorded: 5,
-    cases: [{ ...zh, status: "failed", failure: "validation", validationReason: "unsupported-completeness" }],
+    cases: [{ ...en, status: "failed", failure: "validation", validationReason: "unsupported-performance", validationField: "limitations" }],
   });
+
+  // Son vaka reddinde (6. vaka ES XLSX) 5 tamamlanmış + 1 başarısız + 0 başlamayan sayılır; önceki ZH->AR->DE->EN sırası da geriye dönük çalışır.
+  const lastFailDir = mkdtempSync(join(tmpdir(), "incagen-last-fail-"));
+  t.after(() => rmSync(lastFailDir, { recursive: true, force: true }));
+  const completedFive = [zh, ar, de, en, tr].map((spec, idx) => ({ ...binding(spec, `done-${idx}`), status: "completed" }));
+  const failedEsLast = { ...binding(es, "stopped-es-6"), status: "failed", failure: "validation", validationReason: "translated-worksheet", validationField: "findings" };
+  finalizeAcceptanceEvidence({
+    outputDirectory: lastFailDir, mode: "full", gitCommit, failure: new Error("last-case failure"),
+    results: [...completedFive, { ...binding(es, "stopped-es-6"), status: "failed", error: "validation", validationReason: "translated-worksheet", validationField: "findings" }],
+    reports: [...completedFive, failedEsLast],
+    cleanupStatus: "verified", synthetic: true,
+  });
+  assert.deepEqual(inspectEvidence(lastFailDir, gitCommit).stopped, {
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 6, recordedCompleted: 5, recordedFailed: 1, unrecorded: 0,
+    cases: [
+      { ...zh, status: "completed" },
+      { ...ar, status: "completed" },
+      { ...de, status: "completed" },
+      { ...en, status: "completed" },
+      { ...tr, status: "completed" },
+      { ...es, status: "failed", failure: "validation", validationReason: "translated-worksheet", validationField: "findings" },
+    ],
+  });
+
+  // Başka SHA'dan vaka birleştirme reddedilir.
+  const mixedShaDir = mkdtempSync(join(tmpdir(), "incagen-mixed-sha-"));
+  t.after(() => rmSync(mixedShaDir, { recursive: true, force: true }));
+  const mixedRun = { ...binding(zh, "mixed-zh"), gitCommit: "c".repeat(40), status: "completed" };
+  finalizeAcceptanceEvidence({
+    outputDirectory: mixedShaDir, mode: "full", gitCommit, failure: new Error("mixed-sha"),
+    results: [mixedRun, { ...failedEnFirst, status: "failed", error: "validation" }],
+    reports: [mixedRun, { ...failedEnFirst, status: "failed", failure: "validation" }],
+    cleanupStatus: "verified", synthetic: true,
+  });
+  assert.equal(inspectEvidence(mixedShaDir, gitCommit).stopped, undefined);
+
   const launch = await inspectLaunchReadiness(firstFailDir, parsedFile, {
     verifyRelease: async () => ({ status: "ready", mismatches: [] }),
     readOperations: async () => ({ checks: { monitoringPolicies: { status: "missing" }, firestoreTtl: { status: "missing" }, storageRetention: { status: "missing" } } }),
@@ -131,7 +167,7 @@ test("diagnoses stopped ZH/DE/EN cases, keeps backward compatibility with older 
     writePrivateJson(path, altered);
     assert.equal(inspectEvidence(directory, gitCommit).stopped, undefined);
   }
-  writePrivateJson(path, { ...acceptance, reports: [reports[0], reports[1], { ...reports[2], validationReason: "arbitrary provider output" }] });
+  writePrivateJson(path, { ...acceptance, reports: [reports[0], reports[1], { ...reports[2], validationReason: "arbitrary provider output", validationField: "raw prose leak" }] });
   assert.deepEqual(inspectEvidence(directory, gitCommit).stopped.cases[2], { ...de, status: "failed", failure: "validation" });
 });
 
@@ -1329,17 +1365,18 @@ test("Markdown verifies saved language, aggregate, unit, physical lines and work
   }
 });
 
-test("usageRecord preserves bounded validationReason on failed runs and drops arbitrary strings", () => {
+test("usageRecord preserves bounded validationReason and validationField on failed runs and drops arbitrary strings", () => {
   const withReason = usageRecord({
     runId: "r-1",
     locale: "es",
     format: "xlsx",
     passed: false,
     failure: "validation",
-    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "translated-worksheet" },
+    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "translated-worksheet", validationField: "findings" },
   });
   assert.equal(withReason.error, "validation");
   assert.equal(withReason.validationReason, "translated-worksheet");
+  assert.equal(withReason.validationField, "findings");
 
   const withUnsafe = usageRecord({
     runId: "r-2",
@@ -1347,7 +1384,8 @@ test("usageRecord preserves bounded validationReason on failed runs and drops ar
     format: "xlsx",
     passed: false,
     failure: "validation",
-    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "raw prose leak" },
+    job: { model: "gemini-3.8-flash", durationMs: 1200, pythonMs: 200, modelMs: 900, validationReason: "raw prose leak", validationField: "Team B raw text" },
   });
   assert.equal(withUnsafe.validationReason, undefined);
+  assert.equal(withUnsafe.validationField, undefined);
 });

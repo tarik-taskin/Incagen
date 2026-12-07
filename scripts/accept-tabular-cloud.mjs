@@ -367,15 +367,15 @@ export function expectedAcceptanceCases(mode) {
   throw new Error(`Bilinmeyen kabul modu: ${String(mode)}`);
 }
 
-// Bilinen ZH CSV engelini birinci, denenmeyen AR XLSX'i ikinci, ardından DE/EN/TR/ES regresyonlarını sıralar; kanonik kimlikleri korur.
+// Bilinen EN XLSX engelini birinci, ardından ZH CSV, AR XLSX, DE CSV, TR CSV ve ES XLSX regresyonlarını sıralar; kanonik kimlikleri korur.
 export function scheduledAcceptanceCases(mode) {
   const cases = expectedAcceptanceCases(mode);
   if (mode !== "full") return cases;
   const order = [
+    ["en", "xlsx"],
     ["zh", "csv"],
     ["ar", "xlsx"],
     ["de", "csv"],
-    ["en", "xlsx"],
     ["tr", "csv"],
     ["es", "xlsx"],
   ];
@@ -426,11 +426,14 @@ const NARRATIVE_REJECTION_REASONS = new Set([
   "unsupported-completeness", "ambiguous-measure", "translated-worksheet", "unsupported-worksheet", "missing-group-label",
   "ordinal-group-label", "duplicate-metric", "unknown-metric", "evidence-limit", "invalid-result",
 ]);
+const NARRATIVE_FIELD_GROUPS = new Set(["summary", "findings", "recommendations", "limitations"]);
 
 // Kullanım özetine yalnız ölçülmüş backend alanlarını ve doğrulanabilir rapor bağlantısını aktarır.
 export function usageRecord({ runId, gitCommit, caseId, locale, format, sourceSha256, reportFile, reportSha256, job, passed, failure }) {
   const validationReason = !passed && typeof job?.validationReason === "string" && NARRATIVE_REJECTION_REASONS.has(job.validationReason)
     ? job.validationReason : undefined;
+  const validationField = !passed && typeof job?.validationField === "string" && NARRATIVE_FIELD_GROUPS.has(job.validationField)
+    ? job.validationField : undefined;
   return {
     runId,
     ...(gitCommit ? { gitCommit } : {}),
@@ -445,6 +448,7 @@ export function usageRecord({ runId, gitCommit, caseId, locale, format, sourceSh
     ...(Number.isSafeInteger(job?.inputBytes) && job.inputBytes > 0 ? { inputBytes: job.inputBytes } : {}),
     usage: job?.usage, ...(passed ? {} : { error: failure }),
     ...(validationReason ? { validationReason } : {}),
+    ...(validationField ? { validationField } : {}),
   };
 }
 
@@ -645,7 +649,9 @@ function summarizeStoppedAcceptance(acceptance, runs, expectedCases, expectedCom
       && (analysisFailures.has(run.error) || ["acceptance-validation", "acceptance-request"].includes(run.error)) ? run.error : null;
     const validationReason = failure === "validation" && run.validationReason === report.validationReason
       && NARRATIVE_REJECTION_REASONS.has(run.validationReason) ? run.validationReason : null;
-    cases.push({ ...spec, status: run.status, ...(failure && { failure }), ...(validationReason && { validationReason }) });
+    const validationField = failure === "validation" && run.validationField === report.validationField
+      && NARRATIVE_FIELD_GROUPS.has(run.validationField) ? run.validationField : null;
+    cases.push({ ...spec, status: run.status, ...(failure && { failure }), ...(validationReason && { validationReason }), ...(validationField && { validationField }) });
   }
 
   const completed = cases.filter(item => item.status === "completed").length;
@@ -1123,8 +1129,10 @@ async function main(args) {
         const failure = analysisFailures.has(reason) ? reason : error instanceof assert.AssertionError ? "acceptance-validation" : "acceptance-request";
         const validationReason = typeof job?.validationReason === "string" && NARRATIVE_REJECTION_REASONS.has(job.validationReason)
           ? job.validationReason : undefined;
+        const validationField = typeof job?.validationField === "string" && NARRATIVE_FIELD_GROUPS.has(job.validationField)
+          ? job.validationField : undefined;
         results.push(usageRecord({ runId, gitCommit, caseId, locale, format, sourceSha256, job, passed: false, failure }));
-        reports.push({ runId, gitCommit, caseId, format, locale, sourceSha256, status: "failed", failure, ...(validationReason ? { validationReason } : {}) });
+        reports.push({ runId, gitCommit, caseId, format, locale, sourceSha256, status: "failed", failure, ...(validationReason ? { validationReason } : {}), ...(validationField ? { validationField } : {}) });
         writePrivateJson(join(outputDirectory, "runs.json"), results);
         throw error;
       }
