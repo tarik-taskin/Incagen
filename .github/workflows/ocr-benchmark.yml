@@ -1,0 +1,51 @@
+name: OCR Benchmark (Linux)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ocr-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-ocr:
+    name: Linux Tesseract OCR benchmark (ocr-v1 & ocr-v2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root and functions dependencies
+        run: npm ci && npm --prefix functions ci
+
+      - name: Install Linux Tesseract (tr + en) and Poppler PDF rasterizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng poppler-utils
+          tesseract --version
+          tesseract --list-langs
+
+      - name: Run isolated Linux OCR benchmark (zero production calls)
+        run: npm run ocr:benchmark -- --engine tesseract --suite all --benchmark --output ocr-linux-benchmark.json
+
+      - name: Upload Linux OCR benchmark artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-ocr-benchmark
+          path: ocr-linux-benchmark.json
+          retention-days: 14

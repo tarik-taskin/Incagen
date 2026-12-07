@@ -6,13 +6,19 @@ import test from "node:test";
 import {
   buildGroundedMixedSummary,
   detectCrossSourceConflicts,
+  evaluateConfidenceThresholds,
   measureOcrAccuracy,
+  OCR_COORDINATE_SYSTEM,
   OCR_FIXTURE_DIR,
+  OCR_V2_FIXTURE_DIR,
   runEndToEndOcrPrototype,
   runLocalVisionOcr,
   runOcrQualityGate,
+  runTesseractOcr,
+  validateNormalizedRegions,
   verifyGroundedSummaryProvenance,
 } from "./ocr-prototype.mjs";
+import { parseTesseractTsv, probeTesseract } from "./ocr-tesseract.mjs";
 
 const SHA_1 = "1".repeat(64);
 const SHA_2 = "2".repeat(64);
@@ -225,4 +231,99 @@ test("binds duplicate filenames by sourceId and sha256, rejects misattributed OC
     chunkId: "zh-2",
     locator: { page: 2 },
   }]);
+});
+
+test("normalizes Tesseract TSV to top-left [0,1] regions, rejects out-of-bounds boxes, and separates missing engine/language/timeout with temp cleanup", async t => {
+  const sampleTsv = [
+    "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext",
+    "5\t1\t1\t1\t1\t1\t50\t40\t120\t30\t96\tAylık",
+    "5\t1\t1\t1\t1\t2\t180\t40\t110\t30\t94\tGelir",
+    "5\t1\t1\t1\t2\t1\t50\t110\t200\t28\t98\t11.500",
+    "5\t1\t1\t1\t2\t2\t260\t110\t80\t28\t98\tUSD",
+  ].join("\n");
+  const parsed = parseTesseractTsv(sampleTsv, 1000, 400);
+  assert.equal(parsed.text, "Aylık Gelir\n11.500 USD");
+  assert.equal(parsed.regions.length, 2);
+  assert.equal(validateNormalizedRegions(parsed.regions).valid, true);
+  assert.equal(parsed.regions[0].bbox.x, 0.05);
+  assert.equal(parsed.regions[0].bbox.y, 0.1);
+  assert.equal(parsed.regions[0].confidence, 0.95);
+
+  // Sayfa siniri disindaki veya ters yonlu kutular reddedilir.
+  assert.equal(validateNormalizedRegions([{ text: "bad", confidence: 0.9, bbox: { x: 0.8, y: 0.1, width: 0.5, height: 0.2 } }]).valid, false);
+  assert.equal(validateNormalizedRegions([{ text: "bad", confidence: 0.9, bbox: { x: -0.1, y: 0.1, width: 0.2, height: 0.2 } }]).valid, false);
+  assert.equal(validateNormalizedRegions([{ text: "bad", confidence: 0.9, bbox: { x: 0.1, y: 0.1, width: 0, height: 0.2 } }]).valid, false);
+
+  // Eksik motor ve eksik dil paketi ayri durumlarla doner.
+  const noBin = probeTesseract({ spawn: () => ({ error: { code: "ENOENT" }, status: null }) });
+  assert.equal(noBin.status, "engine-missing");
+  const noTur = probeTesseract({
+    requiredLanguages: ["tur", "eng"],
+    spawn: (_cmd, args) => (args[0] === "--version"
+      ? { status: 0, stdout: "tesseract 5.3.4\n" }
+      : { status: 0, stdout: "List of available languages:\neng\nosd\n" }),
+  });
+  assert.equal(noTur.status, "language-missing");
+  assert.deepEqual(noTur.missingLanguages, ["tur"]);
+
+  // Zaman asiminda timeout durumu doner ve gecici dizin temizlenir.
+  const dir = mkdtempSync(join(tmpdir(), "incagen-tess-timeout-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sampleImg = join(OCR_FIXTURE_DIR, "screenshot-turkish.png");
+  const timedOut = await runTesseractOcr(sampleImg, {
+    spawn: (_cmd, args) => {
+      if (args[0] === "--version") return { status: 0, stdout: "tesseract 5.3.4\n" };
+      if (args[0] === "--list-langs") return { status: 0, stdout: "List:\ntur\neng\n" };
+      if (args.includes("0")) return { status: 0, stdout: "Rotate: 0\n" };
+      return { error: { code: "ETIMEDOUT" }, status: null };
+    },
+  });
+  assert.equal(timedOut.status, "timeout");
+  assert.equal(timedOut.coordinateSystem, OCR_COORDINATE_SYSTEM);
+});
+
+test("evaluates ocr-v2 mixed multipage PDF (skipping selectable page 1), separates readable vs negative controls, and merges repeated claims", async () => {
+  const manifest = JSON.parse(readFileSync(join(OCR_V2_FIXTURE_DIR, "expected.json"), "utf8"));
+  const pdfPagesRequested = [];
+  const stubV2 = (filePath, opts = {}) => {
+    if (filePath.endsWith("mixed-multipage.pdf")) {
+      pdfPagesRequested.push(opts.onlyPages);
+      const spec = manifest.cases.find(c => c.id === "ocr-v2-mixed-multipage-pdf");
+      return {
+        status: "ok", engine: "tesseract", engineVersion: "5.3.4", coordinateSystem: OCR_COORDINATE_SYSTEM,
+        languages: ["tr-TR", "en-US"], durationMs: 8,
+        pages: [{ page: 2, width: 1040, height: 360, text: spec.expectedPage2Text, regions: [{ text: spec.expectedPage2Text, confidence: 0.94, bbox: { x: 0.05, y: 0.1, width: 0.6, height: 0.2 } }] }],
+      };
+    }
+    if (filePath.endsWith("blank-scan.png")) return { status: "empty-ocr", engine: "tesseract", engineVersion: "5.3.4", coordinateSystem: OCR_COORDINATE_SYSTEM, durationMs: 2, pages: [] };
+    if (filePath.endsWith("corrupt-scan.png")) return { status: "corrupt-input", engine: "tesseract", engineVersion: "5.3.4", coordinateSystem: OCR_COORDINATE_SYSTEM, durationMs: 1, pages: [] };
+    const matched = manifest.cases.find(c => filePath.endsWith(c.fileName));
+    return {
+      status: "ok", engine: "tesseract", engineVersion: "5.3.4", coordinateSystem: OCR_COORDINATE_SYSTEM,
+      languages: ["tr-TR", "en-US"], durationMs: 5,
+      pages: [{ page: 1, width: 1040, height: 400, text: matched.expectedText, regions: [{ text: matched.expectedText, confidence: 0.96, bbox: { x: 0.05, y: 0.1, width: 0.6, height: 0.2 } }] }],
+    };
+  };
+
+  const gate = await runOcrQualityGate({ fixtureDir: OCR_V2_FIXTURE_DIR, ocrRunner: stubV2 });
+  assert.equal(gate.overallStatus, "passed");
+  assert.deepEqual(pdfPagesRequested, [[2]]);
+  assert.equal(gate.readableSummary.total, 5);
+  assert.equal(gate.readableSummary.passed, 5);
+  assert.equal(gate.negativeControls.total, 2);
+  assert.equal(gate.negativeControls.passed, 2);
+  assert.equal(gate.cases.find(c => c.id === "ocr-v2-mixed-multipage-pdf").ocrSkippedPages.includes(1), true);
+  assert.equal(evaluateConfidenceThresholds(gate.cases.filter(c => c.category === "readable")).length, 3);
+
+  // Yinelenen iddia iki farkli kaynakta gectiginde tek cumlede birlesir ve her iki kaynagi korur.
+  const docA = makeSyntheticDoc({ sourceId: "dup-a", fileName: "monthly-report.png", sha256: SHA_1, chunks: [{ id: "a1", kind: "text", locator: { section: "tam-görsel" }, text: "Aylık Gelir Raporu\nBulut Geliri: 11.500 USD" }] });
+  const docB = makeSyntheticDoc({ sourceId: "dup-b", fileName: "monthly-report.png", sha256: SHA_2, chunks: [{ id: "b1", kind: "text", locator: { section: "tam-görsel" }, text: "Aylık Gelir Raporu\nBulut Geliri: 14.200 TRY" }] });
+  const merged = buildGroundedMixedSummary({
+    entries: [{ document: docA, origin: "ocr", confidence: 0.95 }, { document: docB, origin: "ocr", confidence: 0.95 }],
+    objective: "Aylık Gelir Raporu bulut geliri",
+  });
+  assert.equal(merged.provenance.valid, true);
+  const sharedHeading = merged.summary.find(item => item.text === "Aylık Gelir Raporu");
+  assert.ok(sharedHeading && sharedHeading.sources?.length === 2);
+  assert.deepEqual(new Set(sharedHeading.sources.map(s => s.sha256)), new Set([SHA_1, SHA_2]));
 });

@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "suite": "ocr-v2",
+  "normalization": "NFKC, lowercase, collapse whitespace",
+  "supportedLanguages": [
+    "tr-TR",
+    "en-US"
+  ],
+  "pilotThresholds": {
+    "maxCer": 0.08,
+    "maxWer": 0.15,
+    "criticalPreservation": 1,
+    "minReadablePassRate": 1
+  },
+  "maxCer": 0.08,
+  "maxWer": 0.15,
+  "cases": [
+    {
+      "id": "ocr-v2-low-contrast",
+      "category": "readable",
+      "holdout": false,
+      "fileName": "low-contrast-screenshot.png",
+      "displayName": "low-contrast-screenshot.png",
+      "mime": "image/png",
+      "sha256": "dfb70f71ae17125ee305e76db227c2146c46ddc1391b7d4d0db1f26827ee6694",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "Şube Gelir Özeti\nBölüm: Bulut Altyapı ve Dağıtım\nTahsilat Tutarı: 18.250,75 TRY\nRapor Tarihi: 07.12.2026\nReferans: 40 EUR",
+      "criticalPhrases": [
+        "Şube Gelir Özeti",
+        "18.250,75 TRY",
+        "07.12.2026",
+        "40 EUR"
+      ]
+    },
+    {
+      "id": "ocr-v2-rotated-90",
+      "category": "readable",
+      "holdout": true,
+      "fileName": "rotated-90-invoice.png",
+      "displayName": "rotated-90-invoice.png",
+      "mime": "image/png",
+      "sha256": "699a791512762e26be2ec1cf3e53c6f84e6db6fec98313df9026b4af8b996294",
+      "expectedRotation": 90,
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "Fatura Özeti\nHizmet: Bulut Altyapı\nToplam Tutar: 9.800 EUR\nTarih: 07.12.2026",
+      "criticalPhrases": [
+        "Fatura Özeti",
+        "9.800 EUR",
+        "07.12.2026"
+      ]
+    },
+    {
+      "id": "ocr-v2-mixed-multipage-pdf",
+      "category": "readable",
+      "holdout": false,
+      "kind": "mixed-multipage-pdf",
+      "fileName": "mixed-multipage.pdf",
+      "displayName": "mixed-multipage.pdf",
+      "mime": "application/pdf",
+      "sha256": "6fcd0dad1fc18b8b96016e0c89361f5fb0321f5baa8c27a03dfacdfcdce1271f",
+      "expectedTextPageLocator": {
+        "page": 1
+      },
+      "expectedOcrPageLocator": {
+        "page": 2
+      },
+      "expectedPage1Text": "Page 1 Selectable Summary\nCloud Revenue: 11.500 USD\nPeriod: October 2026",
+      "expectedPage2Text": "Taranmış Ek Sayfa\nDanışmanlık Tutarı: 6.200 EUR\nTarih: 15.11.2026",
+      "criticalPage1Phrases": [
+        "Page 1 Selectable Summary",
+        "11.500 USD",
+        "October 2026"
+      ],
+      "criticalPage2Phrases": [
+        "Taranmış Ek Sayfa",
+        "6.200 EUR",
+        "15.11.2026"
+      ]
+    },
+    {
+      "id": "ocr-v2-duplicate-a",
+      "category": "readable",
+      "holdout": true,
+      "fileName": "duplicate-a/monthly-report.png",
+      "displayName": "monthly-report.png",
+      "mime": "image/png",
+      "sha256": "7b4b9832c90f0162abd46e924ed1f81295a0c8d3d628efc8a5eda8aaec6c30e2",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "Aylık Gelir Raporu\nBulut Geliri: 11.500 USD\nDönem: Ekim 2026",
+      "criticalPhrases": [
+        "11.500 USD",
+        "Ekim 2026"
+      ]
+    },
+    {
+      "id": "ocr-v2-duplicate-b",
+      "category": "readable",
+      "holdout": true,
+      "fileName": "duplicate-b/monthly-report.png",
+      "displayName": "monthly-report.png",
+      "mime": "image/png",
+      "sha256": "20c5ccfd268624d9cf201e867904fa5c2b64683eeeee1a1871aa387a1c741870",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      },
+      "expectedText": "Aylık Gelir Raporu\nBulut Geliri: 14.200 TRY\nDönem: Kasım 2026",
+      "criticalPhrases": [
+        "14.200 TRY",
+        "Kasım 2026"
+      ]
+    },
+    {
+      "id": "ocr-v2-blank",
+      "category": "negative-control",
+      "holdout": false,
+      "fileName": "blank-scan.png",
+      "displayName": "blank-scan.png",
+      "mime": "image/png",
+      "sha256": "04cb9fa76cd8e94ea083e72b2ed2cb65698432f7086140f1ba2316dbb1be8b71",
+      "expectedStatus": "empty-ocr",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      }
+    },
+    {
+      "id": "ocr-v2-corrupt",
+      "category": "negative-control",
+      "holdout": false,
+      "fileName": "corrupt-scan.png",
+      "displayName": "corrupt-scan.png",
+      "mime": "image/png",
+      "sha256": "ca03654a650b4dc839db4e1b62e4f4ef6fcaaa06909e5ebdd18713a6a661a6a1",
+      "expectedStatus": "corrupt-input",
+      "expectedLocator": {
+        "section": "tam-görsel"
+      }
+    }
+  ]
+}
