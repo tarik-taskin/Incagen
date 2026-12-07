@@ -268,7 +268,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
         }
       }
       if (next === "fail") tx.update(ref, { ai: { ...job, ...measurement, status: "failed", finishedAt, error: failure, durationMs: finishedAt - startedAt,
-        ...(error instanceof NarrativeRejection ? { validationReason: error.reason } : {}),
+        ...(error instanceof NarrativeRejection ? { validationReason: error.reason, ...(error.fieldGroup ? { validationField: error.fieldGroup } : {}) } : {}),
         ...(failureDetails.retryAfter !== undefined ? { retryAfter: failureDetails.retryAfter } : {}) }, updatedAt: finishedAt });
       return next;
     }).catch(() => {
@@ -277,7 +277,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
     });
     if (disposition === "published") return { id: input.id, status: "completed", reused: false };
     if (disposition === "fail") warn("tabular-analysis-failed", { failure, phase, durationMs: finishedAt - startedAt,
-      ...(error instanceof NarrativeRejection ? { narrativeReason: error.reason, locale: input.locale } : {}),
+      ...(error instanceof NarrativeRejection ? { narrativeReason: error.reason, ...(error.fieldGroup ? { narrativeField: error.fieldGroup } : {}), locale: input.locale } : {}),
       ...(measurement.pythonMs === undefined ? {} : { pythonMs: measurement.pythonMs }),
       ...(measurement.modelMs === undefined ? {} : { modelMs: measurement.modelMs }) });
     if (savedHash && (disposition === "fail" || disposition === "unreferenced")) {

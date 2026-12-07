@@ -84,11 +84,13 @@ export type NarrativeRejectionReason =
   | "evidence-limit"
   | "invalid-result";
 
+export type NarrativeFieldGroup = "summary" | "findings" | "recommendations" | "limitations";
+
 export interface AiJob {
   status: "running" | "completed" | "failed";
   attemptId: string; attempts: number; startedAt: number; finishedAt?: number;
   leaseUntil: number; maxAttempts: number; stage: "calculating" | "interpreting" | "saving";
-  error?: AnalysisFailure; validationReason?: NarrativeRejectionReason; retryAfter?: number; locale: ResultLocale; sourceId: string; selection: TableSelection;
+  error?: AnalysisFailure; validationReason?: NarrativeRejectionReason; validationField?: NarrativeFieldGroup; retryAfter?: number; locale: ResultLocale; sourceId: string; selection: TableSelection;
   artifactPath?: string; artifactSha256?: string; model?: string; durationMs?: number; inputBytes?: number; pythonMs?: number; modelMs?: number;
   usage?: { promptTokens: number; outputTokens: number; totalTokens: number };
 }

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "locale": "en",
+  "targetCaseId": "full:2:en:synthetic-service-xlsx-v1",
+  "syntheticNotice": "Live provider text was not stored; all phrases below are versioned synthetic verification and holdout control cases.",
+  "cases": [
+    {
+      "id": "en-caveat-establish-differences",
+      "group": "design",
+      "holdout": false,
+      "expected": "accept",
+      "text": "These amounts do not establish performance differences."
+    },
+    {
+      "id": "en-caveat-infer-selected",
+      "group": "design",
+      "holdout": false,
+      "expected": "accept",
+      "text": "Performance differences cannot be inferred from the selected amounts."
+    },
+    {
+      "id": "en-claim-higher-performance",
+      "group": "design",
+      "holdout": false,
+      "expected": "reject",
+      "expectedReason": "unsupported-performance",
+      "text": "Team B shows higher performance."
+    },
+    {
+      "id": "en-claim-presupposed-attribution",
+      "group": "design",
+      "holdout": false,
+      "expected": "reject",
+      "expectedReason": "unsupported-performance",
+      "text": "Team B's higher performance cannot be attributed to costs."
+    },
+    {
+      "id": "en-holdout-caveat-efficiency-advantage",
+      "group": "control",
+      "holdout": true,
+      "expected": "accept",
+      "text": "Recorded figures alone cannot demonstrate efficiency advantage."
+    },
+    {
+      "id": "en-holdout-caveat-derive-gaps",
+      "group": "control",
+      "holdout": true,
+      "expected": "accept",
+      "text": "No operational performance gaps can be derived from selected amounts."
+    },
+    {
+      "id": "en-holdout-claim-superior-performance",
+      "group": "control",
+      "holdout": true,
+      "expected": "reject",
+      "expectedReason": "unsupported-performance",
+      "text": "Team B achieves superior performance across recorded services."
+    },
+    {
+      "id": "en-holdout-claim-without-costs-lead",
+      "group": "control",
+      "holdout": true,
+      "expected": "reject",
+      "expectedReason": "unsupported-performance",
+      "text": "Without cost figures Team B holds an efficiency lead."
+    }
+  ]
+}

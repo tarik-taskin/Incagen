@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { GeminiGenerate } from "./gemini";
 import { createTabularPacket, interpretTable, analysisFingerprint } from "./tabular-result";
@@ -769,6 +770,128 @@ describe("real table result boundary", () => {
         { ...baseZh, limitations: [claim] },
       ]) {
         await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify(payload))).rejects.toMatchObject({ reason: "unsupported-completeness" });
+      }
+    }
+  });
+
+  it("distinguishes English epistemic performance caveats across all fields from presupposed, correlative, and unrelated-negation claims on Services XLSX", async () => {
+    const xlsxEvAll = [{ sourceId: "file-0", sha256: "b".repeat(64), chunkId: "file-0:sheet-2:table:0001", locator: { sheet: "Services", rowStart: 2, rowEnd: 4 } }];
+    const xlsxEvA = [{ sourceId: "file-0", sha256: "b".repeat(64), chunkId: "file-0:sheet-2:table:0001", locator: { sheet: "Services", rowStart: 2, rowEnd: 3 } }];
+    const xlsxEvB = [{ sourceId: "file-0", sha256: "b".repeat(64), chunkId: "file-0:sheet-2:table:0001", locator: { sheet: "Services", rowStart: 4, rowEnd: 4 } }];
+    const servicesWorker: WorkerResult = {
+      version: 1,
+      document: {
+        version: 1, sourceId: "file-0", fileName: "synthetic-service-averages.xlsx", sha256: "b".repeat(64), extension: "xlsx",
+        detectedMime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: { sheets: 2 }, warnings: [],
+        chunks: [{ id: "file-0:sheet-2:table:0001", kind: "table", locator: { sheet: "Services", rowStart: 2, rowEnd: 4 }, table: { columns: ["Team", "Amount"], rows: [["Team A", 10], ["Team A", 20], ["Team B", 90]] } }],
+      },
+      metrics: [
+        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 3, evidence: xlsxEvAll },
+        { id: "aggregate", labelKey: "mean", methodKey: "mean", unit: "EUR", value: 40, evidence: xlsxEvAll },
+        { id: "group-1", label: "Team A", methodKey: "mean", unit: "EUR", value: 15, evidence: xlsxEvA },
+        { id: "group-2", label: "Team B", methodKey: "mean", unit: "EUR", value: 90, evidence: xlsxEvB },
+      ],
+      points: [{ label: "Team B", metricId: "group-2", value: 90 }, { label: "Team A", metricId: "group-1", value: 15 }],
+      scope: { rows: 3, emptyRows: 0, groups: 2, sheet: "Services", measure: "Amount", group: "Team", selection: { sheet: "Services", valueColumn: 1, groupColumn: 0, aggregation: "mean", numberFormat: "plain", unit: "EUR" } },
+    };
+    const enPacket = createTabularPacket("en-xlsx-perf-1", "Compare recorded service amounts across teams.", servicesWorker, "en");
+    const baseEn = {
+      summary: [{ text: "The selected records average recorded Amount values for Team A and Team B.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Recorded amount averages", text: "Team B has a higher recorded Amount average than Team A, while resting on a single record.", metricIds: ["group-1", "group-2"] }],
+      recommendations: [{ id: "action-1", action: "Add cost and workload context before evaluating team outcomes.", basisFindingIds: ["finding-1"] }],
+      limitations: ["Only recorded Amount averages from the selected rows are included."],
+    };
+
+    // 13, 14, 21, 22, 26: Dar İngilizce epistemik kapsam uyarıları özet, bulgu, öneri ve sınırlamada kabul edilir; Services / 40 EUR / kanıt korunur.
+    const validCaveats = [
+      "These amounts do not establish differences in performance.",
+      "These amounts do not establish performance differences.",
+      "Performance differences cannot be inferred from the selected amounts.",
+      "These amounts don’t establish performance differences.",
+      "No performance advantage can be concluded from the selected amounts.",
+      "The source provides no basis for performance differences.",
+      "Efficiency levels cannot be determined from recorded amounts alone.",
+      "The selected amounts cannot prove higher performance.",
+    ];
+    for (const caveat of validCaveats) {
+      for (const payload of [
+        { ...baseEn, summary: [{ text: `${baseEn.summary[0].text} ${caveat}`, metricIds: ["rows", "aggregate"] }] },
+        { ...baseEn, findings: [{ ...baseEn.findings[0], text: `${baseEn.findings[0].text} ${caveat}` }] },
+        { ...baseEn, recommendations: [{ ...baseEn.recommendations[0], action: `Collect workload context because ${caveat.charAt(0).toLowerCase()}${caveat.slice(1)}` }] },
+        { ...baseEn, limitations: [caveat] },
+      ]) {
+        const result = await interpretTable(enPacket, "en", async () => JSON.stringify(payload));
+        expect(result.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
+        expect(result.metrics.find(m => m.id === "aggregate")?.unit).toBe("EUR");
+        expect(result.metrics.find(m => m.id === "aggregate")?.evidence).toEqual(xlsxEvAll);
+        expect(result.metrics.find(m => m.id === "group-1")?.evidence).toEqual(xlsxEvA);
+        expect(result.metrics.find(m => m.id === "group-2")?.evidence).toEqual(xlsxEvB);
+      }
+    }
+
+    // 16, 17, 18, 19, 22, 23, 24: Kanıtsız iddia, varsayılan üstünlük, "not only", "do not doubt", ilgisiz olumsuzluk ve noktalı virgül/satır sonu sonrası iddia her alanda reddedilir.
+    const rejectedClaims = [
+      "Team B shows higher performance.",
+      "Costs are unavailable, and Team B shows higher performance.",
+      "Team B's higher performance cannot be attributed to costs.",
+      "Team B’s higher performance cannot be attributed to costs.",
+      "The higher performance of Team B cannot be explained by costs.",
+      "Not only did Team B show higher performance, it also led on efficiency.",
+      "We do not doubt that Team B shows higher performance.",
+      "Do not ignore Team B's performance advantage.",
+      "Without cost data Team B shows higher performance.",
+      "Costs are not included so Team B shows higher performance.",
+      "Performance differences cannot be inferred from the selected amounts; Team B shows higher performance.",
+      "Performance differences cannot be inferred from the selected amounts.\nTeam B shows higher performance.",
+    ];
+    for (const claim of rejectedClaims) {
+      for (const [fieldGroup, payload] of [
+        ["summary", { ...baseEn, summary: [{ text: `${baseEn.summary[0].text} ${claim}`, metricIds: ["rows", "aggregate"] }] }],
+        ["findings", { ...baseEn, findings: [{ ...baseEn.findings[0], text: `${baseEn.findings[0].text} ${claim}` }] }],
+        ["recommendations", { ...baseEn, recommendations: [{ ...baseEn.recommendations[0], action: claim }] }],
+        ["limitations", { ...baseEn, limitations: [claim] }],
+      ] as const) {
+        await expect(interpretTable(enPacket, "en", async () => JSON.stringify(payload))).rejects.toMatchObject({
+          reason: "unsupported-performance",
+          fieldGroup,
+        });
+      }
+    }
+
+    // 25: Gerçek performans ölçüm sütununda olumlu performans ifadesi geçer; grup adında geçen "Performance" dayanak sayılmaz.
+    const realPerfWorker = structuredClone(servicesWorker);
+    realPerfWorker.scope.measure = "Performance";
+    realPerfWorker.document.chunks[0].table!.columns = ["Team", "Performance"];
+    const realPerfPacket = createTabularPacket("en-xlsx-real-perf", "Compare recorded performance.", realPerfWorker, "en");
+    const realPerfResult = await interpretTable(realPerfPacket, "en", async () => JSON.stringify({
+      ...baseEn,
+      summary: [{ text: "Team B shows higher performance than Team A in recorded scores.", metricIds: ["group-1", "group-2"] }],
+    }));
+    expect(realPerfResult.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
+
+    const perfGroupWorker = structuredClone(servicesWorker);
+    perfGroupWorker.scope.group = "Performance";
+    const perfGroupPacket = createTabularPacket("en-xlsx-perf-group", "Compare team performance across recorded amounts.", perfGroupWorker, "en");
+    await expect(interpretTable(perfGroupPacket, "en", async () => JSON.stringify({
+      ...baseEn,
+      summary: [{ text: "Team B shows higher performance than Team A.", metricIds: ["group-1", "group-2"] }],
+    }))).rejects.toMatchObject({ reason: "unsupported-performance", fieldGroup: "summary" });
+
+    // 35: Sürümlü tasarım ve kontrol (holdout) EN performans vakalarını harici referans dosyasından doğrula.
+    const refCases = JSON.parse(readFileSync(new URL("../../../fixtures/analysis-reference/en-performance-cases.v1.json", import.meta.url), "utf8")) as {
+      cases: { id: string; holdout: boolean; expected: "accept" | "reject"; expectedReason?: string; text: string }[];
+    };
+    expect(refCases.cases.filter(item => item.holdout).length).toBeGreaterThanOrEqual(4);
+    for (const item of refCases.cases) {
+      const payload = { ...baseEn, limitations: [item.text] };
+      if (item.expected === "accept") {
+        const res = await interpretTable(enPacket, "en", async () => JSON.stringify(payload));
+        expect(res.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
+      } else {
+        await expect(interpretTable(enPacket, "en", async () => JSON.stringify(payload))).rejects.toMatchObject({
+          reason: item.expectedReason ?? "unsupported-performance",
+          fieldGroup: "limitations",
+        });
       }
     }
   });

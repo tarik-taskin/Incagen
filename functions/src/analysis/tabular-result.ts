@@ -3,12 +3,12 @@ import { AnalysisPacketBudgetError, parsedDocumentSchema } from "./input-packet"
 import { validateAiResult, validateAiResultContext, type AiResult, type AiResultValidationContext } from "./result-contract";
 import { GEMINI_LIMITS, type GeminiGenerate } from "./gemini";
 import { tabularCopy, tabularMethod } from "./tabular-copy";
-import type { NarrativeRejectionReason, ResultLocale, WorkerResult } from "./tabular-contract";
+import type { NarrativeFieldGroup, NarrativeRejectionReason, ResultLocale, WorkerResult } from "./tabular-contract";
 export { analysisFingerprint } from "./tabular-storage";
 
-// Yalnız sabit neden kodu loglanır. Sağlayıcı yanıtı ve doğrulayıcı girdileri hata nesnesine eklenmez.
+// Yalnız sabit neden kodu ve alan grubu loglanır. Sağlayıcı yanıtı ve doğrulayıcı girdileri hata nesnesine eklenmez.
 export class NarrativeRejection extends Error {
-  constructor(readonly reason: NarrativeRejectionReason, message: string) {
+  constructor(readonly reason: NarrativeRejectionReason, message: string, readonly fieldGroup?: NarrativeFieldGroup) {
     super(message);
   }
 }
@@ -25,7 +25,12 @@ const germanAffirmativeCorrelativePattern = /\b(?:nicht\s+(?:nur|allein|bloß|bl
 const germanNegationPattern = /\b(?:nicht|kein(?:e|en|er|em|es)?)\b/i;
 const germanEpistemicLimitPattern = /\b(?:ableit(?:en|bar\w*)|herleit(?:en|bar\w*)|beleg(?:en|bar\w*)|nachweis(?:en|bar\w*)|beurteil(?:en|bar\w*)|bewert(?:en|bar\w*)|bestimm(?:en|bar\w*)|feststell(?:en|bar\w*)|erklär(?:en|bar\w*)|rückschluss\w*|rückschlüss\w*|schlussfolger\w*|aussage\w*|erlaub(?:en|t)|zulass(?:en|t)|zulässt)\b/i;
 const limitationAffirmativeCorrelativePattern = /\b(?:not\s+(?:only|just|merely)|but\s+also|no\s+solo|sino\s+también)\b|(?:yalnızca|sadece)\s+.+\s+değil|不仅|不但|不止|不只|ليس\s+فقط/iu;
-const englishEpistemicNegationPattern = /\b(?:cannot|can't|do not|does not|did not|not)\s+(?:be\s+)?(?:inferred|derived|concluded|attributed|measured|evaluated|determined|assessed|proven|supported|established)\b/i;
+const englishPrePerformanceCaveatPattern = /(?:(?:\b(?:cannot|can['’]?t|could\s+not|couldn['’]?t|do\s+not|don['’]?t|does\s+not|doesn['’]?t|did\s+not|didn['’]?t|will\s+not|won['’]?t|not|never|unable\s+to|insufficient\s+to|fails?\s+to)\s+(?:be\s+used\s+to\s+|reliably\s+|directly\s+|alone\s+)?(?:establish|prove|demonstrate|show|indicate|confirm|infer|derive|conclude|measure|evaluate|determine|assess|support|reflect|capture|imply|verify|substantiate|compare))|(?:\bno\s+(?:basis|evidence|support|way|data|information|grounds?)\s+(?:for|to)(?:\s+(?:comparing|evaluating|assessing|measuring|establishing|inferring|proving|determining|supporting|compare|evaluate|assess|measure|establish|infer|prove|determine|support))?)|(?:\bnot\s+(?:a\s+)?(?:measure|indicator|evidence|proof|basis)\s+(?:of|for)))(?:\s+(?:any|the|these|those|such|actual|true|real|direct|overall|underlying|relative|meaningful|operational|team|group|service|differences?|gaps?|levels?|comparisons?|of|in|on|for|about|regarding|between|across))*\s*$/iu;
+const englishSafeSubjectPrefixPattern = /^(?:.*\b(?:because|since|as|that|where)\s+)?(?:[“"‘']\s*)?(?:(?:any|such|operational|overall|underlying|relative|true|actual|direct|meaningful|team|group|service|recorded|reported|apparent)\s+)*$/iu;
+const englishLeadingNoSubjectPrefixPattern = /^(?:(?:.*\b(?:because|since|as|that|where)\s+)?(?:[“"‘']?\s*)?\bno\s+(?:actual|true|real|direct|overall|underlying|relative|meaningful|operational|team|group|service|additional)\s*|(?:.*\b(?:because|since|as|that|where)\s+)?(?:[“"‘']?\s*)?\bno\s+)$/iu;
+const englishPostPerformanceNegationPattern = /^\s*(?:(?:of|for|between|across|among)\s+(?:[\p{L}\s-]{1,40})\s+)?(?:cannot|can['’]?t|could\s+not|couldn['’]?t|may\s+not|should\s+not|shouldn['’]?t|do\s+not|don['’]?t|does\s+not|doesn['’]?t|are\s+not|is\s+not|aren['’]?t|isn['’]?t|were\s+not|was\s+not)\s+(?:be\s+)?(?:inferred|derived|concluded|measured|evaluated|determined|assessed|proven|proved|supported|established|verified|confirmed|demonstrated|substantiated)\b/iu;
+const englishPostPerformanceWithLeadingNoPattern = /^\s*(?:(?:of|for|between|across|among)\s+(?:[\p{L}\s-]{1,40})\s+)?(?:can|could|may|should)\s+be\s+(?:inferred|derived|concluded|measured|evaluated|determined|assessed|proven|proved|supported|established|verified|confirmed|demonstrated|substantiated)\b/iu;
+const englishNonCaveatNegationPattern = /\b(?:(?:do|does|did|can|cannot|can['’]?t|should|shouldn['’]?t|will|won['’]?t)\s+(?:not\s+)?(?:doubt|deny|ignore|overlook|dismiss)|don['’]?t\s+(?:doubt|deny|ignore|overlook|dismiss)|no\s+doubt)\b/iu;
 const turkishEpistemicNegationPattern = /(?:çıkarılamaz|belirlenemez|ölçülemez|değerlendirilemez|kanıtlanamaz|desteklenmez|doğrulanamaz|göstermez|yansıtmaz)/iu;
 const chineseAffirmativeCorrelativePattern = /(?:不仅|不但|不止|不只)/u;
 const chinesePostCompletenessCaveatPattern = /^[性度]?[\s「」『』“”"'《》]*(?:的)?(?:还|仍|尚|也|并|暂)?(?:未(?:获|经|经过|被|得到|予|能)?|不(?:能|可|足以|代表|证明|说明|保证|确保|构成|在)|无法|难以|无从|没有|尚待|有待|需|需要|仍需|亟需|须)(?:进一步)?(?:验证|核实|核对|确认|证实|证明|保证|确保|评估|判断|确定|明确|检验|检查|审查|排查|范围|涵盖)/u;
@@ -101,16 +106,30 @@ function isSafeGermanPerformanceCaveat(clause: string) {
     && germanEpistemicLimitPattern.test(clause);
 }
 
+// İngilizcede yalnız aynı cümlecikte performans iddiasına doğrudan bağlı epistemik olumsuzlama uyarısına izin verir.
+function isSafeEnglishPerformanceCaveat(clause: string, match: RegExpExecArray) {
+  if (limitationAffirmativeCorrelativePattern.test(clause) || englishNonCaveatNegationPattern.test(clause)) {
+    return false;
+  }
+  const before = clause.slice(0, match.index).trimStart();
+  const after = clause.slice(match.index + match[0].length);
+  if (englishPrePerformanceCaveatPattern.test(before)) return true;
+  if (englishLeadingNoSubjectPrefixPattern.test(before) && englishPostPerformanceWithLeadingNoPattern.test(after)) {
+    return true;
+  }
+  return englishSafeSubjectPrefixPattern.test(before) && englishPostPerformanceNegationPattern.test(after);
+}
+
 // Ölçüm sütunu performans değilken cümlecik bazında kanıtsız performans hükmünü ve geçerli kapsam uyarısını ayırır.
 function claimsUnsupportedPerformance(text: string, locale: ResultLocale, inLimitations = false) {
   for (const clause of text.split(clauseSplitPattern)) {
     const match = performanceDriftPattern.exec(clause);
     if (!match) continue;
     if (locale === "de" && isSafeGermanPerformanceCaveat(clause)) continue;
-    if (inLimitations && locale !== "de" && !limitationAffirmativeCorrelativePattern.test(clause)) {
+    if (locale === "en" && isSafeEnglishPerformanceCaveat(clause, match)) continue;
+    if (inLimitations && locale !== "de" && locale !== "en" && !limitationAffirmativeCorrelativePattern.test(clause)) {
       const before = clause.slice(0, match.index);
       const hasNegatedLimit = negationBeforePattern.test(before)
-        || (locale === "en" && englishEpistemicNegationPattern.test(clause))
         || (locale === "tr" && turkishEpistemicNegationPattern.test(clause));
       if (hasNegatedLimit) continue;
     }
@@ -196,54 +215,71 @@ function validateNarrativeGrounding(
   },
   locale: ResultLocale,
 ) {
-  const proseTexts = [
-    ...narrative.summary.map(item => item.text),
-    ...narrative.findings.flatMap(item => [item.title, item.text]),
-    ...narrative.recommendations.map(item => item.action),
+  const fieldEntries: { group: NarrativeFieldGroup; texts: string[]; inLimitations: boolean }[] = [
+    { group: "summary", texts: narrative.summary.map(item => item.text), inLimitations: false },
+    { group: "findings", texts: narrative.findings.flatMap(item => [item.title, item.text]), inLimitations: false },
+    { group: "recommendations", texts: narrative.recommendations.map(item => item.action), inLimitations: false },
+    { group: "limitations", texts: narrative.limitations, inLimitations: true },
   ];
-  const allTexts = [...proseTexts, ...narrative.limitations];
+  const findViolatingGroup = (predicate: (text: string, inLimitations: boolean) => boolean, includeLimitations = true): NarrativeFieldGroup | null => {
+    for (const entry of fieldEntries) {
+      if (!includeLimitations && entry.inLimitations) continue;
+      if (entry.texts.some(text => predicate(text, entry.inLimitations))) return entry.group;
+    }
+    return null;
+  };
   // Kullanıcı amacı ve gruplama başlığı ölçüm kanıtı sayılmaz; yalnız doğrulanmış ölçüm sütununa bakılır.
   const allowsPerformanceColumn = performanceColumnPattern.test(grounding.measure ?? "");
 
-  if (!allowsPerformanceColumn && (
-    proseTexts.some(text => claimsUnsupportedPerformance(text, locale, false))
-    || narrative.limitations.some(text => claimsUnsupportedPerformance(text, locale, true))
-  )) {
-    throw new NarrativeRejection("unsupported-performance", "Unsupported performance attribution in narrative.");
+  if (!allowsPerformanceColumn) {
+    const perfField = findViolatingGroup((text, inLimitations) => claimsUnsupportedPerformance(text, locale, inLimitations));
+    if (perfField) {
+      throw new NarrativeRejection("unsupported-performance", "Unsupported performance attribution in narrative.", perfField);
+    }
   }
-  if (allTexts.some(claimsBroadCompleteness)) {
-    throw new NarrativeRejection("unsupported-completeness", "Unsupported dataset completeness claim in narrative.");
+  const completenessField = findViolatingGroup(text => claimsBroadCompleteness(text));
+  if (completenessField) {
+    throw new NarrativeRejection("unsupported-completeness", "Unsupported dataset completeness claim in narrative.", completenessField);
   }
-  if (locale === "zh" && !profitColumnPattern.test(grounding.measure ?? "") && allTexts.some(text => text.includes("净收入"))) {
-    throw new NarrativeRejection("ambiguous-measure", "Ambiguous Chinese measure label in narrative; preserve exact column name or neutral measure phrase.");
+  if (locale === "zh" && !profitColumnPattern.test(grounding.measure ?? "")) {
+    const measureField = findViolatingGroup(text => text.includes("净收入"));
+    if (measureField) {
+      throw new NarrativeRejection("ambiguous-measure", "Ambiguous Chinese measure label in narrative; preserve exact column name or neutral measure phrase.", measureField);
+    }
   }
-  if (grounding.sheet && allTexts.some(text => hasTranslatedWorksheetReference(text, grounding.sheet!))) {
-    throw new NarrativeRejection("translated-worksheet", "Translated worksheet name in narrative; preserve exact worksheet identifier.");
+  if (grounding.sheet) {
+    const sheetField = findViolatingGroup(text => hasTranslatedWorksheetReference(text, grounding.sheet!));
+    if (sheetField) {
+      throw new NarrativeRejection("translated-worksheet", "Translated worksheet name in narrative; preserve exact worksheet identifier.", sheetField);
+    }
   }
-  if (grounding.sheet === null && proseTexts.some(text => selectedWorksheetPattern[locale].test(text))) {
-    throw new NarrativeRejection("unsupported-worksheet", "The selected source has no worksheet.");
+  if (grounding.sheet === null) {
+    const worksheetField = findViolatingGroup(text => selectedWorksheetPattern[locale].test(text), false);
+    if (worksheetField) {
+      throw new NarrativeRejection("unsupported-worksheet", "The selected source has no worksheet.", worksheetField);
+    }
   }
 
   const allGroupLabels = [...grounding.groupLabels.values()];
-  const checkGroupEntry = (text: string, metricIds: string[]) => {
+  const checkGroupEntry = (text: string, metricIds: string[], fieldGroup: NarrativeFieldGroup) => {
     const textualGroups = metricIds
       .map(id => grounding.groupLabels.get(id))
       .filter((label): label is string => typeof label === "string" && label.length > 0 && !/\p{N}/u.test(label));
     if (!textualGroups.length) return;
     const hasOnlyGroupMetrics = metricIds.every(id => grounding.groupLabels.has(id));
     if ((hasOnlyGroupMetrics || textualGroups.length >= 2) && textualGroups.some(label => !containsExactLabel(text, label, allGroupLabels))) {
-      throw new NarrativeRejection("missing-group-label", "Missing verbatim group label in group-referenced narrative.");
+      throw new NarrativeRejection("missing-group-label", "Missing verbatim group label in group-referenced narrative.", fieldGroup);
     }
     if (ordinalGroupPattern.test(text) && textualGroups.some(label => !containsExactLabel(text, label, allGroupLabels))) {
-      throw new NarrativeRejection("ordinal-group-label", "Ordinal placeholder used instead of verbatim group label.");
+      throw new NarrativeRejection("ordinal-group-label", "Ordinal placeholder used instead of verbatim group label.", fieldGroup);
     }
   };
 
   for (const finding of narrative.findings) {
-    checkGroupEntry(`${finding.title} ${finding.text}`, finding.metricIds);
+    checkGroupEntry(`${finding.title} ${finding.text}`, finding.metricIds, "findings");
   }
   for (const statement of narrative.summary) {
-    checkGroupEntry(statement.text, statement.metricIds);
+    checkGroupEntry(statement.text, statement.metricIds, "summary");
   }
 }
 
