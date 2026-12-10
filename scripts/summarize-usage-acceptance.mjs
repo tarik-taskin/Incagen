@@ -119,7 +119,7 @@ export function summarizeSingleRun(run, pricingInput) {
   return {
     runId: String(run?.runId ?? run?.attemptId ?? "unknown"),
     status: String(run?.status ?? "unknown"),
-    ...(["tr", "en", "de", "es", "zh", "ar"].includes(run?.locale) ? { locale: run.locale } : {}),
+    ...(["tr", "en", "de", "es", "ar"].includes(run?.locale) ? { locale: run.locale } : {}),
     ...(["csv", "xlsx"].includes(run?.format) ? { format: run.format } : {}),
     model: typeof run?.model === "string" ? run.model : null,
     calculationMs,

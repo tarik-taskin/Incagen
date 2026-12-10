@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { GeminiGenerate } from "./gemini";
 import { createTabularPacket, interpretTable, analysisFingerprint } from "./tabular-result";
-import type { WorkerResult, TableSelection } from "./tabular-contract";
+import { resultLocaleSchema, startAnalysisSchema, type WorkerResult, type TableSelection } from "./tabular-contract";
 
 const selection: TableSelection = { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "en", unit: "USD" };
 const evidence = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
@@ -14,19 +14,67 @@ const worker: WorkerResult = {
 };
 const narrative = { summary: [{ text: "Store leads the selected measure.", metricIds: ["group-2"] }], findings: [{ id: "finding-1", title: "A concentration worth reviewing", text: "Compare the underlying drivers before changing investment.", metricIds: ["aggregate", "group-2"] }], recommendations: [{ id: "action-1", action: "Review the supporting records with the commercial team.", basisFindingIds: ["finding-1"] }], limitations: ["Costs and campaign effects are outside the source scope."] };
 
+const localeFixtures = [
+  { locale: "tr", worksheet: "Seçili çalışma sayfası ölçümü gösterir.", group: "Store için kayıtlı tutar ölçüldü." },
+  { locale: "en", worksheet: "The selected worksheet shows the measured amount.", group: "The recorded amount for Store was measured." },
+  { locale: "de", worksheet: "Das ausgewählte Arbeitsblatt zeigt den gemessenen Betrag.", group: "Der erfasste Betrag für Store wurde gemessen." },
+  { locale: "es", worksheet: "La hoja de trabajo seleccionada contiene los importes.", group: "Se midió el importe registrado para Store." },
+  { locale: "ar", worksheet: "تعرض ورقة العمل المحددة المبلغ المقاس.", group: "قِيس المبلغ المسجل لصالح Store." },
+] as const;
+
+describe.each(localeFixtures)("report acceptance · $locale", ({ locale, worksheet, group }) => {
+  const request = { id: "11111111-1111-4111-8111-111111111111", sourceId: "file-0", selection, locale };
+  const requestCases = [
+    { name: "valid calculation request", request, accepted: true },
+    { name: "read-only preflight", request: { ...request, checkOnly: true }, accepted: true },
+    { name: "invalid analysis identity", request: { ...request, id: "other-owner/analysis" }, accepted: false },
+    { name: "count with a measure column", request: { ...request, selection: { ...selection, aggregation: "count", unit: "count" } }, accepted: false },
+    { name: "same measure and group column", request: { ...request, selection: { ...selection, groupColumn: selection.valueColumn } }, accepted: false },
+  ];
+
+  it.each(requestCases)("$name", ({ request: input, accepted }) => {
+    const parsed = startAnalysisSchema.safeParse(input);
+    expect(parsed.success).toBe(accepted);
+    if (parsed.success) expect(parsed.data).toEqual(input);
+  });
+
+  const localized = { ...narrative, summary: [{ text: group, metricIds: ["group-2"] }] };
+  const json = JSON.stringify;
+  const outputCases = [
+    { name: "localized text and source evidence", raw: json(localized), reason: null },
+    { name: "optional recommendations", raw: json({ ...localized, recommendations: [] }), reason: null },
+    { name: "exact group name in a finding", raw: json({ ...localized, findings: [{ ...localized.findings[0], text: group, metricIds: ["group-2"] }] }), reason: null },
+    { name: "non-JSON output", raw: "invalid response", reason: "invalid-json" },
+    { name: "empty summary", raw: json({ ...localized, summary: [] }), reason: "invalid-structure" },
+    { name: "unverified number in text", raw: json({ ...localized, summary: [{ text: `${group} ٣`, metricIds: ["group-2"] }] }), reason: "number-in-prose" },
+    { name: "model-supplied metric value", raw: json({ ...localized, metrics: [{ id: "aggregate", value: 42 }] }), reason: "invalid-structure" },
+    { name: "unknown metric reference", raw: json({ ...localized, summary: [{ text: group, metricIds: ["unknown"] }] }), reason: "invalid-structure" },
+    { name: "duplicate metric reference", raw: json({ ...localized, summary: [{ text: group, metricIds: ["group-2", "group-2"] }] }), reason: "duplicate-metric" },
+    { name: "recommendation with a missing finding", raw: json({ ...localized, recommendations: [{ ...narrative.recommendations[0], basisFindingIds: ["finding-2"] }] }), reason: "invalid-result" },
+    { name: "group claim without original label", raw: json({ ...localized, summary: [{ text: "Results are limited to the selected rows.", metricIds: ["group-2"] }] }), reason: "missing-group-label" },
+    { name: "worksheet invented for a CSV", raw: json({ ...localized, summary: [{ text: worksheet, metricIds: ["aggregate"] }] }), reason: "unsupported-worksheet" },
+  ];
+
+  it.each(outputCases)("$name", async ({ raw, reason }) => {
+    const packet = createTabularPacket(request.id, "Compare by channel.", worker, locale);
+    const generate = vi.fn<GeminiGenerate>().mockResolvedValue(raw);
+    const outcome = interpretTable(packet, locale, generate);
+    if (reason) {
+      await expect(outcome).rejects.toMatchObject({ reason });
+    } else {
+      const result = await outcome;
+      expect(result.analysisId).toBe(request.id);
+      expect(result.summary[0]).toMatchObject({ text: group, evidence });
+      expect(result.metrics.find(metric => metric.id === "aggregate")).toMatchObject({ value: 30.3, unit: "USD", evidence });
+    }
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("real table result boundary", () => {
-  it.each([
-    ["tr", "Seçili çalışma sayfası ölçümü gösterir."],
-    ["en", "The selected worksheet shows the measured amount."],
-    ["de", "Das ausgewählte Arbeitsblatt zeigt den gemessenen Betrag."],
-    ["es", "La hoja de trabajo seleccionada contiene los importes."],
-    ["zh", "在所选工作表中，选定行没有空白行。"],
-    ["ar", "تعرض ورقة العمل المحددة المبلغ المقاس."],
-  ] as const)("rejects an unsupported active worksheet in %s CSV prose", async (locale, text) => {
-    const packet = createTabularPacket("csv", "Compare by channel.", worker, locale);
-    const generate = vi.fn<GeminiGenerate>(async () => JSON.stringify({ ...narrative, summary: [{ text, metricIds: ["aggregate"] }] }));
-    await expect(interpretTable(packet, locale, generate)).rejects.toMatchObject({ reason: "unsupported-worksheet" });
-    expect(generate.mock.calls[0][0].system).toContain("There is no worksheet in this source.");
+  it("allows new reports only in the five published languages", () => {
+    expect(resultLocaleSchema.options).toEqual(localeFixtures.map(item => item.locale));
+    expect(resultLocaleSchema.safeParse("pl").success).toBe(false);
   });
 
   it("hydrates exact metrics and source anchors instead of accepting model calculations", async () => {
@@ -37,15 +85,15 @@ describe("real table result boundary", () => {
     expect(result.charts).toHaveLength(1);
     expect(result.findings.at(-1)?.kind).toBe("observation");
   });
-  it.each([["tr", "Turkish"], ["en", "English"], ["de", "German"], ["es", "Spanish"], ["zh", "Simplified Chinese"], ["ar", "Arabic"]] as const)(
+  it.each([["tr", "Turkish"], ["en", "English"], ["de", "German"], ["es", "Spanish"], ["ar", "Arabic"]] as const)(
     "sends the explicit language and a compact, measured data projection for %s", async (locale, language) => {
       const table = structuredClone(worker);
       table.document.chunks[0].table!.rows[0][0] = "PRIVATE RAW CELL";
-      const packet = createTabularPacket("private-analysis-id", "收入和服务", table, locale);
+      const packet = createTabularPacket("private-analysis-id", "Ölçüm ve hizmetler", table, locale);
       const generate = vi.fn<GeminiGenerate>(async () => JSON.stringify(narrative));
       const result = await interpretTable(packet, locale, generate);
       const prompt = generate.mock.calls[0][0].prompt;
-      expect(JSON.parse(prompt)).toMatchObject({ language, objective: "收入和服务", scope: {
+      expect(JSON.parse(prompt)).toMatchObject({ language, objective: "Ölçüm ve hizmetler", scope: {
         measure: "Amount", group: "Channel", rows: 2, emptyRows: 0, aggregation: "sum", unit: "USD",
       } });
       expect(prompt).not.toMatch(/PRIVATE RAW CELL|sales\.csv|private-analysis-id|file-0|rowStart/);
@@ -57,7 +105,7 @@ describe("real table result boundary", () => {
   );
   it("accepts a source larger than the old prompt cap without sending its cells", async () => {
     const table = structuredClone(worker);
-    const rows = Array.from({ length: 600 }, () => ["敏".repeat(180), "150.20"]);
+    const rows = Array.from({ length: 600 }, () => ["€".repeat(180), "150.20"]);
     table.document.chunks[0].table!.rows = rows;
     const chunk = table.document.chunks[0];
     chunk.locator = { ...chunk.locator, rowEnd: rows.length + 1 };
@@ -66,7 +114,7 @@ describe("real table result boundary", () => {
     expect(Buffer.byteLength(JSON.stringify(rows))).toBeGreaterThan(256 * 1024);
     const packet = createTabularPacket("a", "Review the computed measure", table, "en");
     expect(packet.inputBytes).toBeLessThan(2048);
-    expect(packet.prompt).not.toContain("敏");
+    expect(packet.prompt).not.toContain("€");
     const result = await interpretTable(packet, "en", async () => JSON.stringify(narrative));
     expect(result.metrics[0].value).toBe(rows.length);
     expect(result.summary[0].evidence).toEqual(evidence);
@@ -122,27 +170,6 @@ describe("real table result boundary", () => {
   });
 
   it("rejects semantic drift observed in live 6e972d8 reports: performance attribution, broad completeness, translated/ordinal group IDs, and translated sheet names", async () => {
-    const csvSelection: TableSelection = { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" };
-    const csvEvAll = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
-    const csvEvCloud = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
-    const csvEvCons = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
-    const csvWorker: WorkerResult = {
-      version: 1,
-      document: {
-        version: 1, sourceId: "file-0", fileName: "synthetic-service-revenue.csv", sha256: "a".repeat(64), extension: "csv",
-        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
-        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["Service", "NetRevenue"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
-      },
-      metrics: [
-        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: csvEvAll },
-        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: csvEvAll },
-        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: csvEvCloud },
-        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: csvEvCons },
-      ],
-      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
-      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "NetRevenue", group: "Service", selection: csvSelection },
-    };
-
     const xlsxSelection: TableSelection = { sheet: "Services", valueColumn: 1, groupColumn: 0, aggregation: "mean", numberFormat: "plain", unit: "EUR" };
     const xlsxEvAll = [{ sourceId: "file-0", sha256: "b".repeat(64), chunkId: "file-0:sheet-2:table:0001", locator: { sheet: "Services", rowStart: 2, rowEnd: 4 } }];
     const xlsxEvA = [{ sourceId: "file-0", sha256: "b".repeat(64), chunkId: "file-0:sheet-2:table:0001", locator: { sheet: "Services", rowStart: 2, rowEnd: 3 } }];
@@ -173,34 +200,6 @@ describe("real table result boundary", () => {
       limitations: ["Only recorded Amount averages are available."],
     }))).rejects.toThrow(/performance/i);
 
-    // 2. ZH CSV: "记录完整" ile veri kümesinin tamamı eksiksiz iddiası reddedilir.
-    const zhPacket = createTabularPacket("zh-1", "Compare recorded net revenue across service lines.", csvWorker, "zh");
-    await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选记录涵盖 Cloud 与 Consulting 两个服务线。", metricIds: ["rows", "aggregate"] }],
-      findings: [
-        { id: "finding-1", title: "服务线对比", text: "Cloud 的汇总金额高于 Consulting。", metricIds: ["group-1", "group-2"] },
-        { id: "finding-2", title: "记录完整度", text: "纳入统计的记录完整且无空行，形成了对应的整体汇总指标。", metricIds: ["rows", "aggregate"] },
-      ],
-      recommendations: [],
-      limitations: ["缺少成本数据，无法评估盈利能力。"],
-    }))).rejects.toThrow(/completeness/i);
-
-    // 3. ZH CSV: Cloud/Consulting grup kimliklerini çevirip özgün adları düşürmek reddedilir.
-    await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选记录涵盖两个服务线。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线分布", text: "根据记录数据，云服务与咨询服务均有汇总金额，其中云服务高于咨询服务。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["缺少成本数据，无法评估盈利能力。"],
-    }))).rejects.toThrow(/group label/i);
-
-    // 4. ZH CSV: "净收入" kârlılık/net gelir muğlaklığı reddedilir; özgün NetRevenue veya 所选指标 istenir.
-    await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选记录涵盖 Cloud 与 Consulting。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线分布", text: "Cloud 的汇总金额高于 Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["当前数据仅包含净收入汇总指标，缺少成本数据。"],
-    }))).rejects.toThrow(/measure label/i);
-
     // 5. AR XLSX: "الفريق الأول/الثاني" sıralı adlandırması ve A/B kimliklerinin kaybolması reddedilir.
     const arPacket = createTabularPacket("ar-1", "Compare the unweighted average amount per team on the Services worksheet.", xlsxWorker, "ar");
     await expect(interpretTable(arPacket, "ar", async () => JSON.stringify({
@@ -229,7 +228,7 @@ describe("real table result boundary", () => {
     ]);
     expect(enPacket.prompt).not.toMatch(/rowStart|file-0|synthetic-service-teams/);
 
-    // 8. Düzeltilmiş 6 dilli (EN/ZH/AR/ES/TR/DE) kaynaklı anlatımlar tüm kapılardan geçer.
+    // 8. Düzeltilmiş 5 dilli (EN/AR/ES/TR/DE) kaynaklı anlatımlar tüm kapılardan geçer.
     const worksheetProse = (text: string) => ({
       ...narrative,
       summary: [{ text, metricIds: ["aggregate"] }],
@@ -276,14 +275,6 @@ describe("real table result boundary", () => {
       limitations: ["Operational drivers cannot be determined from the recorded Amount averages alone."],
     }));
     expect(enOk.metrics.find(m => m.id === "aggregate")?.value).toBe(40);
-
-    const zhOk = await interpretTable(zhPacket, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选记录涵盖 Cloud 与 Consulting 两个服务线，得出各组及整体 NetRevenue 汇总金额。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线汇总金额对比", text: "根据记录数据，Cloud 的所选指标汇总金额高于 Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [{ id: "action-1", action: "结合各服务线的成本支出数据，再开展盈利能力评估。", basisFindingIds: ["finding-1"] }],
-      limitations: ["当前仅包含所选指标 NetRevenue 汇总金额，缺少成本数据，无法评估盈利能力。"],
-    }));
-    expect(zhOk.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
 
     const arOk = await interpretTable(arPacket, "ar", async () => JSON.stringify({
       summary: [{ text: "يوضح الملخص المتوسط العام للمبالغ في ورقة Services إضافة إلى متوسط الفريق A والفريق B.", metricIds: ["rows", "aggregate"] }],
@@ -400,44 +391,7 @@ describe("real table result boundary", () => {
     }))).rejects.toThrow();
   });
 
-  it("accepts valid Chinese column names, negated completeness caveats, and unspaced CJK+Latin labels while blocking lookalike confusion", async () => {
-    const zhCsvEvAll = [{ sourceId: "file-0", sha256: "d".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
-    const zhCsvEvCloud = [{ sourceId: "file-0", sha256: "d".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
-    const zhCsvEvCons = [{ sourceId: "file-0", sha256: "d".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
-    const zhMeasureWorker: WorkerResult = {
-      version: 1,
-      document: {
-        version: 1, sourceId: "file-0", fileName: "zh-revenue.csv", sha256: "d".repeat(64), extension: "csv",
-        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
-        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["服务", "净收入"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
-      },
-      metrics: [
-        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: zhCsvEvAll },
-        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: zhCsvEvAll },
-        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: zhCsvEvCloud },
-        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: zhCsvEvCons },
-      ],
-      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
-      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "净收入", group: "服务", selection: { ...selection, numberFormat: "plain" } },
-    };
-
-    const packet = createTabularPacket("zh-valid-1", "比较各服务的净收入汇总。", zhMeasureWorker, "zh");
-    const validResult = await interpretTable(packet, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选净收入列已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "分组汇总对比", text: "Cloud高于Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["此分析不验证记录完整性。"],
-    }));
-    expect(validResult.summary[0].text).toBe("所选净收入列已汇总。");
-    expect(validResult.findings[0].statements[0].text).toBe("Cloud高于Consulting。");
-
-    // Olumsuz bir ifade ile ayrı bir tamlık iddiası yan yana geldiğinde (且 / and) iddia muaf kalmaz.
-    await expect(interpretTable(packet, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选净收入列已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "分组汇总对比", text: "Cloud高于Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["此分析不评估成本且记录完整。"],
-    }))).rejects.toThrow(/completeness/i);
+  it("rejects unsupported completeness and preserves distinct, lookalike group labels", async () => {
     await expect(interpretTable(createTabularPacket("en-conj-1", "Compare totals", worker, "en"), "en", async () => JSON.stringify({
       summary: [{ text: "Store leads the selected measure.", metricIds: ["group-2"] }],
       findings: [{ id: "finding-1", title: "Scope", text: "Costs are not included and the entire dataset is complete.", metricIds: ["rows", "aggregate"] }],
@@ -446,9 +400,10 @@ describe("real table result boundary", () => {
     }))).rejects.toThrow(/completeness/i);
 
     // Benzer etiketler (Cloud vs Cloud Pro) birbirinin yerine sayılmaz.
-    const lookalikeWorker = structuredClone(zhMeasureWorker);
+    const lookalikeWorker = structuredClone(worker);
+    lookalikeWorker.metrics[2] = { ...lookalikeWorker.metrics[2], label: "Cloud" };
     lookalikeWorker.metrics[3] = { ...lookalikeWorker.metrics[3], label: "Cloud Pro" };
-    lookalikeWorker.points = [{ label: "Cloud Pro", metricId: "group-2", value: 7500.5 }, { label: "Cloud", metricId: "group-1", value: 11500 }];
+    lookalikeWorker.points = [{ label: "Cloud Pro", metricId: "group-2", value: 20.2 }, { label: "Cloud", metricId: "group-1", value: 10.1 }];
     const lookalikePacket = createTabularPacket("lookalike-1", "Compare groups", lookalikeWorker, "en");
     await expect(interpretTable(lookalikePacket, "en", async () => JSON.stringify({
       summary: [{ text: "The selected column totals were summarized.", metricIds: ["rows", "aggregate"] }],
@@ -511,19 +466,19 @@ describe("real table result boundary", () => {
     await expect(interpretTable(perfGroupPacket, "en", perfGroupGen)).rejects.toThrow(/performance/i);
     expect(perfGroupGen).toHaveBeenCalledTimes(1);
 
-    // 2. Tek grup referanslı (group-1) Çince ifade özgün Cloud etiketi olmadan reddedilir ve ikinci model çağrısı yapılmaz.
+    // 2. Tek grup referanslı (group-1) çevrilmiş ifade özgün Cloud etiketi olmadan reddedilir ve ikinci model çağrısı yapılmaz.
     const csvWorker = structuredClone(worker);
     csvWorker.metrics[2] = { ...csvWorker.metrics[2], label: "Cloud" };
     csvWorker.metrics[3] = { ...csvWorker.metrics[3], label: "Consulting" };
     csvWorker.points = [{ label: "Cloud", metricId: "group-1", value: 10.1 }, { label: "Consulting", metricId: "group-2", value: 20.2 }];
-    const singleGroupPacket = createTabularPacket("zh-single-1", "Compare totals by group", csvWorker, "zh");
+    const singleGroupPacket = createTabularPacket("de-single-1", "Compare totals by group", csvWorker, "de");
     const singleGroupGenerate = vi.fn<GeminiGenerate>(async () => JSON.stringify({
-      summary: [{ text: "所选记录已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "单项汇总", text: "云服务的汇总金额较高。", metricIds: ["group-1"] }],
+      summary: [{ text: "Die ausgewählten Datensätze wurden zusammengefasst.", metricIds: ["rows", "aggregate"] }],
+      findings: [{ id: "finding-1", title: "Summenvergleich", text: "Der erfasste Betrag des Wolkendienstes ist höher.", metricIds: ["group-1"] }],
       recommendations: [],
-      limitations: ["当前仅包含所选列金额汇总。"],
+      limitations: ["Nur die gewählte Kennzahl ist enthalten."],
     }));
-    await expect(interpretTable(singleGroupPacket, "zh", singleGroupGenerate)).rejects.toThrow(/group label/i);
+    await expect(interpretTable(singleGroupPacket, "de", singleGroupGenerate)).rejects.toThrow(/group label/i);
     expect(singleGroupGenerate).toHaveBeenCalledTimes(1);
 
     // 3. Herhangi bir sayfa adı (Support) Arapça metinde "ورقة الدعم" diye çevrilirse reddedilir ve ikinci model çağrısı yapılmaz.
@@ -622,7 +577,7 @@ describe("real table result boundary", () => {
     expect(perfResult.metrics.find(m => m.id === "group-2")?.evidence).toEqual(csvEvCons);
   });
 
-  it("enforces six-language grounding matrix, Unicode clause boundaries, and strict model output contract", async () => {
+  it("enforces five-language grounding matrix, Unicode clause boundaries, and strict model output contract", async () => {
     const csvEvAll = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
     const csvEvCloud = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
     const csvEvCons = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
@@ -695,82 +650,6 @@ describe("real table result boundary", () => {
     ] as const) {
       const enPacket = createTabularPacket("contract-1", "Compare totals", worker, "en");
       await expect(interpretTable(enPacket, "en", async () => badResponse)).rejects.toMatchObject({ reason: expectedReason });
-    }
-  });
-
-  it("distinguishes Chinese post-negated and verification-needed completeness caveats from broad, correlative, and unrelated-negation claims", async () => {
-    const csvEvAll = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 5 } }];
-    const csvEvCloud = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 2, rowEnd: 3 } }];
-    const csvEvCons = [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "file-0:table:0001", locator: { section: "table", rowStart: 4, rowEnd: 5 } }];
-    const zhCsvWorker: WorkerResult = {
-      version: 1,
-      document: {
-        version: 1, sourceId: "file-0", fileName: "synthetic-service-revenue.csv", sha256: "a".repeat(64), extension: "csv",
-        detectedMime: "text/csv", category: "Tablo", parserVersion: "incagen-python/0.1.0", metadata: {}, warnings: [],
-        chunks: [{ id: "file-0:table:0001", kind: "table", locator: { section: "table", rowStart: 2, rowEnd: 5 }, table: { columns: ["Service", "NetRevenue"], rows: [["Cloud", "12000.10"], ["Cloud", "-500.10"], ["Consulting", "5000.20"], ["Consulting", "2500.30"]] } }],
-      },
-      metrics: [
-        { id: "rows", labelKey: "rows", methodKey: "count", unit: "count", value: 4, evidence: csvEvAll },
-        { id: "aggregate", labelKey: "sum", methodKey: "sum", unit: "USD", value: 19000.5, evidence: csvEvAll },
-        { id: "group-1", label: "Cloud", methodKey: "sum", unit: "USD", value: 11500, evidence: csvEvCloud },
-        { id: "group-2", label: "Consulting", methodKey: "sum", unit: "USD", value: 7500.5, evidence: csvEvCons },
-      ],
-      points: [{ label: "Cloud", metricId: "group-1", value: 11500 }, { label: "Consulting", metricId: "group-2", value: 7500.5 }],
-      scope: { rows: 4, emptyRows: 0, groups: 2, sheet: null, measure: "NetRevenue", group: "Service", selection: { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" } },
-    };
-    const zhPacket = createTabularPacket("zh-completeness-1", "Compare recorded net revenue across service lines.", zhCsvWorker, "zh");
-    const baseZh = {
-      summary: [{ text: "所选记录汇总了 Cloud 与 Consulting 的 NetRevenue 金额。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线金额对比", text: "Cloud 的 NetRevenue 汇总高于 Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [{ id: "action-1", action: "补充成本数据后再评估盈利能力。", basisFindingIds: ["finding-1"] }],
-      limitations: ["缺少成本与费用信息。"],
-    };
-
-    // 13, 14, 18, 19, 24, 25: Sonradan olumsuzlanan ve doğrulama gerektiren Çince kapsam kısıtları tüm alanlarda kabul edilir.
-    const validCaveats = [
-      "记录完整性未获验证。",
-      "整个数据集的数据完整性尚未验证。",
-      "仍需核对记录完整性。",
-      "需要进一步核实数据完整性。",
-      "此分析不验证记录完整性。",
-      "所选行无空白行，但「记录完整性未获验证」。",
-      "所选记录未包含空行，仍需核对“记录完整性”。",
-    ];
-    for (const caveat of validCaveats) {
-      for (const payload of [
-        { ...baseZh, summary: [{ text: `${baseZh.summary[0].text}${caveat}`, metricIds: ["rows", "aggregate"] }] },
-        { ...baseZh, findings: [{ ...baseZh.findings[0], title: caveat }] },
-        { ...baseZh, findings: [{ ...baseZh.findings[0], text: `${baseZh.findings[0].text}${caveat}` }] },
-        { ...baseZh, recommendations: [{ ...baseZh.recommendations[0], action: caveat }] },
-        { ...baseZh, limitations: [caveat] },
-      ]) {
-        const result = await interpretTable(zhPacket, "zh", async () => JSON.stringify(payload));
-        expect(result.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
-      }
-    }
-
-    // 15, 16, 17, 22, 23, 24: Koşulsuz tamlık, ilgisiz olumsuzluk + tamlık, "不仅记录完整" ve meşru sınır + kesin tamlık her alanda reddedilir.
-    const rejectedClaims = [
-      "数据全部完整。",
-      "记录完整且无空行。",
-      "此分析不评估成本，记录完整。",
-      "此分析不评估成本记录完整。",
-      "未发现空行因此记录完整。",
-      "不仅记录完整，而且字段齐全。",
-      "不但数据完整而且没有缺失。",
-      "记录完整性未获验证，但数据全部完整。",
-      "记录完整性未获验证\n数据全部完整。",
-      "“记录完整性未获验证”；数据全部完整。",
-    ];
-    for (const claim of rejectedClaims) {
-      for (const payload of [
-        { ...baseZh, summary: [{ text: `${baseZh.summary[0].text}${claim}`, metricIds: ["rows", "aggregate"] }] },
-        { ...baseZh, findings: [{ ...baseZh.findings[0], title: claim }] },
-        { ...baseZh, recommendations: [{ ...baseZh.recommendations[0], action: claim }] },
-        { ...baseZh, limitations: [claim] },
-      ]) {
-        await expect(interpretTable(zhPacket, "zh", async () => JSON.stringify(payload))).rejects.toMatchObject({ reason: "unsupported-completeness" });
-      }
     }
   });
 

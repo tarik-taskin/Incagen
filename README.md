@@ -30,7 +30,7 @@ Görseller kurgusal Atlas Teknoloji örneğinden ve sentetik bir çalışma alan
 - **Görünür hazırlık.** Belge adedi, toplam boyut ve kalan kapasite seçiminizle güncellenir; eksik çalışma ayrıntılarına doğrudan ulaşabilirsiniz.
 - **Kaynağı izlenebilir içerik.** Ayrıştırılan içerik belge kimliği, dosya hash'i ve satır, sayfa veya slayt konumuyla ilişkilendirilir.
 - **Düzenli arşiv.** Çalışmalar başlık, kaynak, durum ve dönem üzerinden bulunabilir; seçimle veya tek tek yönetilebilir.
-- **Tutarlı deneyim.** Türkçe, İngilizce, Almanca, İspanyolca, Çince ve Arapça; açık/koyu tema, mobil yerleşim, klavye erişimi ve azaltılmış hareket tercihi. Ayrıntılar, bilgi kaybolmadan açılır bölümlerde sunulur.
+- **Tutarlı deneyim.** Türkçe, İngilizce, Almanca, İspanyolca ve Arapça; açık/koyu tema, mobil yerleşim, klavye erişimi ve azaltılmış hareket tercihi. Ayrıntılar, bilgi kaybolmadan açılır bölümlerde sunulur.
 
 ## Çalışma akışı
 

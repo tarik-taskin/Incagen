@@ -15,7 +15,14 @@ import { getFunctions, httpsCallable } from "firebase/functions";
 import { chromium } from "@playwright/test";
 const PROJECT = "incagen-eeef4";
 const ACCEPTANCE_MODEL = "gemini-3.8-flash";
-const locales = ["tr", "en", "de", "es", "zh", "ar"];
+const fullCaseSpecs = [
+  { ordinal: 1, locale: "tr", format: "csv" },
+  { ordinal: 2, locale: "en", format: "xlsx" },
+  { ordinal: 3, locale: "de", format: "csv" },
+  { ordinal: 4, locale: "es", format: "xlsx" },
+  { ordinal: 6, locale: "ar", format: "xlsx" },
+];
+const locales = fullCaseSpecs.map(({ locale }) => locale);
 const closedFormats = ["csv", "xlsx"];
 const analysisFailures = new Set(["invalid-data", "invalid-number-format", "currency-precision", "invalid-measure", "invalid-group", "empty-table", "row-limit", "scope-limit", "configuration", "provider", "provider-busy", "provider-rate-limit", "validation", "timeout"]);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -146,7 +153,7 @@ export function verifyPriorSyntheticSmokeEvidence(smokeEvidenceDir, gitCommit) {
 export function syntheticQuotaPlan(mode, { dailyPerUser, dailyGlobal } = { dailyPerUser: 2, dailyGlobal: 12 }) {
   assert.ok(["smoke", "full"].includes(mode), "Unexpected synthetic quota mode.");
   const smokeAttempts = 1;
-  const fullAttempts = locales.length;
+  const fullAttempts = fullCaseSpecs.length;
   const attempts = mode === "smoke" ? smokeAttempts : fullAttempts;
   const combinedAttempts = smokeAttempts + fullAttempts;
   assert.ok(combinedAttempts <= dailyGlobal, "Synthetic sequence exceeds daily global cap.");
@@ -358,22 +365,20 @@ export function expectedAcceptanceCases(mode) {
     return [{ caseId: "smoke:1:tr:synthetic-service-csv-v1", locale: "tr", format: "csv" }];
   }
   if (mode === "full") {
-    return locales.map((locale, index) => {
-      const format = index % 2 ? "xlsx" : "csv";
+    return fullCaseSpecs.map(({ ordinal, locale, format }) => {
       const cid = format === "csv" ? "synthetic-service-csv-v1" : "synthetic-service-xlsx-v1";
-      return { caseId: `full:${index + 1}:${locale}:${cid}`, locale, format };
+      return { caseId: `full:${ordinal}:${locale}:${cid}`, locale, format };
     });
   }
   throw new Error(`Bilinmeyen kabul modu: ${String(mode)}`);
 }
 
-// Bilinen EN XLSX engelini birinci, ardından ZH CSV, AR XLSX, DE CSV, TR CSV ve ES XLSX regresyonlarını sıralar; kanonik kimlikleri korur.
+// Tam koşuda EN ve AR XLSX'i önce sınar; desteklenen vakaların kimliklerini değiştirmez.
 export function scheduledAcceptanceCases(mode) {
   const cases = expectedAcceptanceCases(mode);
   if (mode !== "full") return cases;
   const order = [
     ["en", "xlsx"],
-    ["zh", "csv"],
     ["ar", "xlsx"],
     ["de", "csv"],
     ["tr", "csv"],

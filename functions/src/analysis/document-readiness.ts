@@ -57,7 +57,6 @@ export interface BudgetedSelectionResult {
 const OCR_WARNING_PATTERN = /ocr|metin katmanı|metin içermiyor|taranmış|görsel olarak|görsel analiz|no text layer|scanned/i;
 const OCR_PAGE_PATTERN = /^Sayfa ([1-9]\d*): metin bulunamadı;/i;
 const OCR_SLIDE_PATTERN = /^Slayt ([1-9]\d*): metin bulunamadı;/i;
-const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff]/;
 
 // Sıralama için vurgu ve harekeleri katlar. Kaynak ve hedef metnini değiştirmez.
 function foldTerms(text: string) {
@@ -67,20 +66,10 @@ function foldTerms(text: string) {
     .replace(/[\u064b-\u0652\u0670]/g, "");
 }
 
-// Hedef metnini Türkçe, İngilizce, Almanca, İspanyolca, Çince ve Arapça için deterministik anahtar kelimelere ayırır.
+// Hedef metnini Unicode harf ve sayılardan oluşan benzersiz terimlere ayırır.
 export function tokenizeObjective(text: string): string[] {
-  const normalized = foldTerms(text);
-  const tokens = new Set<string>();
-  for (const match of normalized.matchAll(/[\p{L}\p{N}]{2,}/gu)) {
-    const word = match[0];
-    tokens.add(word);
-    if (CJK_PATTERN.test(word) && word.length > 2) {
-      for (let i = 0; i < word.length - 1; i += 1) {
-        tokens.add(word.slice(i, i + 2));
-      }
-    }
-  }
-  return [...tokens];
+  const tokens = foldTerms(text).match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+  return [...new Set(tokens)];
 }
 
 // Bir parça içindeki metin veya tablo başlık/hücrelerini hedef anahtar kelimeleriyle deterministik olarak puanlar.

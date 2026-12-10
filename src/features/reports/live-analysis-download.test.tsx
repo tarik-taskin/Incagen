@@ -195,7 +195,7 @@ describe("verified Markdown report", () => {
 
   it.each([
     ["tr", "Analiz raporu"], ["en", "Analysis report"], ["de", "Analysebericht"],
-    ["es", "Informe del análisis"], ["zh", "分析报告"], ["ar", "تقرير التحليل"],
+    ["es", "Informe del análisis"], ["ar", "تقرير التحليل"],
   ] as const)("writes the %s report in its stored language", (locale, heading) => {
     const artifact = createTestArtifact(source);
     expect(createReportMarkdown({ ...artifact, locale })).toContain(`# ${heading}\n`);

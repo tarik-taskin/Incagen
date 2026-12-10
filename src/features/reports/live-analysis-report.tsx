@@ -118,7 +118,7 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
   useLocale();
   const { user } = useAuth();
   const scope = artifact.scope;
-  const language = languages.find(item => item.code === artifact.locale)?.name ?? artifact.locale;
+  const language = languages.find(item => item.code === artifact.locale)?.name;
 
   // Kaynak özgün baytları oturumlu Storage SDK ile indirilir; Web Crypto ile SHA-256 bütünlüğü doğrulanır.
   // Gerçek güncel oturum (auth.currentUser) ve AbortSignal asenkron sınırlar boyunca kontrol edilir.
@@ -205,7 +205,7 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
       translateContent={false}
       compactMetrics={false}
       verifiedBoundary
-      contentLocale={artifact.locale}
+      contentLocale={artifact.locale ?? undefined}
       onDownloadSource={downloadSource}
       renderDetails={openSource => (
         <ReportDetails title="İşlem ayrıntıları" description="Seçilen kapsamı ve gerçek işlem ölçümlerini inceleyin.">
@@ -217,7 +217,7 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
             [t("Gruplama"), groupLabel],
             ...(scope.selection.aggregation !== "count" ? [[t("Sayı biçimi"), scope.selection.numberFormat === "tr" ? "1.234,56" : scope.selection.numberFormat === "en" ? "1,234.56" : "1234.56"]] : []),
             [t("Boş satır etkisi"), emptyRowsLabel],
-            [t("Kayıtlı rapor dili"), t(language)],
+            ...(language ? [[t("Kayıtlı rapor dili"), t(language)]] : []),
             [t("İşlem süresi"), reportDuration(job.durationMs)],
             ...(job.pythonMs !== undefined ? [[t("Hesaplama süresi"), reportDuration(job.pythonMs)]] : []),
             ...(job.modelMs !== undefined ? [[t("Özet süresi"), reportDuration(job.modelMs)]] : []),

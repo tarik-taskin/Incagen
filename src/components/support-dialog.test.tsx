@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("SupportDialog", () => {
-  it("altı dilde belge türü yardım yanıtında TSV biçimini de desteklenen tablo kapsamıyla açıklar", async () => {
+  it("beş dilde belge türü yardım yanıtında TSV biçimini de desteklenen tablo kapsamıyla açıklar", async () => {
     const user = userEvent.setup();
     for (const { code } of languages) {
       setLocale(code);

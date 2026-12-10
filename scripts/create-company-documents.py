@@ -16,6 +16,7 @@ from docx.shared import Cm, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from office_theme import supported_example_theme
 
 ROOT = Path(__file__).resolve().parents[1] / 'fixtures/company-example/v2'
 D = Decimal
@@ -177,7 +178,7 @@ buffer=io.BytesIO();doc.save(buffer)
 # DOCX ZIP zamanlarını normalize ederek aynı içerikte hash değişimini önler.
 with zipfile.ZipFile(io.BytesIO(buffer.getvalue())) as zin, zipfile.ZipFile(ROOT/DOCX,'w',zipfile.ZIP_DEFLATED) as zout:
     for name in sorted(zin.namelist()):
-        info=zipfile.ZipInfo(name,(2025,12,31,12,0,0));info.compress_type=zipfile.ZIP_DEFLATED;zout.writestr(info,zin.read(name))
+        info=zipfile.ZipInfo(name,(2025,12,31,12,0,0));info.compress_type=zipfile.ZIP_DEFLATED;zout.writestr(info,supported_example_theme(name,zin.read(name)))
 manifest=json.loads((ROOT/'manifest.json').read_text())
 manifest['files']=[i for i in manifest['files'] if i['file'].endswith('.csv')]
 for source,file,pages in [('atlas-review',PDF,7),('atlas-commercial',DOCX,5)]:

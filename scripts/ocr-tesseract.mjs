@@ -21,8 +21,6 @@ const BCP47_TO_TESSERACT = {
   "es-es": "spa",
   es: "spa",
   spa: "spa",
-  "zh-hans": "chi_sim",
-  zh: "chi_sim",
   "ar-sa": "ara",
   ar: "ara",
 };

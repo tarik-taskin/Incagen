@@ -219,7 +219,7 @@ test("separates CSV and XLSX sample counts, medians, and maxima, prevents duplic
   const csv2 = { runId: "csv-2", locale: "en", format: "csv", status: "completed", model: "gemini-3.8-flash", pythonMs: 40, modelMs: 160, durationMs: 200, usage: { promptTokens: 200, outputTokens: 100, totalTokens: 300 } };
   const csv3 = { runId: "csv-3", locale: "de", format: "csv", status: "completed", model: "gemini-3.8-flash", pythonMs: 100, modelMs: 800, durationMs: 900, usage: { promptTokens: 300, outputTokens: 150, totalTokens: 450 } };
   const xlsx1 = { runId: "xlsx-1", locale: "es", format: "xlsx", status: "completed", model: "gemini-3.8-flash", pythonMs: 300, modelMs: 1200, durationMs: 1500, usage: { promptTokens: 400, outputTokens: 200, totalTokens: 600 } };
-  const negativeRun = { runId: "bad-neg", locale: "zh", format: "csv", status: "completed", pythonMs: -5, modelMs: 10, durationMs: 20, usage: { promptTokens: 10, outputTokens: 10, totalTokens: 20 } };
+  const negativeRun = { runId: "bad-neg", locale: "tr", format: "csv", status: "completed", pythonMs: -5, modelMs: 10, durationMs: 20, usage: { promptTokens: 10, outputTokens: 10, totalTokens: 20 } };
   const failedXlsx = { runId: "fail-xlsx", locale: "ar", format: "xlsx", status: "failed", error: "provider-busy", durationMs: 5000 };
 
   // Aynı runId ("csv-1") iki kez verilse de ikinci kopya çift sayılmaz.
@@ -267,7 +267,7 @@ test("separates CSV and XLSX sample counts, medians, and maxima, prevents duplic
 test("does not count six unmeasured completed runs as sufficient sample size", () => {
   const partialRuns = Array.from({ length: 6 }, (_, index) => ({
     runId: `unmeasured-${index + 1}`,
-    locale: ["tr", "en", "de", "es", "zh", "ar"][index],
+    locale: ["tr", "en", "de", "es", "ar"][index % 5],
     format: "csv",
     status: "completed",
     model: "gemini-3.8-flash",
@@ -285,7 +285,7 @@ test("does not count six unmeasured completed runs as sufficient sample size", (
   // Yalnız süre + token alanlarının tamamı ölçülen 6 koşu temel örneklem yeterliliğine ulaşır.
   const measuredRuns = Array.from({ length: 6 }, (_, index) => ({
     runId: `measured-${index + 1}`,
-    locale: ["tr", "en", "de", "es", "zh", "ar"][index],
+    locale: ["tr", "en", "de", "es", "ar"][index % 5],
     format: "csv",
     status: "completed",
     model: "gemini-3.8-flash",

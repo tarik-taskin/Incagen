@@ -20,7 +20,7 @@ async function renderLinesPng(lines, {
     const fontSize = index === 0 ? 36 : 28;
     const weight = index === 0 ? "700" : "500";
     const y = 78 + index * 66;
-    return `<text x="48" y="${y}" font-family="Helvetica, Arial, PingFang SC, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${color}">${safe}</text>`;
+    return `<text x="48" y="${y}" font-family="Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${color}">${safe}</text>`;
   }).join("\n");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${background}"/>${escaped}</svg>`;
   let pipeline = sharp(Buffer.from(svg));

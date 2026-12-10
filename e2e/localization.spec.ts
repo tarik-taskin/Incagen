@@ -3,14 +3,26 @@ import { expect, test } from "@playwright/test";
 import en from "../src/i18n/locales/en.json" with { type: "json" };
 import de from "../src/i18n/locales/de.json" with { type: "json" };
 import es from "../src/i18n/locales/es.json" with { type: "json" };
-import zh from "../src/i18n/locales/zh.json" with { type: "json" };
 import ar from "../src/i18n/locales/ar.json" with { type: "json" };
 import { chooseLanguage, languageOptionNames, setTheme } from "./ui-helpers";
 
 // Dil seçicide görünen ad, seçili dilin kataloğunda bu anahtarla çevrilir.
-const languageNames = { en: "English", de: "Deutsch", es: "Español", zh: "简体中文", ar: "العربية" } as const;
+const languageNames = { en: "English", de: "Deutsch", es: "Español", ar: "العربية" } as const;
 
-for (const [code, catalog] of Object.entries({ en, de, es, zh, ar })) {
+test("desteklenmeyen eski tarayıcı tercihi Türkçeye döner ve yeni tercih yenilemede korunur", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("incagen-language")) localStorage.setItem("incagen-language", "pl");
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "tr");
+  expect(await languageOptionNames(page)).toEqual(["Türkçe", "İngilizce", "Almanca", "İspanyolca", "Arapça"]);
+  await chooseLanguage(page, "ar");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+});
+
+for (const [code, catalog] of Object.entries({ en, de, es, ar })) {
   test(`${code}: dil seçimi, kimlik taslağı, yerelleştirilmiş menü ve örnek rapor`, async ({ page }, testInfo) => {
     const text = (key: keyof typeof en) => catalog[key];
     await page.goto("/");
@@ -19,7 +31,7 @@ for (const [code, catalog] of Object.entries({ en, de, es, zh, ar })) {
     await expect(page.locator("html")).toHaveAttribute("dir", code === "ar" ? "rtl" : "ltr");
     await expect(page.getByRole("heading", { name: text("Verilerinizdeki büyüme fırsatlarını keşfedin."), exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: text("Dil"), exact: true })).toBeVisible();
-    expect(await languageOptionNames(page)).toEqual(["Türkçe", "English", "Deutsch", "Español", "简体中文", "العربية"].map(name => catalog[name as keyof typeof catalog]));
+    expect(await languageOptionNames(page)).toEqual(["Türkçe", "English", "Deutsch", "Español", "العربية"].map(name => catalog[name as keyof typeof catalog]));
     await page.getByRole("button", { name: text("Analize başla"), exact: true }).click();
     const modal = page.getByRole("dialog");
     await modal.getByLabel(text("E-posta"), { exact: true }).fill("sample@example.test");
@@ -86,7 +98,7 @@ test("geri bildirim örneği, kaynaklı yorumlar ve eksik ölçüm", async ({ pa
   expect((await download).suggestedFilename()).toBe("customer-feedback.csv");
 });
 
-test("çalışma alanında altı dil, taslak korunumu ve yerelleştirilmiş silme onayı", async ({ page }, testInfo) => {
+test("çalışma alanında beş dil, taslak korunumu ve yerelleştirilmiş silme onayı", async ({ page }, testInfo) => {
   await page.goto("/app/new-analysis");
   await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
   await page.getByLabel("E-posta", { exact: true }).fill(`locale-${crypto.randomUUID()}@example.test`);
@@ -96,7 +108,7 @@ test("çalışma alanında altı dil, taslak korunumu ve yerelleştirilmiş silm
   await expect(page).toHaveURL(/\/app\/new-analysis$/);
   await page.getByLabel("Analiz başlığı", { exact: true }).fill("Yeni analiz");
   await page.getByLabel("Analiz hedefi", { exact: true }).fill("Özgün hedef metnim");
-  for (const [code, catalog] of Object.entries({ en, de, es, zh, ar })) {
+  for (const [code, catalog] of Object.entries({ en, de, es, ar })) {
     await chooseLanguage(page, code);
     await expect(page.getByLabel(catalog["Analiz başlığı"], { exact: true })).toHaveValue("Yeni analiz");
     await expect(page.getByLabel(catalog["Analiz hedefi"], { exact: true })).toHaveValue("Özgün hedef metnim");

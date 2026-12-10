@@ -6,7 +6,7 @@ import { matchesEvidence } from "./source-view";
 
 // Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
 export function createReportMarkdown({ result, sources, scope, locale }: AiArtifact) {
-  const label = (key: string, ...values: unknown[]) => translateForLocale(locale, key, ...values);
+  const label = (key: string, ...values: unknown[]) => translateForLocale(locale ?? "tr", key, ...values);
   const sourceById = new Map(sources.map(source => [source.sourceId, source]));
   const references = new Map<string, { number: number; description: string }>();
   const findingNumbers = new Map(result.findings.map((finding, index) => [finding.id, index + 1]));
@@ -50,7 +50,7 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     return "- " + literal(statement.text) + (names.length ? " · " + names.join(", ") : "") + " " + cite(statement.evidence);
   }
 
-  const languageName = languages.find(item => item.code === locale)?.name ?? locale;
+  const languageName = languages.find(item => item.code === locale)?.name;
   const aggregationLabel = scope.selection.aggregation === "sum" ? "Toplam" : scope.selection.aggregation === "mean" ? "Ortalama" : "Kayıt sayısı";
   const unitLabel = scope.selection.unit === "count" ? label("kayıt", 2)
     : scope.selection.unit === "number" ? label("Sayı")
@@ -77,7 +77,7 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     ...(scope.measure ? ["- " + label("Ölçüm alanı") + " · " + literal(scope.measure)] : []),
     ...(scope.group ? ["- " + label("Gruplama") + " · " + literal(scope.group)] : []),
     "- " + label("Boş satır etkisi") + " · " + emptyRowsLine,
-    "- " + label("Kayıtlı rapor dili") + " · " + label(languageName),
+    ...(languageName ? ["- " + label("Kayıtlı rapor dili") + " · " + label(languageName)] : []),
     "",
     "## " + label("Özet"),
     "",

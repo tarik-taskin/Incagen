@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { gzipSync } from "node:zlib";
 import { initializeApp, deleteApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from "firebase/auth";
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from "firebase/functions";
@@ -114,7 +115,29 @@ test("yerel emülatör kaynaklı özet idempotent saklanır, SHA-256 ve ikinci h
       id: created.id, sourceId: firstCite.sourceId, expectedSha256: firstCite.sha256, chunkId: firstCite.chunkId,
     }), { code: "functions/not-found" });
 
-    // Analiz silindiğinde derived local-summary-v1.json.gz dosyası da temizlenir.
+    // Üç okuma yolu da değiştirilmiş depolama içeriğini aynı bütünlük denetimiyle reddeder.
+    await adminBucket.file(recordSnap.localSummary.artifactPath).save(gzipSync(JSON.stringify({ ...winner, engine: "unexpected" })));
+    const corruptReads = await Promise.allSettled([
+      own.call("getLocalGroundedSummary", { id: created.id }),
+      own.call("runLocalGroundedSummary", { id: created.id }),
+      own.call("getLocalSummarySource", { id: created.id, sourceId: firstCite.sourceId, expectedSha256: firstCite.sha256, chunkId: firstCite.chunkId }),
+    ]);
+    assert.deepEqual(corruptReads.map(result => result.status === "rejected" ? result.reason.code : result.status), [
+      "functions/failed-precondition", "functions/failed-precondition", "functions/failed-precondition",
+    ]);
+
+    // Eski bir hazırlık nesnesi daha yüksek sıralansa bile yetkili hazırlık sürümü kullanılır.
+    const stalePath = `derived/${own.auth.currentUser.uid}/analyses/${created.id}/zz-stale/file-0.json.gz`;
+    await adminBucket.file(stalePath).save(gzipSync("{}"));
+    const retry = (await own.call("runLocalGroundedSummary", { id: created.id, retry: true })).data;
+    assert.equal(retry.artifact.provenance.valid, true);
+    assert.equal(retry.artifact.status, winner.status);
+    const retriedRecord = (await db.doc(`users/${own.auth.currentUser.uid}/analyses/${created.id}`).get()).data();
+    assert.equal(retriedRecord.localSummary.attempts, 2);
+    assert.notEqual(retriedRecord.localSummary.artifactPath, recordSnap.localSummary.artifactPath);
+    assert.equal((await adminBucket.file(recordSnap.localSummary.artifactPath).exists())[0], false);
+
+    // Analiz silindiğinde özet ve hazırlık nesneleri de temizlenir.
     await own.call("deleteAnalysis", { id: created.id });
     const [remaining] = await adminBucket.getFiles({ prefix: `derived/${own.auth.currentUser.uid}/analyses/${created.id}/` });
     assert.equal(remaining.length, 0);

@@ -21,7 +21,7 @@ it("matches canonically equivalent accents but retains the original decomposed s
   expect(search.ranges(text).map(range => text.slice(range.start, range.end))).toEqual(["Cafe\u0301", "CAFÉ"]);
 });
 it("keeps emoji, RTL and non-Latin source text intact and treats query syntax literally", () => {
-  for (const [locale, text, query, expected] of [["ar-SA", "📄 تقرير التحليل", "التحليل", "التحليل"], ["zh-CN", "📄 分析结果", "结果", "结果"], ["de-DE", "📄 GRÖẞE", "größe", "GRÖẞE"], ["es-ES", "📄 INFORMACIÓN", "información", "INFORMACIÓN"]]) {
+  for (const [locale, text, query, expected] of [["ar-SA", "📄 تقرير التحليل", "التحليل", "التحليل"], ["de-DE", "📄 GRÖẞE", "größe", "GRÖẞE"], ["es-ES", "📄 INFORMACIÓN", "información", "INFORMACIÓN"]]) {
     const search = createSourceSearch(query, locale);
     expect(search.includes(text)).toBe(true);
     expect(search.ranges(text).map(range => text.slice(range.start, range.end)).join("")).toBe(expected);
@@ -36,11 +36,11 @@ it("keeps search working but leaves text unmarked when grapheme segmentation is 
     const search = createSourceSearch("café", "en-US");
     expect(search.includes("Cafe\u0301")).toBe(true);
     expect(search.ranges("Cafe\u0301")).toEqual([]);
-    expect(createSourceSearch("가", "zh-CN").includes("가")).toBe(true);
-    expect(createSourceSearch("가", "zh-CN").ranges("가")).toEqual([]);
+    expect(createSourceSearch("가", "ko-KR").includes("가")).toBe(true);
+    expect(createSourceSearch("가", "ko-KR").ranges("가")).toEqual([]);
   } finally { Object.defineProperty(Intl, "Segmenter", original); }
 });
 
 it("keeps a canonically composed Hangul match on its complete original grapheme", () => {
-  expect(createSourceSearch("가", "zh-CN").ranges("가")).toEqual([{ start: 0, end: 2 }]);
+  expect(createSourceSearch("가", "ko-KR").ranges("가")).toEqual([{ start: 0, end: 2 }]);
 });

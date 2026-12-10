@@ -6,7 +6,6 @@ import tr from "../src/i18n/locales/tr.json" with { type: "json" };
 import en from "../src/i18n/locales/en.json" with { type: "json" };
 import de from "../src/i18n/locales/de.json" with { type: "json" };
 import es from "../src/i18n/locales/es.json" with { type: "json" };
-import zh from "../src/i18n/locales/zh.json" with { type: "json" };
 import ar from "../src/i18n/locales/ar.json" with { type: "json" };
 import { chooseLanguage, setTheme } from "./ui-helpers";
 import { emulatorPorts } from "../src/lib/emulator-ports";
@@ -19,7 +18,7 @@ async function checkPage(page: Page) {
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 }
 
-test("yardım altı dilde sade kalır; gerçek servis yerine kontrollü teslimat yanıtını test eder", async ({ page }, testInfo) => {
+test("yardım beş dilde sade kalır; gerçek servis yerine kontrollü teslimat yanıtını test eder", async ({ page }, testInfo) => {
   const bodies: unknown[] = [];
   let succeeds = false;
   await page.route("https://api.web3forms.com/submit", async route => {
@@ -27,7 +26,7 @@ test("yardım altı dilde sade kalır; gerçek servis yerine kontrollü teslimat
     await route.fulfill({ status: succeeds ? 200 : 429, contentType: "application/json", body: JSON.stringify({ success: succeeds }) });
   });
   await page.goto("/");
-  for (const [code, catalog] of Object.entries({ tr, en, de, es, zh, ar })) {
+  for (const [code, catalog] of Object.entries({ tr, en, de, es, ar })) {
     await chooseLanguage(page, code);
     const trigger = page.getByRole("button", { name: catalog["Destek ve yardım"], exact: true });
     await trigger.click();

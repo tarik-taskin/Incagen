@@ -10,8 +10,10 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
 import type { LocalSummaryMeta, ParsedDocument, ReportSource, SourceLocator } from "../contracts";
 import { assessDocumentReadiness, selectBudgetedChunks, tokenizeObjective, type OmittedChunkRef } from "./document-readiness";
+import { preparedDocument } from "./tabular-storage";
 
 const LOCAL_SUMMARY_LEASE_MS = 120_000;
+const MAX_LOCAL_SUMMARY_ARTIFACT_BYTES = 16 * 1024 * 1024;
 const MAX_SOURCE_PREVIEW_BYTES = 2 * 1024 * 1024;
 const DEFAULT_BYTE_BUDGET = 24_576;
 const CURRENCY_PATTERN = /\b(TRY|USD|EUR|TL)\b/gi;
@@ -536,6 +538,38 @@ function runEmulatorHostOcr(filePath: string, onlyPages?: number[]): HostOcrResu
 
 const emulatorCallOptions = { region: "europe-west1", timeoutSeconds: 180, memory: "1GiB" as const };
 
+// Önceki düz dosyayı okuyabilir; yeni denemeler yarışan yazmaları ayrı nesnelerde tutar.
+function summaryArtifactPath(uid: string, id: string, attemptId?: string) {
+  const prefix = `derived/${uid}/analyses/${id}/local-summary-v1`;
+  return attemptId ? `${prefix}/${attemptId}.json.gz` : `${prefix}.json.gz`;
+}
+
+// Tekrar kullanım, geçmiş ve kaynak önizlemesi aynı kayıt ve içerik bütünlüğü denetiminden geçer.
+async function readSavedLocalSummary(uid: string, id: string, meta?: LocalSummaryMeta) {
+  if (!meta?.artifactPath || !meta.artifactSha256 || meta.status === "running" || meta.status === "failed") {
+    throw new HttpsError("not-found", "Kayıtlı yerel özet bulunamadı.");
+  }
+  try {
+    if (meta.artifactPath !== summaryArtifactPath(uid, id) && meta.artifactPath !== summaryArtifactPath(uid, id, z.uuid().parse(meta.attemptId))) {
+      throw new Error("summary-path-mismatch");
+    }
+    const file = getStorage().bucket().file(meta.artifactPath);
+    const [metadata] = await file.getMetadata();
+    const size = Number(metadata.size);
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_LOCAL_SUMMARY_ARTIFACT_BYTES) throw new Error("summary-size");
+    const [gzip] = await file.download();
+    const raw = gunzipSync(gzip, { maxOutputLength: MAX_LOCAL_SUMMARY_ARTIFACT_BYTES });
+    if (createHash("sha256").update(raw).digest("hex") !== meta.artifactSha256) throw new Error("summary-hash-mismatch");
+    const artifact = JSON.parse(raw.toString("utf8")) as LocalSummaryArtifact;
+    if (artifact.schemaVersion !== 1 || artifact.analysisId !== id || artifact.status !== meta.status || !artifact.provenance.valid) {
+      throw new Error("summary-context-mismatch");
+    }
+    return artifact;
+  } catch {
+    throw new HttpsError("failed-precondition", "Kayıtlı yerel özet bütünlüğü doğrulanamadı.");
+  }
+}
+
 // Yalnız yerel emülatörde hazırlanmış kaynaklardan idempotent kaynaklı yerel özet üretir ve saklar.
 export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request => {
   assertEmulatorLocalSummaryEnabled();
@@ -547,20 +581,21 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
   const db = getFirestore();
   const bucket = getStorage().bucket();
   const ref = db.doc(`users/${uid}/analyses/${parsed.data.id}`);
-  const artifactPath = `derived/${uid}/analyses/${parsed.data.id}/local-summary-v1.json.gz`;
   const attemptId = randomUUID();
+  const artifactPath = summaryArtifactPath(uid, parsed.data.id, attemptId);
   const startedAt = Date.now();
 
   const lock = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
     const data = snap.data()!;
-    if (data.status !== "completed" || !data.report?.sources?.length) {
+    const preparation = z.uuid().safeParse(data.artifactAttempt);
+    if (data.status !== "completed" || !data.report?.sources?.length || !preparation.success) {
       throw new HttpsError("failed-precondition", "Özet denemesi için belgelerin hazırlığı tamamlanmış olmalıdır.");
     }
     const existing = data.localSummary as LocalSummaryMeta | undefined;
     if (existing && (existing.status === "ready" || existing.status === "partial" || existing.status === "empty") && existing.artifactPath && !parsed.data.retry) {
-      return { action: "reuse" as const, artifactPath: existing.artifactPath };
+      return { action: "reuse" as const, meta: existing };
     }
     if (existing?.status === "running" && startedAt - existing.startedAt < LOCAL_SUMMARY_LEASE_MS) {
       return { action: "wait" as const };
@@ -578,13 +613,14 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       action: "run" as const,
       objective: String(data.objective ?? data.title ?? ""),
       sources: data.report.sources as ReportSource[],
-      attempt: String(data.attempt ?? ""),
+      preparationAttempt: preparation.data,
+      previous: existing,
     };
   });
 
   if (lock.action === "reuse") {
-    const [gz] = await bucket.file(lock.artifactPath).download();
-    return { id: parsed.data.id, reused: true, artifact: JSON.parse(gunzipSync(gz).toString("utf8")) as LocalSummaryArtifact };
+    const artifact = await readSavedLocalSummary(uid, parsed.data.id, lock.meta);
+    return { id: parsed.data.id, reused: true, artifact };
   }
   if (lock.action === "wait") {
     return { id: parsed.data.id, reused: false, running: true };
@@ -602,20 +638,15 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
     }
     verifySourceHashIntegrity(lock.sources, rawBytesBySource);
 
-    const [derivedFiles] = await bucket.getFiles({ prefix: `derived/${uid}/analyses/${parsed.data.id}/` });
     for (const source of lock.sources) {
       const rawBytes = rawBytesBySource.get(source.id)!;
-      const derivedMatch = derivedFiles
-        .filter(file => file.name.endsWith(`/${source.id}.json.gz`))
-        .sort((a, b) => b.name.localeCompare(a.name))[0];
-      if (!derivedMatch) {
+      const parsedDoc = await preparedDocument(uid, parsed.data.id, lock.preparationAttempt, source).catch((error: unknown) => {
+        if (error && typeof error === "object" && "code" in error && error.code === 404) return null;
+        throw error;
+      });
+      if (!parsedDoc) {
         entries.push({ sourceId: source.id, fileName: source.name, sha256: source.sha256, origin: "text-layer", confidence: 0, document: null, errorReason: "missing-derived" });
         continue;
-      }
-      const [derivedGz] = await derivedMatch.download();
-      const parsedDoc = JSON.parse(gunzipSync(derivedGz).toString("utf8")) as ParsedDocument;
-      if (parsedDoc.sha256 !== source.sha256) {
-        throw new Error(`Türetilmiş belge SHA-256 uyuşmazlığı: ${source.id}`);
       }
       const textChunks = parsedDoc.chunks.filter(c => c.kind === "text" && (c.text ?? "").trim().length > 0);
       const isImage = parsedDoc.category === "Görsel";
@@ -707,34 +738,49 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       throw new HttpsError("internal", "Özet kaynak doğrulaması başarısız oldu.");
     }
     const serialized = Buffer.from(JSON.stringify(artifact), "utf8");
+    if (serialized.length > MAX_LOCAL_SUMMARY_ARTIFACT_BYTES) throw new HttpsError("resource-exhausted", "Yerel özet kapsamı çok büyük.");
     const artifactSha256 = createHash("sha256").update(serialized).digest("hex");
     await bucket.file(artifactPath).save(gzipSync(serialized), {
       resumable: false,
+      preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { contentType: "application/gzip", cacheControl: "private, no-store", metadata: { sha256: artifactSha256 } },
     });
     const finishedAt = Date.now();
-    await db.runTransaction(async tx => {
+    const committed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
-      const meta = current.data()?.localSummary as LocalSummaryMeta | undefined;
-      if (meta?.attemptId !== attemptId) return;
+      const data = current.data();
+      const meta = data?.localSummary as LocalSummaryMeta | undefined;
+      if (meta?.attemptId !== attemptId || data?.status !== "completed" || data.artifactAttempt !== lock.preparationAttempt) return false;
       tx.update(ref, {
         localSummary: { ...meta, status: artifact.status, finishedAt, engine: engineUsed, artifactPath, artifactSha256, error: null },
         updatedAt: finishedAt,
       });
+      return true;
     });
+    if (!committed) throw new HttpsError("aborted", "Hazırlık değişti veya silindi; yerel özet kaydedilmedi.");
+    const previousPath = lock.previous?.artifactPath;
+    if (previousPath && (previousPath === summaryArtifactPath(uid, parsed.data.id)
+      || (z.uuid().safeParse(lock.previous?.attemptId).success && previousPath === summaryArtifactPath(uid, parsed.data.id, lock.previous?.attemptId)))) {
+      await bucket.file(previousPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+    }
     return { id: parsed.data.id, reused: false, artifact };
   } catch (error) {
     const finishedAt = Date.now();
     const message = error instanceof Error ? error.message : "Yerel özet üretilemedi.";
-    await db.runTransaction(async tx => {
+    const cleanup = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
-      const meta = current.data()?.localSummary as LocalSummaryMeta | undefined;
-      if (meta?.attemptId !== attemptId) return;
-      tx.update(ref, {
-        localSummary: { ...meta, status: "failed", finishedAt, error: message },
-        updatedAt: finishedAt,
-      });
-    }).catch(() => undefined);
+      const data = current.data();
+      const meta = data?.localSummary as LocalSummaryMeta | undefined;
+      if (meta?.artifactPath === artifactPath) return false;
+      if (meta?.attemptId === attemptId && data?.status === "completed") {
+        tx.update(ref, {
+          localSummary: { ...meta, status: "failed", finishedAt, error: message },
+          updatedAt: finishedAt,
+        });
+      }
+      return true;
+    }).catch(() => false);
+    if (cleanup) await bucket.file(artifactPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     if (error instanceof HttpsError) throw error;
     throw new HttpsError("failed-precondition", message);
   } finally {
@@ -752,17 +798,7 @@ export const getLocalGroundedSummary = onCall(emulatorCallOptions, async request
 
   const snap = await getFirestore().doc(`users/${uid}/analyses/${parsed.data.id}`).get();
   if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
-  const meta = snap.data()?.localSummary as LocalSummaryMeta | undefined;
-  if (!meta?.artifactPath || !meta.artifactSha256 || meta.status === "failed" || meta.status === "running") {
-    throw new HttpsError("not-found", "Kayıtlı yerel özet bulunamadı.");
-  }
-  const [gz] = await getStorage().bucket().file(meta.artifactPath).download();
-  const raw = gunzipSync(gz);
-  const actualHash = createHash("sha256").update(raw).digest("hex");
-  if (actualHash !== meta.artifactSha256) {
-    throw new HttpsError("failed-precondition", "Kayıtlı yerel özet bütünlüğü doğrulanamadı.");
-  }
-  return { id: parsed.data.id, artifact: JSON.parse(raw.toString("utf8")) as LocalSummaryArtifact };
+  return { id: parsed.data.id, artifact: await readSavedLocalSummary(uid, parsed.data.id, snap.data()?.localSummary as LocalSummaryMeta | undefined) };
 });
 
 // Özet cümlesinden tıklanan kaynak görsel bölgesini veya belge sayfasını sahiplik ve SHA-256 doğrulamasıyla döner.
@@ -776,13 +812,8 @@ export const getLocalSummarySource = onCall(emulatorCallOptions, async request =
   const snap = await getFirestore().doc(`users/${uid}/analyses/${parsed.data.id}`).get();
   if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
   const data = snap.data()!;
-  const meta = data.localSummary as LocalSummaryMeta | undefined;
-  if (!meta?.artifactPath || !meta.artifactSha256) {
-    throw new HttpsError("not-found", "Kayıtlı yerel özet bulunamadı.");
-  }
+  const artifact = await readSavedLocalSummary(uid, parsed.data.id, data.localSummary as LocalSummaryMeta | undefined);
   const bucket = getStorage().bucket();
-  const [gz] = await bucket.file(meta.artifactPath).download();
-  const artifact = JSON.parse(gunzipSync(gz).toString("utf8")) as LocalSummaryArtifact;
   const sourceMeta = (data.report?.sources as ReportSource[] | undefined)?.find(s => s.id === parsed.data.sourceId);
   let rawBytes: Buffer | undefined;
   if (sourceMeta && /^image\//.test(sourceMeta.detectedMime)) {

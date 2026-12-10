@@ -191,14 +191,14 @@ test("binds duplicate filenames by sourceId and sha256, rejects misattributed OC
   assert.equal(allFailed.summarizedDocumentCount, 0);
   assert.deepEqual(allFailed.summary, []);
 
-  // 57: Dar UTF-8 butcesinde Cince ve Arapca metin bozulmadan secilir, dislanan parca konumu raporlanir.
-  const zhDoc = makeSyntheticDoc({
-    sourceId: "doc-zh",
-    fileName: "zh-summary.pdf",
+  // 57: Dar UTF-8 butcesinde Almanca ve Arapca metin bozulmadan secilir, dislanan parca konumu raporlanir.
+  const deDoc = makeSyntheticDoc({
+    sourceId: "doc-de",
+    fileName: "de-summary.pdf",
     sha256: SHA_1,
     chunks: [
-      { id: "zh-1", kind: "text", locator: { page: 1 }, text: "净收入分析显示云服务收入稳定。" },
-      { id: "zh-2", kind: "text", locator: { page: 2 }, text: "额外背景说明。".repeat(80) },
+      { id: "de-1", kind: "text", locator: { page: 1 }, text: "Die Umsatzanalyse zeigt stabile Cloud-Erlöse." },
+      { id: "de-2", kind: "text", locator: { page: 2 }, text: "Weitere Hintergrundinformationen. ".repeat(80) },
     ],
   });
   const arDoc = makeSyntheticDoc({
@@ -210,25 +210,25 @@ test("binds duplicate filenames by sourceId and sha256, rejects misattributed OC
     ],
   });
   const tightBudget = Buffer.byteLength(JSON.stringify([
-    { ...zhDoc, chunks: [zhDoc.chunks[0]] },
+    { ...deDoc, chunks: [deDoc.chunks[0]] },
     arDoc,
   ]), "utf8") + 16;
   const multilingual = buildGroundedMixedSummary({
     entries: [
-      { document: zhDoc, origin: "text-layer", confidence: 1 },
+      { document: deDoc, origin: "text-layer", confidence: 1 },
       { document: arDoc, origin: "text-layer", confidence: 1 },
     ],
-    objective: "净收入分析 الأرباح والتكاليف",
+    objective: "Umsatzanalyse الأرباح والتكاليف",
     byteBudget: tightBudget,
   });
   assert.equal(multilingual.provenance.valid, true);
-  assert.ok(multilingual.summary.some(s => s.text.includes("净收入分析")));
+  assert.ok(multilingual.summary.some(s => s.text.includes("Umsatzanalyse")));
   assert.ok(multilingual.summary.some(s => s.text.includes("الأرباح والتكاليف")));
   assert.deepEqual(multilingual.omittedChunks, [{
-    sourceId: "doc-zh",
-    fileName: "zh-summary.pdf",
+    sourceId: "doc-de",
+    fileName: "de-summary.pdf",
     sha256: SHA_1,
-    chunkId: "zh-2",
+    chunkId: "de-2",
     locator: { page: 2 },
   }]);
 });

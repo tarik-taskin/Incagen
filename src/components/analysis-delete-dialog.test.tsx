@@ -258,13 +258,12 @@ describe("AnalysisDeleteDialog", () => {
     expect(onSuccess).toHaveBeenCalledWith({ deleted: 1, failed: [] });
   });
 
-  it("altı dil ve Arapça RTL yerleşimde silme ve hata etiketlerini doğru gösterir", () => {
+  it("beş dil ve Arapça RTL yerleşimde silme ve hata etiketlerini doğru gösterir", () => {
     for (const [locale, expected] of [
       ["tr", "2 analizi sil"],
       ["en", "Delete 2 analyses"],
       ["de", "2 Analysen löschen"],
       ["es", "Eliminar 2 análisis"],
-      ["zh", "删除 2 项分析"],
       ["ar", "حذف ٢ من التحليلات"],
     ] as const) {
       setLocale(locale);

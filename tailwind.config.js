@@ -10,9 +10,9 @@ export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
-      // Latin ve Türkçe için Geist; Arapça glifler Noto Sans Arabic'e, Çince sistem fontlarına düşer.
+      // Latin ve Türkçe için Geist; Arapça glifler Noto Sans Arabic kullanır.
       fontFamily: {
-        sans: ["\"Geist Variable\"", "\"Noto Sans Arabic Variable\"", "ui-sans-serif", "system-ui", "-apple-system", "\"Segoe UI\"", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+        sans: ["\"Geist Variable\"", "\"Noto Sans Arabic Variable\"", "ui-sans-serif", "system-ui", "-apple-system", "\"Segoe UI\"", "sans-serif"],
         mono: ["\"Geist Mono Variable\"", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       colors: {

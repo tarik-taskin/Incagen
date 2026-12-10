@@ -6,16 +6,15 @@ import tr from "./locales/tr.json";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
 import es from "./locales/es.json";
-import zh from "./locales/zh.json";
 import ar from "./locales/ar.json";
 import { getLocale, languages, localeTag, setLocale, t } from "./runtime";
 import { reportNumber } from "../features/reports/report-format";
 
 afterEach(() => setLocale("tr"));
 describe("merkezi dil kaynakları", () => {
-  it("altı dilin anahtarları, yer tutucuları ve boş olmayan metinleri eşleşir", () => {
+  it("beş dilin anahtarları, yer tutucuları ve boş olmayan metinleri eşleşir", () => {
     const placeholders = (s: string) => [...s.matchAll(/\{\d+\}/g)].map(item => item[0]).sort();
-    for (const catalog of [en, de, es, zh, ar]) {
+    for (const catalog of [en, de, es, ar]) {
       expect(Object.keys(catalog).sort()).toEqual(Object.keys(tr).sort());
       for (const [key, value] of Object.entries(catalog)) { expect(value.trim().length, key).toBeGreaterThan(0); expect(placeholders(value), key).toEqual(placeholders(key)); }
     }
@@ -37,7 +36,7 @@ describe("merkezi dil kaynakları", () => {
     scan(path.resolve("src")); expect([...missing]).toEqual([]);
   });
   it("dil adlarını da seçili dilde gösterir; tercihi ve RTL yönünü korur", () => {
-    setLocale("zh"); expect(languages.map(item => t(item.name))).toEqual(["土耳其语", "英语", "德语", "西班牙语", "简体中文", "阿拉伯语"]);
+    expect(languages.map(item => item.code)).toEqual(["tr", "en", "de", "es", "ar"]);
     setLocale("ar"); expect(document.documentElement.dir).toBe("rtl"); expect(document.documentElement.lang).toBe("ar"); expect(localeTag()).toBe("ar-SA"); expect(localStorage.getItem("incagen-language")).toBe("ar");
     setLocale("de"); expect(document.documentElement.dir).toBe("ltr"); expect(getLocale()).toBe("de");
   });

@@ -81,7 +81,7 @@ export function createAcceptanceJournal(purpose, directory = resolve(".incagen-l
       const account = state.accounts.find(item => item.uid === uid);
       assert.ok(account && !account.syntheticReportGrant && !account.tabularBetaGrant && isTabularAcceptanceEmail(email)
         && account.ids.length === 1 && account.ids[0] === id && typeof sha256 === "string" && /^[a-f0-9]{64}$/.test(sha256)
-        && ["csv", "xlsx"].includes(format) && ["tr", "en", "de", "es", "zh", "ar"].includes(locale), "Invalid synthetic report scope.");
+        && ["csv", "xlsx"].includes(format) && ["tr", "en", "de", "es", "ar"].includes(locale), "Invalid synthetic report scope.");
       account.syntheticReportGrant = "attempted";
       persist();
       const grant = { id, sha256, format, locale, expiresAt: Date.now() + 7 * 60_000 };

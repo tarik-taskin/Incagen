@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { chartLocales } from './scripts/chart-locales'
 import { startupBudget } from './scripts/startup-budget'
 import { releaseProvenance } from './scripts/release-provenance'
 import { emulatorPorts } from './src/lib/emulator-ports'
@@ -10,7 +11,7 @@ const emulatorBase = process.env.VITE_INCAGEN_TEST_PORT_BASE
 export default defineConfig({
   // Ayrı port bloklarında çalışan tarayıcı testleri aynı optimize edilmiş bağımlılıkları yeniden yazmaz.
   cacheDir: emulatorBase ? `node_modules/.vite-incagen-${emulatorPorts(emulatorBase).web}` : undefined,
-  plugins: [react(), startupBudget(), releaseProvenance()],
+  plugins: [react(), chartLocales(), startupBudget(), releaseProvenance()],
   // shadcn bileşenleri `@/` ile src köküne bağlanır; göreli importlar da geçerli kalır.
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {

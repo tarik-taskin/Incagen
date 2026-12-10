@@ -70,9 +70,9 @@ function makeImage(): ParsedDocument {
 }
 
 describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
-  it("TR/EN/ZH/AR hedeflerini Unicode uyumlu anahtar kelimelere ayırır", () => {
-    expect(tokenizeObjective("Bulut maliyet dağılımı ve 净收入分析 مع الأرباح")).toEqual(
-      expect.arrayContaining(["bulut", "maliyet", "净收入分析", "净收", "الأرباح"]),
+  it("TR/DE/AR hedeflerini Unicode uyumlu anahtar kelimelere ayırır", () => {
+    expect(tokenizeObjective("Bulut maliyet dağılımı ve Umsatzanalyse مع الأرباح")).toEqual(
+      expect.arrayContaining(["bulut", "maliyet", "umsatzanalyse", "الأرباح"]),
     );
   });
 
@@ -131,7 +131,7 @@ describe("M3-B çoklu belge hazırlık ve bütçeli bölüm seçimi", () => {
     const first = makeCsv();
     const pdf = makePdf({ chunks: [
       { id: "too-large", kind: "text", locator: { page: 1 }, text: "Gelir ve tutar. ".repeat(100) },
-      { id: "fits", kind: "text", locator: { page: 2 }, text: "Çin: 净收入" },
+      { id: "fits", kind: "text", locator: { page: 2 }, text: "Bölge: Gelir" },
       { id: "also-fits", kind: "text", locator: { page: 3 }, text: "السعر" },
     ] });
     const expected = [first, { ...pdf, chunks: pdf.chunks.slice(1) }];

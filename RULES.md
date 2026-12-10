@@ -22,7 +22,7 @@ Bu kurallar uygulama büyürken tema, bileşen ve sayfa stillerinin birbirini ya
 - shadcn bileşenleri `src/components/ui/` altında, Tailwind 3 uyumlu kaynak olarak tutulur; Radix tabanlı seçim ve menüler tema tokenlarını (`popover`, `accent`, `input`, `destructive`) kullanır. İlk açılışta gerekmeyen menüler lazy yüklenir.
 - Renk modu `html.dark`, görünüm `html[data-style="glass"]` ile uygulanır. Liquid Glass yalnız `surface` / `popover-surface` sınıflarında ve `glass:` varyantında tanımlanır; bileşenler kendi `backdrop-filter` kuralını yazmaz. Büyük paneller `surface` ya da `Card` kullanır; iç içe yüzey bulanıklığı tekrarlamaz.
 - Glass yüzeyleri `prefers-reduced-transparency` ve `backdrop-filter` desteği yokken opaklaşır; metin taşıyan yüzeylerde saydamlık okunabilirliği bozamaz ve axe taraması dört mod/görünüm kombinasyonunda temiz kalmalıdır.
-- Grafik ve açıklama renkleri `--chart-1..5` tokenlarından gelir. Yazı tipi Geist; Arapça için Noto Sans Arabic, Çince için sistem yazı tipi kullanılır. Font dosyaları projeden sunulur, harici font servisine istek gönderilmez.
+- Grafik ve açıklama renkleri `--chart-1..5` tokenlarından gelir. Yazı tipi Geist; Arapça için Noto Sans Arabic kullanılır. Font dosyaları projeden sunulur, harici font servisine istek gönderilmez.
 
 ## Tailwind katmanları
 

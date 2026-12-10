@@ -2,7 +2,7 @@
 
 ## Metin kaynakları
 
-Arayüz metinlerinin merkezi kaynağı [`src/i18n/locales`](../src/i18n/locales) klasörüdür. `tr.json`, `en.json`, `de.json`, `es.json`, `zh.json` ve `ar.json` aynı anahtarları taşır. Çince kaynak basitleştirilmiş Çincedir. Türkçe kaynak cümle anahtar olarak kullanılır; anlamı değişen bir metin tüm dillerde birlikte güncellenir.
+Arayüz metinlerinin merkezi kaynağı [`src/i18n/locales`](../src/i18n/locales) klasörüdür. `tr.json`, `en.json`, `de.json`, `es.json` ve `ar.json` aynı anahtarları taşır. Türkçe kaynak cümle anahtar olarak kullanılır; anlamı değişen bir metin tüm dillerde birlikte güncellenir.
 
 [`t`](../src/i18n/runtime.ts) sabit metinleri ve `{0}`, `{1}` gibi yeniden sıralanabilir yer tutucuları çözer. `__one`, `__two`, `__few`, `__many` biçimleri mevcutsa sayı ilk yer tutucu olduğunda `Intl.PluralRules` ile seçilir. Yer tutucular React metni olarak gösterilir; HTML çalıştırılmaz. Mevcut taslak/hata metinleri için yalnız merkezi katalogda tanımlı tam kalıplar eşlenir. Bilinmeyen içerik aynen korunur. Dil kaynakları ağ üzerinden bir çeviri servisine gönderilmez.
 
@@ -20,9 +20,9 @@ Seçim `incagen-language` altında tarayıcıda tutulur; yeni oturumda korunur, 
 
 Dil seçimi rota, oturum, form girdisi, parola veya seçili dosyaları sıfırlamaz. Kimlik modalında da dil değiştirilebilir. Hesap silmede kullanıcı seçili dildeki onay metnini yazar; istemci bu onayı doğruladıktan sonra mevcut backend onay sabitini gönderir. Yeniden kimlik doğrulama ve sunucu güvenlik kontrolleri korunur.
 
-Hedef örnekleri seçildiği anda `t(example.value)` ile yerelleştirilir. Alana eklendikten sonra diğer kullanıcı girdileri gibi korunur; dil değişimi metni yeniden yazmaz. Örnek denemelerinden önceki hedef çalışma alanı taslağında tutulur, elle hedef düzenlemesinde geçerliliğini kaybeder. Geri alma eylemi ve bildirimi de altı dilde sunulur.
+Hedef örnekleri seçildiği anda `t(example.value)` ile yerelleştirilir. Alana eklendikten sonra diğer kullanıcı girdileri gibi korunur; dil değişimi metni yeniden yazmaz. Örnek denemelerinden önceki hedef çalışma alanı taslağında tutulur, elle hedef düzenlemesinde geçerliliğini kaybeder. Geri alma eylemi ve bildirimi de beş dilde sunulur.
 
-Yazı tipi Geist'tir; Türkçe karakterler latin-ext alt kümesiyle gelir. Arapça metin görününce Noto Sans Arabic iner, Çince sistem yazı tipine düşer; dosyalar `unicode-range` ile yalnız gerektiğinde indirilir. Radix menü ve seçimleri dil yönünü `LocaleDirection` üzerinden alır; Arapçada açılır listeler sağdan hizalanır.
+Yazı tipi Geist'tir; Türkçe karakterler latin-ext alt kümesiyle gelir. Arapça metin görününce Noto Sans Arabic iner; dosyalar `unicode-range` ile yalnız gerektiğinde indirilir. Radix menü ve seçimleri dil yönünü `LocaleDirection` üzerinden alır; Arapçada açılır listeler sağdan hizalanır.
 
 ## Kaynak ve sunum ayrımı
 

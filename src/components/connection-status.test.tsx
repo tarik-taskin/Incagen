@@ -6,7 +6,7 @@ import { setLocale, t, type Locale } from "../i18n/runtime";
 afterEach(() => { vi.restoreAllMocks(); act(() => setLocale("tr")); });
 
 describe("Bağlantı durumu", () => {
-  it.each<Locale>(["tr", "en", "de", "es", "zh", "ar"])("%s: yalnız çevrimdışında görünür; dil ve yeniden bağlantı olayları doğru görünümü günceller", locale => {
+  it.each<Locale>(["tr", "en", "de", "es", "ar"])("%s: yalnız çevrimdışında görünür; dil ve yeniden bağlantı olayları doğru görünümü günceller", locale => {
     let online = true;
     vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
     render(<ConnectionStatus />);

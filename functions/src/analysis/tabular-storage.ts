@@ -14,7 +14,7 @@ import { AI_JOB_LIMITS, resultLocaleSchema, workerResultSchema, type AiJob, type
 import { tabularAnalysisAccess } from "./tabular-rollout";
 
 // Tekilleştirme anahtarı kaynak/ayar/dile bağlıdır; aynı istek yeni ücretli çağrı başlatmaz.
-export function analysisFingerprint(sourceHash: string, sourceId: string, selection: TableSelection, locale: ResultLocale) {
+export function analysisFingerprint(sourceHash: string, sourceId: string, selection: TableSelection, locale: string) {
   return createHash("sha256").update(JSON.stringify([sourceHash, sourceId, selection.sheet, selection.valueColumn, selection.groupColumn, selection.aggregation, selection.numberFormat, selection.unit, locale])).digest("hex");
 }
 
@@ -27,7 +27,7 @@ const ANALYSIS_TABLE_LIMITS = { rows: ANALYSIS_ROW_LIMIT, groups: 12, attempts: 
 const RAW_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
 export const ANALYSIS_TABLES_MAX_BYTES = 512 * 1024;
 const artifactLimits = { json: 4 * 1024 * 1024, gzip: 2 * 1024 * 1024 } as const;
-export interface AiArtifact { version: 1; result: AiResult; sources: ParsedDocument[]; scope: WorkerResult["scope"]; locale: ResultLocale }
+export interface AiArtifact { version: 1; result: AiResult; sources: ParsedDocument[]; scope: WorkerResult["scope"]; locale: ResultLocale | null }
 
 // Rapor sonucu için yer ayırır ve tek başına sığmayan kaynakları model çağrısından önce durdurur.
 export function assertAiArtifactSourceBudget(source: Omit<AiArtifact, "result">) {
@@ -271,7 +271,8 @@ export async function preparedAnalysis(uid: string | undefined, id: string) {
 }
 
 // Sıkıştırılmış içerik de açılım sınırına tabidir; SHA ve kaynak kimliği hazırlık raporuyla eşleşir.
-async function preparedDocument(uid: string, id: string, attempt: string, source: Report["sources"][number]) {
+// Hazırlık sürümüne bağlı belgeyi boyut, şema ve kaynak bilgileriyle doğrular.
+export async function preparedDocument(uid: string, id: string, attempt: string, source: Report["sources"][number]) {
   const file = getStorage().bucket().file(`derived/${uid}/analyses/${id}/${attempt}/${source.id}.json.gz`);
   const [metadata] = await file.getMetadata();
   if (Number(metadata.size) > 8 * 1024 * 1024) throw new HttpsError("resource-exhausted", "Kaynak kapsamı çok büyük.");
@@ -374,15 +375,15 @@ export function validateStoredArtifact(
   expected: {
     analysisId: string;
     objective: string;
-    job: AiJob & { fingerprint?: string };
+    job: Omit<AiJob, "locale"> & { locale: string; fingerprint?: string };
     reportSource?: Report["sources"][number];
   },
 ): AiArtifact {
   if (!rawArtifact || typeof rawArtifact !== "object") throw new Error("invalid-artifact");
   const candidate = rawArtifact as Partial<AiArtifact>;
   if (candidate.version !== 1) throw new Error("invalid-version");
-  const locale = resultLocaleSchema.parse(candidate.locale);
-  if (locale !== expected.job.locale) throw new Error("locale-mismatch");
+  const recordedLocale = z.string().regex(/^[a-z]{2}$/).parse(candidate.locale);
+  if (recordedLocale !== expected.job.locale) throw new Error("locale-mismatch");
   const scope = workerResultSchema.shape.scope.parse(candidate.scope);
   if (scope.sheet !== expected.job.selection.sheet || !selectionsMatch(scope.selection, expected.job.selection)) {
     throw new Error("scope-mismatch");
@@ -405,7 +406,7 @@ export function validateStoredArtifact(
   }
   validateStoredScope(scope, source);
   if (typeof expected.job.fingerprint === "string" && expected.job.fingerprint.length > 0) {
-    const computedFingerprint = analysisFingerprint(source.sha256, source.sourceId, scope.selection, locale);
+    const computedFingerprint = analysisFingerprint(source.sha256, source.sourceId, scope.selection, recordedLocale);
     if (computedFingerprint !== expected.job.fingerprint) throw new Error("fingerprint-mismatch");
   }
   // Mevcut kaynak, satır aralığı, metrik, veri kümesi ve grafik referans sözleşmesini arayüze dönmeden uygular.
@@ -420,6 +421,8 @@ export function validateStoredArtifact(
     metrics: result.metrics,
     datasets: result.datasets,
   });
+  // Eski raporun metni ve doğrulama bağı korunur; artık sunulmayan dil sunum için seçilmez.
+  const locale = resultLocaleSchema.safeParse(recordedLocale).data ?? null;
   return { version: 1, result: validatedResult, sources: [source], scope, locale };
 }
 

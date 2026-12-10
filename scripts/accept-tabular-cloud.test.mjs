@@ -40,12 +40,11 @@ import { summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 
 const requireFunctions = createRequire(new URL("../functions/package.json", import.meta.url));
 
-test("runs EN XLSX first, then ZH/AR/DE/TR/ES without changing canonical case identities or smoke format", () => {
+test("runs EN XLSX first, then AR/DE/TR/ES without changing canonical case identities or smoke format", () => {
   const expected = expectedAcceptanceCases("full");
   const scheduled = scheduledAcceptanceCases("full");
   assert.deepEqual(scheduled.map(spec => spec.caseId), [
     "full:2:en:synthetic-service-xlsx-v1",
-    "full:5:zh:synthetic-service-csv-v1",
     "full:6:ar:synthetic-service-xlsx-v1",
     "full:3:de:synthetic-service-csv-v1",
     "full:1:tr:synthetic-service-csv-v1",
@@ -56,11 +55,11 @@ test("runs EN XLSX first, then ZH/AR/DE/TR/ES without changing canonical case id
   assert.deepEqual(scheduledAcceptanceCases("smoke"), expectedAcceptanceCases("smoke"));
 });
 
-test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validates bounded validationField, blocks cross-SHA mixing, and emits clean JSON via --output", async t => {
+test("diagnoses stopped EN/DE/ES cases across old and new orderings, validates bounded validationField, blocks cross-SHA mixing, and emits clean JSON via --output", async t => {
   const directory = mkdtempSync(join(tmpdir(), "incagen-stopped-evidence-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const gitCommit = "a".repeat(40);
-  const [en, zh, ar, de, tr, es] = scheduledAcceptanceCases("full");
+  const [en, ar, de, tr, es] = scheduledAcceptanceCases("full");
   const binding = (spec, runId) => ({ ...spec, runId, gitCommit, sourceSha256: "f".repeat(64) });
 
   // Önceki sırayla (EN -> TR -> DE) yazılmış kısmi kanıt geriye dönük doğru okunur.
@@ -85,7 +84,7 @@ test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validate
   assert.equal(report.mechanicalVerified, false);
   assert.equal(report.evidenceReady, false);
   assert.deepEqual(report.stopped, {
-    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 3, recordedCompleted: 2, recordedFailed: 1, unrecorded: 3,
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 5, recordedStarted: 3, recordedCompleted: 2, recordedFailed: 1, unrecorded: 2,
     cases: [
       { ...en, status: "completed" },
       { ...tr, status: "completed" },
@@ -94,7 +93,7 @@ test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validate
   });
   assert.equal(inspectEvidence(directory, "b".repeat(40)).stopped, undefined);
 
-  // İlk vaka reddinde (EN XLSX) diğer beş vaka atlanır, --output salt JSON yazar ve açılış kapısı kapalı kalır.
+  // İlk vaka reddinde (EN XLSX) diğer dört vaka atlanır, --output salt JSON yazar ve açılış kapısı kapalı kalır.
   const firstFailDir = mkdtempSync(join(tmpdir(), "incagen-first-fail-"));
   t.after(() => rmSync(firstFailDir, { recursive: true, force: true }));
   const failedEnFirst = binding(en, "stopped-en-1");
@@ -113,25 +112,24 @@ test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validate
   const parsedFile = JSON.parse(readFileSync(outJsonPath, "utf8"));
   assert.deepEqual(parsedFile, parsedStdout);
   assert.deepEqual(parsedFile.stopped, {
-    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 1, recordedCompleted: 0, recordedFailed: 1, unrecorded: 5,
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 5, recordedStarted: 1, recordedCompleted: 0, recordedFailed: 1, unrecorded: 4,
     cases: [{ ...en, status: "failed", failure: "validation", validationReason: "unsupported-performance", validationField: "limitations" }],
   });
 
-  // Son vaka reddinde (6. vaka ES XLSX) 5 tamamlanmış + 1 başarısız + 0 başlamayan sayılır; önceki ZH->AR->DE->EN sırası da geriye dönük çalışır.
+  // Son vaka reddinde dört tamamlanmış ve bir başarısız vaka sayılır; eski yürütme sırası da okunur.
   const lastFailDir = mkdtempSync(join(tmpdir(), "incagen-last-fail-"));
   t.after(() => rmSync(lastFailDir, { recursive: true, force: true }));
-  const completedFive = [zh, ar, de, en, tr].map((spec, idx) => ({ ...binding(spec, `done-${idx}`), status: "completed" }));
-  const failedEsLast = { ...binding(es, "stopped-es-6"), status: "failed", failure: "validation", validationReason: "translated-worksheet", validationField: "findings" };
+  const completedFour = [ar, de, en, tr].map((spec, idx) => ({ ...binding(spec, `done-${idx}`), status: "completed" }));
+  const failedEsLast = { ...binding(es, "stopped-es-last"), status: "failed", failure: "validation", validationReason: "translated-worksheet", validationField: "findings" };
   finalizeAcceptanceEvidence({
     outputDirectory: lastFailDir, mode: "full", gitCommit, failure: new Error("last-case failure"),
-    results: [...completedFive, { ...binding(es, "stopped-es-6"), status: "failed", error: "validation", validationReason: "translated-worksheet", validationField: "findings" }],
-    reports: [...completedFive, failedEsLast],
+    results: [...completedFour, { ...binding(es, "stopped-es-last"), status: "failed", error: "validation", validationReason: "translated-worksheet", validationField: "findings" }],
+    reports: [...completedFour, failedEsLast],
     cleanupStatus: "verified", synthetic: true,
   });
   assert.deepEqual(inspectEvidence(lastFailDir, gitCommit).stopped, {
-    gitCommit, mode: "full", reportedCleanup: "verified", expected: 6, recordedStarted: 6, recordedCompleted: 5, recordedFailed: 1, unrecorded: 0,
+    gitCommit, mode: "full", reportedCleanup: "verified", expected: 5, recordedStarted: 5, recordedCompleted: 4, recordedFailed: 1, unrecorded: 0,
     cases: [
-      { ...zh, status: "completed" },
       { ...ar, status: "completed" },
       { ...de, status: "completed" },
       { ...en, status: "completed" },
@@ -143,7 +141,7 @@ test("diagnoses stopped EN/ZH/DE/ES cases across old and new orderings, validate
   // Başka SHA'dan vaka birleştirme reddedilir.
   const mixedShaDir = mkdtempSync(join(tmpdir(), "incagen-mixed-sha-"));
   t.after(() => rmSync(mixedShaDir, { recursive: true, force: true }));
-  const mixedRun = { ...binding(zh, "mixed-zh"), gitCommit: "c".repeat(40), status: "completed" };
+  const mixedRun = { ...binding(ar, "mixed-ar"), gitCommit: "c".repeat(40), status: "completed" };
   finalizeAcceptanceEvidence({
     outputDirectory: mixedShaDir, mode: "full", gitCommit, failure: new Error("mixed-sha"),
     results: [mixedRun, { ...failedEnFirst, status: "failed", error: "validation" }],
@@ -386,7 +384,7 @@ test("verifies linked full, smoke, and closed evidence, rejects zero-report/dupl
     });
     assert.equal(fullFinal.failure, undefined);
     assert.equal(fullFinal.verification.verified, true);
-    assert.equal(fullFinal.verification.verifiedReports.length, 6);
+    assert.equal(fullFinal.verification.verifiedReports.length, 5);
 
     // 3. Geçerli kapalı (closed) mod: sıfır model sonucu / sıfır run kaydı / doğrulanmış temizlik
     const closedDir = join(dir, "closed-valid");
@@ -412,7 +410,7 @@ test("verifies linked full, smoke, and closed evidence, rejects zero-report/dupl
     const dupDir = join(dir, "duplicate-case");
     fsModule.cpSync(fullDir, dupDir, { recursive: true });
     const dupAcc = JSON.parse(readFileSync(join(dupDir, "acceptance.json"), "utf8"));
-    dupAcc.reports[5] = { ...dupAcc.reports[0] };
+    dupAcc.reports[4] = { ...dupAcc.reports[0] };
     writePrivateJson(join(dupDir, "acceptance.json"), dupAcc);
     assert.equal(verifyAcceptanceEvidence(dupDir).verified, false);
 
@@ -447,7 +445,7 @@ test("verifies linked full, smoke, and closed evidence, rejects zero-report/dupl
     fsModule.cpSync(smokeDir, partialDir, { recursive: true });
     const partialManifest = JSON.parse(readFileSync(join(partialDir, "acceptance.json"), "utf8"));
     partialManifest.mode = "full";
-    partialManifest.caseCount = 6;
+    partialManifest.caseCount = expectedAcceptanceCases("full").length;
     writePrivateJson(join(partialDir, "acceptance.json"), partialManifest);
     assert.equal(verifyAcceptanceEvidence(partialDir).verified, false);
 
@@ -745,7 +743,7 @@ test("lists report review states without exposing contents and can pin the Git r
   assert.equal(exitCode, 0);
   assert.equal(output.mechanicalVerified, true);
   assert.equal(output.commitMatched, true);
-  assert.deepEqual(output.reviews.map(review => [review.locale, review.status]), ["tr", "en", "de", "es", "zh", "ar"].map(locale => [locale, "pending"]));
+  assert.deepEqual(output.reviews.map(review => [review.locale, review.status]), ["tr", "en", "de", "es", "ar"].map(locale => [locale, "pending"]));
   assert.ok(!JSON.stringify(output).includes("Local-only review note"));
   const mismatch = checkEvidenceCli(directory, "--expected-commit", "1".repeat(40));
   assert.equal(mismatch.exitCode, 1);
@@ -778,14 +776,14 @@ test("closed and smoke evidence cannot qualify for the full beta evidence gate",
   }
 });
 
-test("strict evidence gate requires all six reviews, complete positive usage and the expected revision", async t => {
+test("strict evidence gate requires all five reviews, complete positive usage and the expected revision", async t => {
   const { directory, gitCommit, reports, results } = await reviewEvidence(t, "full");
   const gate = () => checkEvidenceCli(directory, "--expected-commit", gitCommit, "--require-ready");
   assert.deepEqual(gate().output.blockers, ["pending-human-review"]);
   for (const report of reports) completeReview(directory, report);
-  completeReview(directory, reports[5], { rejected: true });
+  completeReview(directory, reports[4], { rejected: true });
   assert.deepEqual(gate().output.blockers, ["rejected-human-review"]);
-  completeReview(directory, reports[5]);
+  completeReview(directory, reports[4]);
 
   const runsPath = join(directory, "runs.json");
   const altered = structuredClone(results);
@@ -798,8 +796,8 @@ test("strict evidence gate requires all six reviews, complete positive usage and
   assert.equal(incomplete.exitCode, 1);
   assert.equal(incomplete.output.mechanicalVerified, true);
   assert.deepEqual(incomplete.output.blockers, ["incomplete-usage-measurements"]);
-  assert.deepEqual(incomplete.output.usage, { measuredCases: 2, totalDurationMs: { median: 30, max: 30 }, totalTokens: { median: 30, max: 30 } });
-  assert.deepEqual(incomplete.output.reviews.map(review => review.usageMeasured), [false, false, false, false, true, true]);
+  assert.deepEqual(incomplete.output.usage, { measuredCases: 1, totalDurationMs: { median: 30, max: 30 }, totalTokens: { median: 30, max: 30 } });
+  assert.deepEqual(incomplete.output.reviews.map(review => review.usageMeasured), [false, false, false, false, true]);
   const [missing, invalid, zeroTime, zeroTokens] = incomplete.output.reviews;
   assert.deepEqual([missing.format, missing.locale, missing.measurement.missing], ["csv", "tr", ["usage"]]);
   assert.deepEqual([invalid.format, invalid.locale, invalid.measurement.invalid.length], ["xlsx", "en", 1]);
@@ -813,7 +811,7 @@ test("strict evidence gate requires all six reviews, complete positive usage and
   const ready = gate();
   assert.equal(ready.exitCode, 0);
   assert.equal(ready.output.evidenceReady, true);
-  assert.equal(ready.output.usage.measuredCases, 6);
+  assert.equal(ready.output.usage.measuredCases, 5);
   assert.deepEqual(ready.output.blockers, []);
   assert.equal(checkEvidenceCli(directory, "--expected-commit", gitCommit, "--expected-commit", gitCommit).exitCode, 1);
 });
@@ -980,12 +978,12 @@ test("cost-free --preflight-synthetic checks all five endpoints, worker and Netl
     assert.ok(!JSON.stringify(caught.preflightReport).includes("must-never-appear-in-summary"));
   }
 
-  // 3. Sentetik kota planı: smoke (1) + full (6) = 7 <= dailyGlobal (12), otomatik tekrar yok.
+  // Smoke ve tam kabul toplam altı denemedir; otomatik tekrar kapalıdır.
   assert.deepEqual(syntheticQuotaPlan("smoke"), {
     mode: "smoke", attempts: 1, attemptsPerAccount: 1, dailyPerUser: 2, dailyGlobal: 12,
-    combinedSmokeAndFullAttempts: 7, requiresPriorSmokeClean: false, autoRetry: false,
+    combinedSmokeAndFullAttempts: 6, requiresPriorSmokeClean: false, autoRetry: false,
   });
-  assert.equal(syntheticQuotaPlan("full").attempts, 6);
+  assert.equal(syntheticQuotaPlan("full").attempts, 5);
   assert.equal(syntheticQuotaPlan("full").requiresPriorSmokeClean, true);
 });
 
@@ -1019,7 +1017,7 @@ test("reports three independent acceptance gates (mechanical, humanReview, opera
   assert.equal(pending.evidenceReady, false);
   assert.equal(pending.gates.mechanical.status, "passed");
   assert.equal(pending.gates.humanReview.status, "pending");
-  assert.equal(pending.gates.humanReview.pending, 6);
+  assert.equal(pending.gates.humanReview.pending, 5);
   assert.equal(pending.gates.operations.status, "manual-signoff-required");
 
   const wrongCommit = inspectEvidence(dir, "b".repeat(40));
@@ -1170,7 +1168,7 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
     INCAGEN_ACCEPTANCE_ROUTE: "synthetic",
     INCAGEN_ACCEPTANCE_URL: "https://incagen.netlify.app",
   };
-  const quota = { day: "2026-12-02", remaining: 6, required: 6 };
+  const quota = { day: "2026-12-02", remaining: 5, required: 5 };
   const prepDeps = { env: baseEnv, readEnvFile: () => "VITE_FIREBASE_PROJECT_ID=incagen-eeef4\n", resolveGitCommit: () => gitCommit, releaseDeps,
     verifyQuotaCapacity: async mode => { assert.equal(mode, "full"); return quota; } };
   let frontendReads = 0;
@@ -1202,9 +1200,9 @@ test("requires verified clean same-SHA synthetic-report smoke evidence before st
   assert.equal(verifyPriorSyntheticSmokeEvidence(validSmoke, gitCommit).gitCommit, gitCommit);
 });
 
-test("reads only bounded Pacific day counters and refuses a partial six-case run", async () => {
+test("reads only bounded Pacific day counters and refuses a partial five-case run", async () => {
   const now = Date.parse("2026-12-03T03:00:00.000Z");
-  const counts = new Map([["pacific-2026-12-02", "5"], ["2026-12-02", "2"]]);
+  const counts = new Map([["pacific-2026-12-02", "6"], ["2026-12-02", "2"]]);
   let pauseUntil = null;
   const request = async href => {
     const url = new URL(href);
@@ -1220,16 +1218,16 @@ test("reads only bounded Pacific day counters and refuses a partial six-case run
     assert.ok(counts.has(id));
     return { fields: { count: { integerValue: counts.get(id) } } };
   };
-  assert.deepEqual(await verifySyntheticQuotaCapacity("smoke", { request, now }), { day: "2026-12-02", remaining: 5, required: 1 });
+  assert.deepEqual(await verifySyntheticQuotaCapacity("smoke", { request, now }), { day: "2026-12-02", remaining: 4, required: 1 });
   await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), {
-    code: "provider-day-capacity", quota: { day: "2026-12-02", remaining: 5, required: 6 },
+    code: "provider-day-capacity", quota: { day: "2026-12-02", remaining: 4, required: 5 },
   });
   counts.set("2026-12-02", "1");
-  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 6);
+  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 5);
   pauseUntil = now + 1;
   await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), { code: "provider-backoff", retryAfter: pauseUntil });
   pauseUntil = now;
-  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 6);
+  assert.equal((await verifySyntheticQuotaCapacity("full", { request, now })).remaining, 5);
   pauseUntil = "invalid";
   await assert.rejects(() => verifySyntheticQuotaCapacity("full", { request, now }), /bekleme kaydı geçersiz/i);
   pauseUntil = null;
@@ -1245,7 +1243,7 @@ test("batch review drafts preserve decided reports, edits, conflicts and revisio
   assert.throws(() => draftAllBetaReviews({ ...input, expectedCommit: "f".repeat(40) }), /revizyon/);
   const first = draftAllBetaReviews(input);
   assert.equal(first.status, "prepared");
-  assert.equal(first.reviews.length, 6);
+  assert.equal(first.reviews.length, 5);
   assert.equal(first.reviews[0].status, "approved");
   const drafts = first.reviews.slice(1);
   assert.ok(drafts.every(review => review.status === "pending" && review.measurement.totalTokens > 0));

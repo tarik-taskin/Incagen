@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import en from "../src/i18n/locales/en.json" with { type: "json" };
 import de from "../src/i18n/locales/de.json" with { type: "json" };
 import es from "../src/i18n/locales/es.json" with { type: "json" };
-import zh from "../src/i18n/locales/zh.json" with { type: "json" };
 import ar from "../src/i18n/locales/ar.json" with { type: "json" };
 import tr from "../src/i18n/locales/tr.json" with { type: "json" };
 import { chooseLanguage } from "./ui-helpers";
@@ -29,7 +28,7 @@ for (const font of ["sans-serif", "monospace"]) {
     test.skip(testInfo.project.name !== "mobile-chromium", "Dar ekran regresyonu.");
     for (const width of [320, 412]) {
       await page.setViewportSize({ width, height: 915 });
-      for (const [code, catalog] of Object.entries({ tr, en, de, es, zh, ar })) {
+      for (const [code, catalog] of Object.entries({ tr, en, de, es, ar })) {
         await page.goto("/ornek-rapor");
         await chooseLanguage(page, code);
         await page.addStyleTag({ content: `:root { font-family: ${font}; }` });

@@ -9,7 +9,6 @@ import tr from "../src/i18n/locales/tr.json" with { type: "json" };
 import en from "../src/i18n/locales/en.json" with { type: "json" };
 import de from "../src/i18n/locales/de.json" with { type: "json" };
 import es from "../src/i18n/locales/es.json" with { type: "json" };
-import zh from "../src/i18n/locales/zh.json" with { type: "json" };
 import ar from "../src/i18n/locales/ar.json" with { type: "json" };
 
 const require = createRequire(new URL("../functions/package.json", import.meta.url));
@@ -69,7 +68,7 @@ async function layout(page: Page) {
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 }
 
-test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; altı dil ve özgün hücreler korunur", async ({ page }, info) => {
+test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; beş dil ve özgün hücreler korunur", async ({ page }, info) => {
   await prepare(page, "Channel,Revenue\nWeb,0.10\n\nStore,0.20\n");
   await expect(page.getByRole("button", { name: "Analizi oluştur", exact: true })).toBeDisabled();
   // Arada boş satır olan geçerli CSV'de önizleme fiziksel dosya satırlarını (2 ve 4) gösterir.
@@ -82,7 +81,7 @@ test("gerçek hesap → kaynaklı rapor → geçmiş/yenileme; altı dil ve özg
   await select(page, "Ölçüm alanı", "Revenue");
   await select(page, "Gruplama", "Channel");
   await select(page, "Birim", "USD · $");
-  for (const [code, catalog] of Object.entries({ tr, en, de, es, zh, ar })) {
+  for (const [code, catalog] of Object.entries({ tr, en, de, es, ar })) {
     await chooseLanguage(page, code);
     await expect(page.getByLabel(catalog["Ölçüm alanı"], { exact: true })).toContainText("Revenue");
     await expect(page.getByLabel(catalog["Gruplama"], { exact: true })).toContainText("Channel");

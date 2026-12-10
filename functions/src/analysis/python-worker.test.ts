@@ -43,7 +43,7 @@ it("stops collecting local stdout as soon as its byte budget is crossed", async 
   const { child, kill } = mockLocalChild();
   const result = expect(computeTable(input, "file-0", "synthetic.csv", selection)).rejects.toMatchObject({ code: "scope-limit" });
   child.stdout.emit("data", Buffer.alloc(4 * 1024 * 1024));
-  child.stdout.emit("data", Buffer.from("界"));
+  child.stdout.emit("data", Buffer.from("€"));
   await result;
   expect(kill).toHaveBeenCalledOnce();
 });

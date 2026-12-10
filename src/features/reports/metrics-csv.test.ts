@@ -12,14 +12,14 @@ const { parse } = require("csv-parse/sync") as {
 };
 const source: ReportSource = {
   sourceId: "file-0", fileName: 'Satışlar, "Q1".xlsx', sha256: "a".repeat(64),
-  chunks: [{ id: "table-0", locator: { sheet: "季度 · البيانات", rowStart: 2, rowEnd: 9 } }],
+  chunks: [{ id: "table-0", locator: { sheet: "الفترة · البيانات", rowStart: 2, rowEnd: 9 } }],
 };
 const metric: AiResult["metrics"][number] = {
-  id: "aggregate", label: 'Bölge, "Toplam"\n資料', value: -1234.56, unit: "TRY", status: "available",
+  id: "aggregate", label: 'Bölge, "Toplam"\nبيانات', value: -1234.56, unit: "TRY", status: "available",
   method: "Ölçüm\r\nYöntemi",
   evidence: [
-    { sourceId: source.sourceId, sha256: source.sha256, chunkId: "table-0", locator: { sheet: "季度 · البيانات", rowStart: 3, rowEnd: 4 } },
-    { sourceId: source.sourceId, sha256: source.sha256, chunkId: "table-0", locator: { sheet: "季度 · البيانات", rowStart: 8, rowEnd: 8 } },
+    { sourceId: source.sourceId, sha256: source.sha256, chunkId: "table-0", locator: { sheet: "الفترة · البيانات", rowStart: 3, rowEnd: 4 } },
+    { sourceId: source.sourceId, sha256: source.sha256, chunkId: "table-0", locator: { sheet: "الفترة · البيانات", rowStart: 8, rowEnd: 8 } },
   ],
 };
 
@@ -32,8 +32,8 @@ describe("metrics CSV", () => {
     expect(extra).toBeUndefined();
     expect(row).toMatchObject({ metric_id: "aggregate", label: metric.label, value: "-1234.56", unit: "TRY", method: metric.method });
     expect(JSON.parse(row.source_locations)).toEqual([
-      { source_id: "file-0", file_name: source.fileName, sheet: "季度 · البيانات", row_start: 3, row_end: 4 },
-      { source_id: "file-0", file_name: source.fileName, sheet: "季度 · البيانات", row_start: 8, row_end: 8 },
+      { source_id: "file-0", file_name: source.fileName, sheet: "الفترة · البيانات", row_start: 3, row_end: 4 },
+      { source_id: "file-0", file_name: source.fileName, sheet: "الفترة · البيانات", row_start: 8, row_end: 8 },
     ]);
   });
 

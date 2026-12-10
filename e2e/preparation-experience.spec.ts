@@ -5,7 +5,6 @@ import tr from "../src/i18n/locales/tr.json" with { type: "json" };
 import en from "../src/i18n/locales/en.json" with { type: "json" };
 import de from "../src/i18n/locales/de.json" with { type: "json" };
 import es from "../src/i18n/locales/es.json" with { type: "json" };
-import zh from "../src/i18n/locales/zh.json" with { type: "json" };
 import ar from "../src/i18n/locales/ar.json" with { type: "json" };
 import { chooseLanguage, setTheme } from "./ui-helpers";
 import { emulatorPorts } from "../src/lib/emulator-ports";
@@ -68,7 +67,7 @@ test("oluşturma, gerçek yükleme ve hazırlama ayrı görünür; rota/dil değ
     await expect(status).toContainText("Belgeler hazırlanıyor");
     await expect(status.getByRole("progressbar")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Yüklemeyi iptal et", exact: true })).toHaveCount(0);
-    for (const [code, catalog] of Object.entries({ tr, en, de, es, zh, ar })) {
+    for (const [code, catalog] of Object.entries({ tr, en, de, es, ar })) {
       await chooseLanguage(page, code);
       await expect(page.getByRole("region", { name: catalog["Belge hazırlama durumu"], exact: true })).toContainText(catalog["Belgeler hazırlanıyor"]);
       const picker = page.getByRole("button", { name: catalog["Belgeleri seç"], exact: true });
@@ -128,7 +127,7 @@ test("arka planda hazırlama başka sayfada biterse kullanıcıyı yerinden etme
   } finally { preparation.release(); }
 });
 
-test("çevrimdışı uyarısı altı dilde tek kalır; yeniden bağlantı ve iç gezinme taslağı değiştirmez", async ({ page, context }, testInfo) => {
+test("çevrimdışı uyarısı beş dilde tek kalır; yeniden bağlantı ve iç gezinme taslağı değiştirmez", async ({ page, context }, testInfo) => {
   await openDraft(page);
   let operations = 0;
   page.on("request", request => { if (request.url().endsWith("/createAnalysis")) operations++; });
@@ -138,7 +137,7 @@ test("çevrimdışı uyarısı altı dilde tek kalır; yeniden bağlantı ve iç
   await nav.getByRole("link", { name: "Yeni analiz", exact: true }).click();
   await context.setOffline(true);
   try {
-    for (const [code, catalog] of Object.entries({ tr, en, de, es, zh, ar })) {
+    for (const [code, catalog] of Object.entries({ tr, en, de, es, ar })) {
       await chooseLanguage(page, code);
       await expect(page.getByText(catalog["Çevrimdışı görünüyorsunuz"], { exact: true })).toHaveCount(1);
       await expect(page.getByLabel(catalog["Analiz hedefi"], { exact: true })).toHaveValue("Belgedeki konuları kaynaklarıyla incele");

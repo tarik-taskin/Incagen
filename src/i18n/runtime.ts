@@ -3,16 +3,15 @@ import trLocale from "./locales/tr.json";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
 import es from "./locales/es.json";
-import zh from "./locales/zh.json";
 import ar from "./locales/ar.json";
 
 export const languages = [
   { code: "tr", name: "Türkçe", tag: "tr-TR" }, { code: "en", name: "English", tag: "en-US" },
   { code: "de", name: "Deutsch", tag: "de-DE" }, { code: "es", name: "Español", tag: "es-ES" },
-  { code: "zh", name: "简体中文", tag: "zh-CN" }, { code: "ar", name: "العربية", tag: "ar-SA" },
+  { code: "ar", name: "العربية", tag: "ar-SA" },
 ] as const;
 export type Locale = typeof languages[number]["code"];
-const catalogs: Record<string, Record<string, string>> = { tr: trLocale, en, de, es, zh, ar };
+const catalogs: Record<string, Record<string, string>> = { tr: trLocale, en, de, es, ar };
 const patterns = Object.keys(en).filter(key => /\{\d+\}/.test(key)).sort((a, b) => b.replace(/\{\d+\}/g, "").length - a.replace(/\{\d+\}/g, "").length).map(key => {
   const indices: string[] = [];
   const escaped = key.split(/(\{\d+\})/).map(part => {

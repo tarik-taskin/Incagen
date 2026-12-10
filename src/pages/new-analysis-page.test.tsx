@@ -20,7 +20,7 @@ function setupUser() {
 afterEach(() => act(() => setLocale("tr")));
 
 describe("NewAnalysisPage", () => {
-  it.each<Locale>(["tr", "en", "de", "es", "zh", "ar"])("%s: örnek hedefi seçili dilde ekler; tekrar seçim ve dil değişiminden sonra özgün metni geri alır", async locale => {
+  it.each<Locale>(["tr", "en", "de", "es", "ar"])("%s: örnek hedefi seçili dilde ekler; tekrar seçim ve dil değişiminden sonra özgün metni geri alır", async locale => {
     setLocale(locale);
     const user = setupUser();
     renderPage();
@@ -334,7 +334,7 @@ describe("NewAnalysisPage", () => {
     }
   });
 
-  it.each<Locale>(["tr", "en", "de", "es", "zh", "ar"])("%s: belge hazırlama ile ilk tablo analizi (CSV/XLSX) farkını tek alanda seçime göre açıklar; TSV hazırlıkta kalır", async locale => {
+  it.each<Locale>(["tr", "en", "de", "es", "ar"])("%s: belge hazırlama ile ilk tablo analizi (CSV/XLSX) farkını tek alanda seçime göre açıklar; TSV hazırlıkta kalır", async locale => {
     setLocale(locale);
     const user = setupUser();
     renderPage();

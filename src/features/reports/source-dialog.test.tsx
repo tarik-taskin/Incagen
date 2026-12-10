@@ -126,9 +126,9 @@ it("does not silently switch tables after a refresh removes the selected workshe
   expect(screen.getByText("SALE-ONLY")).toBeVisible();
 });
 
-it("preserves raw worksheet names while localizing table controls in all six languages", async () => {
+it("preserves raw worksheet names while localizing table controls in all five languages", async () => {
   const { rerender } = render(<SourceDialog selection={salesSelection} sources={[workbook]} onClose={() => {}} />);
-  for (const locale of ["en", "de", "es", "zh", "ar", "tr"] as const) {
+  for (const locale of ["en", "de", "es", "ar", "tr"] as const) {
     setLocale(locale);
     rerender(<SourceDialog selection={salesSelection} sources={[workbook]} onClose={() => {}} />);
     expect(screen.getByRole("combobox")).toHaveAccessibleName();

@@ -183,7 +183,7 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
 
   it("kaynak metnin gerçek üç noktasını kısaltma işaretinden ayırır", () => {
     const source = { id: "file-0", name: "data.csv" };
-    const table = parseCsvTablePreview(Buffer.from(`A,B\n123…,${"中".repeat(100)}\n456…,ok\n`), source);
+    const table = parseCsvTablePreview(Buffer.from(`A,B\n123…,${"€".repeat(100)}\n456…,ok\n`), source);
     expect(table.sampleRows?.[0]?.clippedColumns).toEqual([1]);
     expect(table.sampleRows?.[0]?.values[0]).toBe("123…");
     expect(table.sampleRows?.[1]).toEqual({ row: 3, values: ["456…", "ok"], clippedColumns: [] });
@@ -214,9 +214,9 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
       expect(table.unavailableReason).toBeUndefined();
     }
 
-    // Çok baytlı UTF-8 içerik (Türkçe, Çince, Arapça, 4-bayt emoji) gerçek UTF-8 byte boyutuyla sınırlanır
+    // Çok baytlı UTF-8 içerik (Türkçe, Arapça, 4-bayt emoji) gerçek UTF-8 byte boyutuyla sınırlanır
     const multibyteSources = Array.from({ length: 5 }, (_, i) => baseSource(`mb-${i}`, `cokbayt-${i + 1}.csv`));
-    const multibyteDocs = Object.fromEntries(multibyteSources.map(s => [s.id, makeWideDoc(s.id, s.name, "ğşçİÖÜ中ع🚀".repeat(16))]));
+    const multibyteDocs = Object.fromEntries(multibyteSources.map(s => [s.id, makeWideDoc(s.id, s.name, "ğşçİÖÜع🚀".repeat(16))]));
     const multibyteTables = await buildAnalysisTables(multibyteSources, async source => multibyteDocs[source.id]);
     expect(multibyteTables).toHaveLength(5);
     const response = { result: { tables: multibyteTables, limits: { rows: 5000, groups: 12, attempts: 3 } } };
@@ -229,7 +229,7 @@ describe("buildAnalysisTables katalog ve önizleme sınırları", () => {
     expect(multibyteTables[0].sampleRows?.[0].clippedColumns).toContain(0);
 
     // Önizleme bütçesi tekrar daraldığında yeni ve mevcut işaretler birlikte kalır.
-    const sample = parseCsvTablePreview(Buffer.from(`A,B,C\nx,${"中".repeat(100)},${"ü".repeat(50)}\n`), { id: "file-0", name: "sample.csv" });
+    const sample = parseCsvTablePreview(Buffer.from(`A,B,C\nx,${"€".repeat(100)},${"ü".repeat(50)}\n`), { id: "file-0", name: "sample.csv" });
     expect(sample.sampleRows?.[0].clippedColumns).toEqual([1]);
     const [fitted] = fitAnalysisTablesBudget([sample], 390);
     expect(fitted.sampleRows?.[0]?.clippedColumns).toEqual([1, 2]);
@@ -320,7 +320,7 @@ describe("validateStoredArtifact bütünlük bağı", () => {
     expect(() => decodeAiArtifact(encoded.compressed, "a".repeat(64))).toThrow("digest");
 
     const { sources, scope, version, locale } = artifact;
-    sources[0].metadata = { text: "界".repeat(1_410_000) };
+    sources[0].metadata = { text: "€".repeat(1_410_000) };
     expect(JSON.stringify(artifact).length).toBeLessThan(4 * 1024 * 1024);
     expect(() => assertAiArtifactSourceBudget({ sources, scope, version, locale })).toThrow(AnalysisPacketBudgetError);
     expect(() => encodeAiArtifact(artifact)).toThrow(AnalysisPacketBudgetError);
@@ -357,6 +357,22 @@ describe("validateStoredArtifact bütünlük bağı", () => {
     artifact.sources[0].chunks[0].table!.rows.push([null, null]);
     artifact.sources[0].chunks[0].locator.rowEnd = 5;
     expect(validateStoredArtifact(artifact, expected).scope.emptyRows).toBe(1);
+  });
+
+  it("açık bir dil seçeneği olmayan eski raporun metnini ve özgün dil parmak izini korur", () => {
+    const artifact = validV1Artifact();
+    const legacyCode = "pl";
+    const expected = {
+      analysisId: artifact.result.analysisId,
+      objective: artifact.result.objective,
+      job: { ...validJob(true), locale: legacyCode, fingerprint: analysisFingerprint(reportSource.sha256, reportSource.id, artifact.scope.selection, legacyCode) },
+      reportSource,
+    };
+    const result = validateStoredArtifact({ ...artifact, locale: legacyCode }, expected);
+    expect(result.locale).toBeNull();
+    expect(result.result).toEqual(artifact.result);
+    expect(result.sources).toEqual(artifact.sources);
+    expect(() => validateStoredArtifact({ ...artifact, locale: "it" }, expected)).toThrow("locale-mismatch");
   });
 
   it("dil, kapsam, kaynak kimliği/hash'i, sayfa, fingerprint veya dayanak bağı uyuşmayan kaydı reddeder", () => {

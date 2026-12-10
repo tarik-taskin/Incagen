@@ -9,6 +9,9 @@ const authState = vi.hoisted(() => ({
 }));
 vi.mock("./lib/auth-context", () => ({ useAuth: () => authState.current }));
 vi.mock("./hooks/use-analyses", () => ({ useAnalyses: () => ({ rows: [], loading: false, error: "" }) }));
+vi.mock("./hooks/use-daily-quota", () => ({
+  useDailyQuota: () => ({ used: 0, limit: 2, remaining: 2, day: "2026-01-01", ready: true }),
+}));
 
 // Uygulamayı istenen başlangıç adresinde gerçek tema ve router sağlayıcılarıyla oluşturur.
 function renderApp(initialPath: string) {

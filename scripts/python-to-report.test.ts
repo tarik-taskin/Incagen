@@ -26,7 +26,7 @@ vi.mock("../src/features/reports/report-primitives", () => ({
   ReportReveal: ({ children }: { children: ReactNode }) => createElement("div", null, children),
 }));
 
-const LOCALES: readonly ResultLocale[] = ["tr", "en", "de", "es", "zh", "ar"];
+const LOCALES: readonly ResultLocale[] = ["tr", "en", "de", "es", "ar"];
 
 const CONTROLLED_NARRATIVES: Record<ResultLocale, { summary: string; title: string; finding: string; limitation: string }> = {
   tr: {
@@ -52,12 +52,6 @@ const CONTROLLED_NARRATIVES: Record<ResultLocale, { summary: string; title: stri
     title: "Distribución de la medida registrada",
     finding: "Las diferencias entre grupos se verifican en las filas de origen.",
     limitation: "Las conclusiones de rentabilidad requieren datos de costos ausentes.",
-  },
-  zh: {
-    summary: "已使用经过验证的分组指标汇总所选服务行。",
-    title: "已记录指标分布",
-    finding: "各组之间的差异已从源数据行核实。",
-    limitation: "表外缺少成本数据，无法得出盈利结论。",
   },
   ar: {
     summary: "لُخِّصت بنود الخدمة المحددة بمقاييس مجموعات موثقة.",
@@ -148,7 +142,7 @@ afterEach(() => {
   setLocale("tr");
 });
 
-describe("gerçek Python hesaplayıcısından altı dilli üretim rapor biçimine uçtan uca akış", () => {
+describe("gerçek Python hesaplayıcısından beş dilli üretim rapor biçimine uçtan uca akış", () => {
   it("hazırlık, önizleme ve Python baştaki boş satırda, ayraçta ve yinelenen başlıklarda anlaşır", async () => {
     const sourceId = "file-0";
     const fileName = "gelir.csv";
@@ -169,7 +163,7 @@ describe("gerçek Python hesaplayıcısından altı dilli üretim rapor biçimin
     expect(collectPhysicalRows(metric.evidence, worker.document.sha256, null)).toEqual([3, 6]);
   });
 
-  it("CSV ve çok sayfalı XLSX vakalarını Python işçisi, createTabularPacket, interpretTable ve üretim biçimleyicisinden altı dilde geçirir", async () => {
+  it("CSV ve çok sayfalı XLSX vakalarını Python işçisi, createTabularPacket, interpretTable ve üretim biçimleyicisinden beş dilde geçirir", async () => {
     for (const kind of ["csv", "xlsx"] as const) {
       const sample = await fixture(kind);
       const expectedSha256 = createHash("sha256").update(sample.bytes).digest("hex");
@@ -247,42 +241,7 @@ describe("gerçek Python hesaplayıcısından altı dilli üretim rapor biçimin
     expect(() => createTabularPacket("bad-row-anchor", xlsxSample.objective, wrongRowWorker, "en")).toThrow();
   });
 
-  it("gerçek Python CSV/XLSX üzerinde geçerli Çince raporları kabul eder, üç kaynağa dayanmayan vakayı tek çağrıda reddeder ve nötr anlatımda kesin etiketleri korur", async () => {
-    // 1. Gerçek Python CSV (gerçek başlık "净收入"): üç geçerli Çince anlatım kabul edilir.
-    const zhCsv = Buffer.from("服务,净收入\nCloud,12000.10\nCloud,-500.10\nConsulting,5000.20\nConsulting,2500.30\n", "utf8");
-    const zhSelection: TableSelection = { sheet: null, valueColumn: 1, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "USD" };
-    const zhRun = runPythonWorker(zhCsv, "zh-net-revenue.csv", zhSelection);
-    expect(zhRun.status).toBe(0);
-    const zhWorker = workerResultSchema.parse(zhRun.body.result);
-    const zhPacket = createTabularPacket("py-zh-valid", "比较各服务净收入汇总", zhWorker, "zh");
-    const zhOk = await interpretTable(zhPacket, "zh", async () => JSON.stringify({
-      summary: [{ text: "所选净收入列已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线对比", text: "Cloud高于Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["此分析不验证记录完整性。"],
-    }));
-    expect(zhOk.metrics.find(m => m.id === "aggregate")?.value).toBe(19000.5);
-
-    // 1b. Olumsuz ifade ve ayrı tamlık iddiası yan yana geldiğinde (且) yanlışlıkla muaf kalmaz.
-    const badConjGen = vi.fn<GeminiGenerate>(async () => JSON.stringify({
-      summary: [{ text: "所选净收入列已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "服务线对比", text: "Cloud高于Consulting。", metricIds: ["group-1", "group-2"] }],
-      recommendations: [],
-      limitations: ["此分析不评估成本且记录完整。"],
-    }));
-    await expect(interpretTable(zhPacket, "zh", badConjGen)).rejects.toThrow(/completeness/i);
-    expect(badConjGen).toHaveBeenCalledTimes(1);
-
-    // 2. Tek grup referanslı (group-1) Çince çeviri özgün Cloud olmadan reddedilir; ikinci ücretli çağrı yapılmaz.
-    const badZhGen = vi.fn<GeminiGenerate>(async () => JSON.stringify({
-      summary: [{ text: "所选净收入列已汇总。", metricIds: ["rows", "aggregate"] }],
-      findings: [{ id: "finding-1", title: "分组情况", text: "云服务的汇总金额较高。", metricIds: ["group-1"] }],
-      recommendations: [],
-      limitations: ["此分析不验证记录完整性。"],
-    }));
-    await expect(interpretTable(zhPacket, "zh", badZhGen)).rejects.toThrow(/group label/i);
-    expect(badZhGen).toHaveBeenCalledTimes(1);
-
+  it("gerçek Python XLSX üzerinde temelsiz iddiaları reddeder ve özgün çalışma sayfasını korur", async () => {
     // 3. Gerçek Python çok sayfalı XLSX ("Support" sayfası + "Out of scope"):
     const ExcelJS = createRequire(resolve("functions/package.json"))("exceljs");
     const wb = new ExcelJS.Workbook();

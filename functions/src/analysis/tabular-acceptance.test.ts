@@ -44,6 +44,6 @@ it("requires the fixed source, objective, report locale and table selection befo
   expect(() => assertSyntheticSource({ ...grant, sha256: changed.sha256 }, changed, record)).toThrow();
   const input = { id, sourceId: "file-0", locale: "tr", selection: spec.selection };
   expect(matchesSyntheticRequest(grant, input, now)).toBe(true);
-  expect(matchesSyntheticRequest(grant, { ...input, locale: "zh" }, now)).toBe(false);
+  expect(matchesSyntheticRequest(grant, { ...input, locale: "de" }, now)).toBe(false);
   expect(matchesSyntheticRequest(grant, { ...input, selection: { ...input.selection, unit: "EUR" } }, now)).toBe(false);
 });
