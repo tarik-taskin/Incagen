@@ -1279,6 +1279,7 @@ test("strict launch combines deployment parity, live operations, review evidence
     monitoringChannels: { status: "observed", enabled: 1 },
     firestoreTtl: { status: "observed", activeFields: 1 },
     storageLifecycle: { status: "observed", deleteRules: 1, softDeleteSeconds: 604800 },
+    coordinatedRetention: { status: "verified" },
   };
   const deps = { verifyRelease: async sha => ({ status: "ready", gitCommit: sha }), readOperations: async () => ({ project, checks }),
     now: Date.parse("2026-12-01T00:00:00.000Z") };
@@ -1306,6 +1307,7 @@ test("strict launch combines deployment parity, live operations, review evidence
       ...checks,
       monitoringPolicies: { status: "observed", withEnabledChannel: 3, verifiedChecks: ["timeout-alert", "server-error-alert"] },
       storageLifecycle: { status: "missing" },
+      coordinatedRetention: { status: "unverified" },
     } }),
   });
   assert.deepEqual(unhealthy.blockers, ["closed-release-unverified", "monitoring-unverified", "retention-unverified"]);

@@ -1,11 +1,36 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { buildBetaOperationsSetupPlan, inspectBetaOperations } from "./check-beta-operations.mjs";
-import { project } from "./closed-backend.mjs";
+import { buildBetaOperationsSetupPlan, inspectBetaOperations, inspectCoordinatedRetention } from "./check-beta-operations.mjs";
+import { project, region } from "./closed-backend.mjs";
 
 const channel = `projects/${project}/notificationChannels/1`;
 const unverifiedChannel = `projects/${project}/notificationChannels/2`;
+
+test("verifies coordinated retention only with the scheduled target, ready field and same release", async () => {
+  const commit = "a".repeat(40);
+  const identity = "scheduler@example.test";
+  const uri = "https://cleanup-synthetic.run.app";
+  const fixtures = {
+    [`firebase-schedule-cleanupBetaAnalyses-${region}`]: {
+      state: "ENABLED", schedule: "*/15 * * * *", timeZone: "Etc/UTC",
+      httpTarget: { httpMethod: "POST", uri, oidcToken: { serviceAccountEmail: identity } },
+    },
+    betaExpiresAt: { indexConfig: { indexes: [{ state: "READY", queryScope: "COLLECTION_GROUP", fields: [{ fieldPath: "betaExpiresAt", order: "ASCENDING" }] }] } },
+  };
+  const service = { state: "ACTIVE", serviceConfig: { uri, serviceAccountEmail: identity, environmentVariables: { INCAGEN_BACKEND_RELEASE_SHA: commit } } };
+  const read = overrides => url => {
+    const name = new URL(url).pathname.split("/").at(-1);
+    return (overrides[name] ?? fixtures[name]) ?? service;
+  };
+  assert.deepEqual(await inspectCoordinatedRetention(read({}), commit), {
+    status: "verified", schedulerReady: true, indexReady: true, versionMatches: true,
+  });
+  assert.equal((await inspectCoordinatedRetention(read({}), "b".repeat(40))).versionMatches, false);
+  assert.equal((await inspectCoordinatedRetention(read({ betaExpiresAt: {} }), commit)).indexReady, false);
+  const [job] = Object.keys(fixtures);
+  assert.equal((await inspectCoordinatedRetention(read({ [job]: { ...fixtures[job], state: "PAUSED" } }), commit)).schedulerReady, false);
+});
 
 // Salt okunur istek adreslerini ve sayfa belirtecini doğrulayan sentetik envanter.
 function inventory(overrides = {}) {

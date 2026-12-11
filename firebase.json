@@ -4,7 +4,7 @@
     "codebase": "default",
     "ignore": ["node_modules", ".git", ".env", ".env.*", ".secret.local", "firebase-debug.log", "firebase-debug.*.log", "**/*.test.ts", "**/*.test.js"]
   }],
-  "firestore": { "rules": "firestore.rules" },
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
   "storage": { "rules": "storage.rules" },
   "emulators": {
     "auth": { "host": "127.0.0.1", "port": 9099 },

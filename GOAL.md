@@ -7,6 +7,13 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-11 — Furkan / Codex: TASK-0013, davetli CSV/XLSX beta açılışı
+
+- [x] Sahip: Furkan — `5b5d9ee` adayının beş canlı raporunun sayılarını ve kaynaklarını doğrula. İngilizce XLSX açıklamasındaki ortalama/toplam çelişkisi, regresyon testi ve anlatım denetimiyle düzeltildi.
+- [x] Sahip: Furkan — Üç canlı uyarı koşulunu ekip kanalına bağla ve canlı sentetik CSV’de ham kaynak, türetilmiş dosya ve Firestore kaydının birlikte silinmesini doğrula. Tekrar ve hesap temizliği geçti. Bildirim teslimi ayrı açılış kanıtı olarak izlenir.
+- [~] Sahip: Furkan — 30 günlük saklamayı yalnız yeni beta tablolarına uygula, planlı temizliği sentetik canlı kayıtla ve aynı yayın SHA’sıyla doğrula.
+- [~] Sahip: Furkan — İlk tek hesap ve mevcut 2/12 kotası belirlendi. Güncel beş raporun insan onayı, bildirim teslimi, davetli/davetsiz kabulü ve geri kapatma tamamlanınca sınırlı beta açılır.
+
 ### 2026-12-10 — Furkan / Codex: TASK-0034, beş dil kapsamı ve kaynaklı özet bütünlüğü
 
 - [x] Sahip: Furkan — Arayüz, yeni rapor ve tanı araçları Türkçe, İngilizce, Almanca, İspanyolca ve Arapça ile çalışır. Eski raporun özgün parmak izi, metni ve kaynakları korunur. Beş dilde 85 bağımsız istek ve anlatı kontrolü geçti. Rota testi kota aboneliğini Firestore’dan yalıtarak gerçek gezinme ve taslak korunumu davranışını sınar.
@@ -15,7 +22,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — Yayın paketinin yerleşik grafik sözlüğü ve örnek belgelerin kullanılmayan tema yazı tipleri temizlendi. Beş dilde gerçek üretim grafiği çalıştı. Word örneklerinde toplam on sayfanın piksel eşliği ve kaynak hash’leri, yerel tarayıcı paketinde 111 senaryo ve ayrı OCR koşusunda iki senaryo doğrulandı.
 - [x] Sahip: Furkan — GitHub Quality `48638878763` denetimindeki `GHSA-2756-j7rr-9464` için ExcelJS altındaki `unzipper` 0.12.5’e sabitlendi. Temiz kurulumda yüksek ve kritik kayıt 0, orta önem kaydı 5. XLSX okuma/yazma, 20 entegrasyon ve 14 tablo tarayıcı senaryosu geçti. Canlı dağıtım yayın maddesinde izlenir.
 - [x] Sahip: Furkan — XLSX içindeki boş satır ve sütunlardan sonraki veri fiziksel koordinatıyla korunur. Beş çalışma kitabı düzeninde 60 kırmızı regresyon yeniden üretildi ve 65/65 senaryo geçti. Hazırlık, gerçek Python hesabı ve Firebase sonucunda satır, sütun, kaynak ve ağırlıklı ortalama eşliği doğrulandı.
-- [~] Sahip: Furkan — Doğrulanan paketleri GitHub’a teslim et ve Quality sonucunu takip et. Kapalı dağıtım ve canlı kabul kanıtını ayrı kaydet.
+- [x] Sahip: Furkan — `5b5d9ee` GitHub Quality, kapalı Firebase/Netlify dağıtımı ve beş dil mekanik kabulü tamamlandı. Takip eden ürün incelemesi ve davetli açılış TASK-0013 altında izlenir.
 
 ### 2026-12-07 — Furkan / Antigravity: TASK-0033, İngilizce XLSX performans doğrulaması, EN öncelikli 6/6 kabul, Linux OCR kıyaslaması ve yerel emülatör kaynaklı özet akışı (120 görev)
 

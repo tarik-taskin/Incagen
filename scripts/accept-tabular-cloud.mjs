@@ -427,7 +427,7 @@ export function writeVerifiedReportFile(outputDirectory, fileName, reportResult)
 }
 
 const NARRATIVE_REJECTION_REASONS = new Set([
-  "invalid-json", "invalid-structure", "number-in-prose", "unsupported-performance",
+  "invalid-json", "invalid-structure", "number-in-prose", "unsupported-performance", "aggregation-mismatch",
   "unsupported-completeness", "ambiguous-measure", "translated-worksheet", "unsupported-worksheet", "missing-group-label",
   "ordinal-group-label", "duplicate-metric", "unknown-metric", "evidence-limit", "invalid-result",
 ]);

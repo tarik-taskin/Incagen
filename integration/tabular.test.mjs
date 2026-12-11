@@ -12,7 +12,7 @@ import { tabularFixture } from "../scripts/tabular-synthetic-fixtures.mjs";
 const ports = emulatorPorts(process.env.INCAGEN_TEST_PORT_BASE);
 const require = createRequire(new URL("../functions/package.json", import.meta.url));
 const { initializeApp: initializeAdmin, getApps } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 const { getAuth: getAdminAuth } = require("firebase-admin/auth");
 const { geminiQuotaDay } = require("./lib/analysis/provider-calendar");
 const { getStorage: getAdminStorage } = require("firebase-admin/storage");
@@ -344,6 +344,50 @@ test("aktif AI işi sürerken silme/hesap silme engeli ve Storage derived izolas
   } finally {
     await deleteApp(own.app);
     await deleteApp(other.app);
+  }
+});
+
+test("beta saklama taraması yalnız süresi dolan kaydı ve bağlı dosyaları siler", { timeout: 60000 }, async () => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^127\.0\.0\.1:/);
+  assert.match(process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? "", /^127\.0\.0\.1:/);
+  if (!getApps().length) initializeAdmin({ projectId: "demo-incagen", storageBucket: "demo-incagen.appspot.com" });
+  const { betaAnalysisExpiry, deleteExpiredBetaAnalyses } = require("./lib/analysis/analysis-deletion");
+  const db = getFirestore(), bucket = getAdminStorage().bucket();
+  const uid = crypto.randomUUID();
+  const records = db.collection(`users/${uid}/analyses`);
+  const now = Date.now();
+  const expired = betaAnalysisExpiry(now - 30 * 86400000 - 1);
+  const filePaths = id => [`users/${uid}/analyses/${id}/file-0`, `derived/${uid}/analyses/${id}/ai/result.json.gz`];
+  const seed = async (id, data) => {
+    await records.doc(id).set({ status: "completed", updatedAt: now, ...data });
+    await Promise.all(filePaths(id).map(path => bucket.file(path).save("synthetic")));
+  };
+  const assertExists = async (id, exists) => {
+    assert.equal((await records.doc(id).get()).exists, exists);
+    for (const path of filePaths(id)) assert.equal((await bucket.file(path).exists())[0], exists);
+  };
+  const ids = ["expired", "active", "legacy", "fresh", "locked"];
+  try {
+    await Promise.all([
+      seed("expired", { betaExpiresAt: expired }),
+      seed("active", { betaExpiresAt: expired, ai: { status: "running", startedAt: now } }),
+      seed("legacy", { createdAt: now - 60 * 86400000 }),
+      seed("fresh", { betaExpiresAt: betaAnalysisExpiry(now) }),
+      seed("locked", { betaExpiresAt: expired, status: "deleting", deletionLeaseUntil: now + 60_000 }),
+    ]);
+    assert.deepEqual(await deleteExpiredBetaAnalyses(now), { expired: 3, deleted: 1 });
+    await assertExists("expired", false);
+    for (const id of ids.slice(1)) await assertExists(id, true);
+    await records.doc("active").update({ "ai.status": "completed" });
+    await records.doc("locked").update({ deletionLeaseUntil: 0 });
+    assert.deepEqual(await deleteExpiredBetaAnalyses(now), { expired: 2, deleted: 2 });
+    await assertExists("active", false);
+    await assertExists("locked", false);
+    assert.deepEqual(await deleteExpiredBetaAnalyses(now), { expired: 0, deleted: 0 });
+    assert.equal(expired instanceof Timestamp, true);
+  } finally {
+    await Promise.all(ids.map(id => records.doc(id).delete()));
+    await Promise.all([`users/${uid}/`, `derived/${uid}/`].map(prefix => bucket.deleteFiles({ prefix })));
   }
 });
 

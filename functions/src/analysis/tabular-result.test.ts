@@ -681,6 +681,21 @@ describe("real table result boundary", () => {
       limitations: ["Only recorded Amount averages from the selected rows are included."],
     };
 
+    await expect(interpretTable(enPacket, "en", async () => JSON.stringify({
+      ...baseEn,
+      limitations: ["The measure Amount reflects recorded sums only and does not measure performance, efficiency, or profitability."],
+    }))).rejects.toMatchObject({ reason: "aggregation-mismatch", fieldGroup: "limitations" });
+    await expect(interpretTable(enPacket, "en", async () => JSON.stringify({
+      ...baseEn,
+      limitations: ["The reported mean is a sum of recorded Amount values."],
+    }))).rejects.toMatchObject({ reason: "aggregation-mismatch", fieldGroup: "limitations" });
+    await expect(interpretTable(enPacket, "en", async () => JSON.stringify({
+      ...baseEn,
+      limitations: ["The mean is the sum of the recorded amounts divided by the number of valid records."],
+    }))).resolves.toMatchObject({ limitations: expect.arrayContaining([
+      "The mean is the sum of the recorded amounts divided by the number of valid records.",
+    ]) });
+
     // 13, 14, 21, 22, 26: Dar İngilizce epistemik kapsam uyarıları özet, bulgu, öneri ve sınırlamada kabul edilir; Services / 40 EUR / kanıt korunur.
     const validCaveats = [
       "These amounts do not establish differences in performance.",

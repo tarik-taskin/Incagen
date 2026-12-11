@@ -64,14 +64,13 @@ function inspectLaunchDecision(directory, evidence, now) {
 // Envanter izleme ve saklama altyapısını kanıtlar. Teslim testi ve kohort kararı ayrı insan kanıtı ister.
 function operationBlockers(observation) {
   if (observation?.project !== project || !observation.checks) return ["operations-unreadable"];
-  const { monitoringPolicies, monitoringChannels, firestoreTtl, storageLifecycle } = observation.checks;
+  const { monitoringPolicies, monitoringChannels, coordinatedRetention, storageLifecycle } = observation.checks;
   const blockers = [];
   if (monitoringPolicies?.status !== "observed" || !Array.isArray(monitoringPolicies.verifiedChecks)
     || !requiredMonitoringChecks.every(check => monitoringPolicies.verifiedChecks.includes(check))
     || monitoringChannels?.status !== "observed" || !(monitoringChannels.enabled >= 1)) blockers.push("monitoring-unverified");
-  if (firestoreTtl?.status !== "observed" || !(firestoreTtl.activeFields >= 1)
-    || storageLifecycle?.status !== "observed" || !(storageLifecycle.deleteRules >= 1)
-    || !Number.isSafeInteger(storageLifecycle.softDeleteSeconds) || storageLifecycle.softDeleteSeconds < 0) blockers.push("retention-unverified");
+  if (coordinatedRetention?.status !== "verified"
+    || !Number.isSafeInteger(storageLifecycle?.softDeleteSeconds) || storageLifecycle.softDeleteSeconds < 0) blockers.push("retention-unverified");
   return blockers;
 }
 

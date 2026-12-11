@@ -19,13 +19,15 @@ import {
   verifyRollbackFunctions,
 } from "./closed-backend.mjs";
 import { verifyGitStatus } from "./verify-release.mjs";
+import { inspectCoordinatedRetention } from "./check-beta-operations.mjs";
 
-const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --rollback-closed]";
+const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --retention-only | --rollback-closed]";
 
 // Dağıtım kiplerini kesin ve birbirini dışlayan biçimde ayrıştırır.
 export function parseDeployArgs(args) {
   if (args.length === 0) return { mode: "closed" };
   if (args.length === 1 && args[0] === "--diagnostic-only") return { mode: "diagnostic-only" };
+  if (args.length === 1 && args[0] === "--retention-only") return { mode: "retention-only" };
   if (args.length === 1 && args[0] === "--rollback-closed") return { mode: "rollback-closed" };
   throw new Error(usageMessage);
 }
@@ -80,13 +82,14 @@ export async function deployClosedFunctions(args, deps = {}) {
 
   const rollbackMode = mode === "rollback-closed";
   const diagnosticOnly = mode === "diagnostic-only";
+  const retentionOnly = mode === "retention-only";
   const plan = rollbackMode
     ? await inspectRollbackPreflight(root, planDeps)
     : await closedBackendPlan(["--live"], root, planDeps);
   const workerOrigin = rollbackMode
     ? plan.workerOrigin
     : inspectClosedEnvironment(readEnv(join(root, "functions", `.env.${project}`))).workerOrigin;
-  const targets = diagnosticOnly ? ["checkGemini"] : selectedFunctions;
+  const targets = diagnosticOnly ? ["checkGemini"] : retentionOnly ? ["createAnalysis", "deleteAnalysis", "cleanupBetaAnalyses"] : selectedFunctions;
   const only = targets.map(name => `functions:${name}`).join(",");
   const targetEnvContent = `INCAGEN_TABULAR_ANALYSIS_ENABLED=false\nINCAGEN_PYTHON_WORKER_URL=${workerOrigin}\nINCAGEN_BACKEND_RELEASE_SHA=${plan.commit}\n`;
 
@@ -100,7 +103,7 @@ export async function deployClosedFunctions(args, deps = {}) {
         deployError = error;
       }
     } else {
-      const archive = runExec("git", ["archive", "--format=tar", plan.commit, "--", "firebase.json", "functions", "firestore.rules", "storage.rules"], {
+      const archive = runExec("git", ["archive", "--format=tar", plan.commit, "--", "firebase.json", "functions", "firestore.rules", "firestore.indexes.json", "storage.rules"], {
         cwd: root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024,
       });
       runExec("tar", ["-x", "-C", work], { input: archive, stdio: ["pipe", "ignore", "ignore"] });
@@ -168,6 +171,12 @@ export async function deployClosedFunctions(args, deps = {}) {
     const released = await closedBackendPlan(["--live"], root, planDeps);
     assert.equal(released.commit, plan.commit);
     assert.equal(released.worker.digest, plan.worker.digest, "Functions dağıtımı sırasında worker image değişti.");
+    if (retentionOnly) {
+      assert.deepEqual(released.functions, plan.functions, "Saklama uçları dışında analiz uçları değişti.");
+      const retention = await inspectCoordinatedRetention(request, plan.commit);
+      assert.equal(retention.status, "verified", "Saklama zamanlayıcısı, indeks veya yayın SHA'sı doğrulanamadı.");
+      return { ...released, targets, retention };
+    }
     if (diagnosticOnly) {
       assert.deepEqual(released.functions, plan.functions, "Teşhis dışında canlı analiz uçları değişti.");
       const { state, serviceConfig: config } = await request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/checkGemini`);

@@ -73,6 +73,7 @@ export type NarrativeRejectionReason =
   | "invalid-structure"
   | "number-in-prose"
   | "unsupported-performance"
+  | "aggregation-mismatch"
   | "unsupported-completeness"
   | "ambiguous-measure"
   | "translated-worksheet"

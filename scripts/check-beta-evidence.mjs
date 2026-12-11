@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { writePrivateJson } from "./acceptance-resources.mjs";
 import { verifyAcceptanceEvidence, verifySyntheticRelease } from "./accept-tabular-cloud.mjs";
 import { cloudRequest } from "./closed-backend.mjs";
-import { inspectBetaOperations } from "./check-beta-operations.mjs";
+import { inspectBetaLaunchOperations } from "./check-beta-operations.mjs";
 import { draftLaunchDecision, inspectLaunchReadiness } from "./beta-launch-readiness.mjs";
 import { summarizeSingleRun, summarizeUsageAcceptance } from "./summarize-usage-acceptance.mjs";
 import { DEFAULT_SITE_URL } from "./verify-release.mjs";
@@ -69,7 +69,7 @@ export function inspectEvidence(directory, expectedCommit) {
     gates: {
       mechanical: { status: evidence.verified && commitMatched && evidence.mode === "full" ? "passed" : evidence.verified ? "partial" : "failed", commitMatched },
       humanReview: { status: humanGateStatus, approved: approvedReviews, pending: pendingReviews, rejected: rejectedReviews, total: reviews.length },
-      operations: { status: "manual-signoff-required", requiredChecks: ["cloud-monitoring-alerts", "retention-ttl-lifecycle", "cohort-approval"] },
+      operations: { status: "manual-signoff-required", requiredChecks: ["cloud-monitoring-alerts", "retention-deletion", "cohort-approval"] },
     },
     evidenceReady: blockers.length === 0,
     blockers,
@@ -78,7 +78,7 @@ export function inspectEvidence(directory, expectedCommit) {
 }
 
 // Canlı gözlem yalnız seçilen SHA'nın yerel kanıtı doğrulandıktan sonra okunur ve elle onay şartını kaldırmaz.
-export async function inspectCandidateOperations(directory, expectedCommit, readOperations = () => inspectBetaOperations(cloudRequest())) {
+export async function inspectCandidateOperations(directory, expectedCommit, readOperations = () => inspectBetaLaunchOperations(cloudRequest(), expectedCommit)) {
   if (typeof expectedCommit !== "string" || !fullCommit.test(expectedCommit)) throw new Error("Canlı gözlem için tam Git SHA gereklidir.");
   const report = inspectEvidence(directory, expectedCommit);
   if (!report.commitMatched) return { ...report, operationRead: "skipped-invalid-evidence" };
@@ -127,7 +127,7 @@ async function checkEvidence(args) {
   if (values.launch) {
     const launch = await inspectLaunchReadiness(values.input, report, {
       verifyRelease: commit => verifySyntheticRelease({ url: DEFAULT_SITE_URL }, commit),
-      readOperations: () => inspectBetaOperations(cloudRequest()),
+      readOperations: () => inspectBetaLaunchOperations(cloudRequest(), expectedCommit),
     });
     emit({ ...report, launch });
     return launch.status === "ready" ? 0 : 1;

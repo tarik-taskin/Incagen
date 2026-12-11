@@ -35,7 +35,9 @@ gcloud monitoring policies create \
 
 Firestore TTL ve Storage lifecycle bağımsız çalışır. `users/` veya `derived/` için genel yaş kuralı, Geçmiş’te hâlâ görünen raporun kaynağını silebilir. Mevcut `deleteAnalysis` akışı önce kaydı siliniyor durumuna getirir, bağlı dosyaları kaldırır ve kaydı en son siler. [Firestore TTL](https://docs.cloud.google.com/firestore/native/docs/ttl) · [Storage lifecycle](https://docs.cloud.google.com/storage/docs/lifecycle)
 
-Saklama süresi, kapsam ve rapor erişimi kapatıldıktan sonra yarım kalan silmenin nasıl sürdürüleceği onay kaydına girer. Önce sentetik kayıtla kaydın ve iki Storage yolunun birlikte silindiğini, aktif işin korunduğunu ve tekrarın güvenli olduğunu doğrulayın. TTL ve lifecycle ancak bu sıralamaya zarar vermeyen kayıt ve nesnelere uygulanabilir. Mevcut ürün kaynakları için uygulama komutu bu planda yoktur.
+Davetli erişimde oluşturulan ve yalnız CSV/XLSX içeren kayıtlar 30 günlük son kullanma tarihi alır. Önceden oluşturulmuş kayıtlar bu işareti almaz. Cloud Scheduler `cleanupBetaAnalyses` işlevini 15 dakikada bir çağırır. İşlev hazır Firestore `betaExpiresAt` koleksiyon grubu indeksinden vadesi gelen kayıtları seçer, etkin işleri korur ve `deleteAnalysis` ile aynı silme sırasını kullanır. İşlem yarıda kalırsa sonraki çalışma devam eder. Storage'ın yedi günlük soft-delete süresi ayrıca uygulanır.
+
+Önce sınırlı alan indeksini hazır edin. Kapalı adayda `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --retention-only` ile üç ilgili işlevi dağıtın. `acceptance:ops` üzerinden işin etkin, hedefinin kimlik doğrulamalı, indeksin hazır ve üç Functions ucunun aynı aday SHA’sında olduğunu doğrulayın. Ardından yalnız sentetik bir kaydın ve iki Storage yolunun planlanmış silmeyle birlikte kaldırıldığını onay kaydına bağlayın.
 
 ## 3. Kurulum Sonrası Doğrulama ve Acil Geri Kapatma
 

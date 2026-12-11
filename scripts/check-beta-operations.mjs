@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { cloudRequest, project } from "./closed-backend.mjs";
+import { cloudRequest, project, region, revisionScope } from "./closed-backend.mjs";
 
 const monitoring = `https://monitoring.googleapis.com/v3/projects/${project}`;
 const firestore = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/collectionGroups/-/fields?filter=ttlConfig%3A%2A`;
 const storage = `https://storage.googleapis.com/storage/v1/b/${project}.firebasestorage.app`;
+const expiryField = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/collectionGroups/analyses/fields/betaExpiresAt`;
+const cleanupJob = `https://cloudscheduler.googleapis.com/v1/${revisionScope}/jobs/firebase-schedule-cleanupBetaAnalyses-${region}`;
+const cleanupFunction = "cleanupBetaAnalyses";
 const monitoringPolicyFiles = {
   "timeout-alert": "ops/monitoring/analysis-timeout-alert.json",
   "model-rejection-alert": "ops/monitoring/model-rejection-alert.json",
@@ -57,6 +60,27 @@ async function observe(read) {
     const http = /^Google Cloud isteği reddedildi \(HTTP (\d{3})\)\.$/.exec(error?.message)?.[1];
     return { status: "unreadable", ...(http ? { httpStatus: Number(http) } : {}) };
   }
+}
+
+// Saklama kanıtı aynı adayın yazma ve silme uçları, özel zamanlayıcı hedefi ve hazır indeks ile sınırlıdır.
+export async function inspectCoordinatedRetention(request, expectedCommit) {
+  const [job, field, cleanup, create, remove] = await Promise.all([
+    request(cleanupJob), request(expiryField), ...[cleanupFunction, "createAnalysis", "deleteAnalysis"]
+      .map(name => request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/${name}`)),
+  ]);
+  const functions = [cleanup, create, remove];
+  const [commit] = functions.map(fn => fn?.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA);
+  const versionMatches = /^[a-f0-9]{40}$/.test(commit ?? "") && (expectedCommit === undefined || commit === expectedCommit)
+    && functions.every(fn => fn.state === "ACTIVE" && fn.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA === commit);
+  const target = job.httpTarget;
+  const endpoint = `https://${region}-${project}.cloudfunctions.net/${cleanupFunction}`;
+  const schedulerReady = job.state === "ENABLED" && job.schedule === "*/15 * * * *" && job.timeZone === "Etc/UTC"
+    && target?.httpMethod === "POST" && [endpoint, cleanup.serviceConfig?.uri].includes(target.uri)
+    && typeof target.uri === "string" && target.oidcToken?.serviceAccountEmail === cleanup.serviceConfig?.serviceAccountEmail
+    && typeof target.oidcToken?.serviceAccountEmail === "string";
+  const indexReady = field.indexConfig?.indexes?.some(index => index.state === "READY"
+    && index.queryScope === "COLLECTION_GROUP" && index.fields?.[0]?.fieldPath === "betaExpiresAt" && index.fields[0].order === "ASCENDING") === true;
+  return { status: versionMatches && schedulerReady && indexReady ? "verified" : "unverified", schedulerReady, indexReady, versionMatches };
 }
 
 // Monitoring, Firestore ve Storage sorguları yalnız metadata okur ve birbirinden bağımsız sonuç verir.
@@ -111,6 +135,14 @@ export async function inspectBetaOperations(request, { readTemplate = file => JS
   } };
 }
 
+// Aynı operasyon envanterine planlanmış silme durumunu ekler. Projede başka TTL kuralları adayın kanıtı sayılmaz.
+export async function inspectBetaLaunchOperations(request, expectedCommit) {
+  const [inventory, coordinatedRetention] = await Promise.all([
+    inspectBetaOperations(request), observe(() => inspectCoordinatedRetention(request, expectedCommit)),
+  ]);
+  return { ...inventory, checks: { ...inventory.checks, coordinatedRetention } };
+}
+
 // Davetli beta açılışı için eksik operasyon kurulum adımlarını salt okunur ve parametreli şablonlarla üretir.
 export function buildBetaOperationsSetupPlan() {
   const bucketName = `${project}.firebasestorage.app`;
@@ -159,7 +191,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("Kullanım: npm run acceptance:ops [-- --plan]");
     process.exitCode = 1;
   } else {
-    const result = await inspectBetaOperations(cloudRequest());
+    const result = await inspectBetaLaunchOperations(cloudRequest());
     console.log(JSON.stringify(result, null, 2));
     if (Object.values(result.checks).some(check => check.status === "unreadable")) process.exitCode = 1;
   }

@@ -5,10 +5,13 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { z } from "zod";
 import { createSchema, getQuotaDay, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationReview } from "./contracts";
 import { countDocumentCharacters, DocumentParseError, parseDocument } from "./parsing";
 import { AI_JOB_LIMITS } from "./analysis/tabular-contract";
+import { betaAnalysisExpiry, deleteExpiredBetaAnalyses, deleteOwnedAnalysis } from "./analysis/analysis-deletion";
+import { tabularAnalysisAccess } from "./analysis/tabular-rollout";
 import { hasActivePreparationLease, PREPARATION_LEASE_MS } from "./preparation-lease";
 
 initializeApp();
@@ -36,6 +39,8 @@ export const createAnalysis = onCall(options, async request => {
   const ref = db.doc(`users/${uid}/analyses/${input.requestId}`);
   const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const manifest = Object.fromEntries(input.files.map((file, i) => [`file-${i}`, file]));
+  const retainForBeta = request.auth?.token.incagenTabularBeta === true && tabularAnalysisAccess(true) === "available"
+    && input.files.every(file => /\.(csv|xlsx)$/i.test(file.name));
   await db.runTransaction(async tx => {
     const account = await tx.get(db.doc(`users/${uid}`));
     if (account.data()?.deletingAccount) throw new HttpsError("failed-precondition", "Hesap siliniyor.");
@@ -45,7 +50,9 @@ export const createAnalysis = onCall(options, async request => {
       if (existing.data()?.status === "deleting") throw new HttpsError("failed-precondition", "Analiz siliniyor.");
       return;
     }
-    tx.create(ref, { title: input.title, business: input.business, objective: input.objective, manifest, fingerprint, status: "uploading", attempts: 0, createdAt: Date.now(), updatedAt: Date.now() });
+    const now = Date.now();
+    tx.create(ref, { title: input.title, business: input.business, objective: input.objective, manifest, fingerprint,
+      status: "uploading", attempts: 0, createdAt: now, updatedAt: now, ...(retainForBeta ? { betaExpiresAt: betaAnalysisExpiry(now) } : {}) });
   });
   return { id: input.requestId, paths: Object.keys(manifest).map(key => `users/${uid}/analyses/${input.requestId}/${key}`) };
 });
@@ -180,29 +187,14 @@ export const deleteAnalysis = onCall(options, async request => {
   const uid = requireUser(request.auth?.uid);
   const parsed = idSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Geçersiz analiz kimliği.");
-  const ref = db.doc(`users/${uid}/analyses/${parsed.data.id}`);
-  const exists = await db.runTransaction(async tx => {
-    const account = await tx.get(db.doc(`users/${uid}`));
-    if (account.data()?.deletingAccount) throw new HttpsError("failed-precondition", "Hesap siliniyor.");
-    const snap = await tx.get(ref);
-    if (!snap.exists) return false;
-    const data = snap.data()!;
-    if (data.status === "processing" && Date.now() - data.updatedAt < PREPARATION_LEASE_MS) throw new HttpsError("failed-precondition", "İşlem sürerken silinemez.");
-    if (data.ai?.status === "running" && Date.now() - data.ai.startedAt < AI_JOB_LIMITS.leaseMs) throw new HttpsError("failed-precondition", "Analiz sürerken silinemez.");
-    if (data.status === "processing" && data.quotaDay) {
-      const quotaRef = db.doc(`users/${uid}/quotas/${data.quotaDay}`);
-      const quota = await tx.get(quotaRef);
-      tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
-    }
-    tx.update(ref, { status: "deleting", updatedAt: Date.now() });
-    return true;
-  });
-  if (exists) {
-    await bucket.deleteFiles({ prefix: `users/${uid}/analyses/${ref.id}/` });
-    await bucket.deleteFiles({ prefix: `derived/${uid}/analyses/${ref.id}/` });
-    await ref.delete();
-  }
+  await deleteOwnedAnalysis(uid, parsed.data.id);
   return { deleted: true };
+});
+
+// Davetli beta için süresi dolan kayıtları, analiz giriş kapısının durumundan bağımsız temizler.
+export const cleanupBetaAnalyses = onSchedule({ ...options, schedule: "*/15 * * * *", timeZone: "Etc/UTC",
+  maxInstances: 1, concurrency: 1 }, async () => {
+  await deleteExpiredBetaAnalyses();
 });
 
 // Yakın zamanda doğrulanmış hesap isteğinde yazmayı kilitler; verileri ve dosyaları temizleyip Auth hesabını en son siler.
