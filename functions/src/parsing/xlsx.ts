@@ -33,12 +33,13 @@ export async function parseXlsxDocument(input: ParserInput) {
   let totalRows = 0;
   let totalCells = 0;
   for (const worksheet of workbook.worksheets) {
-    const width = worksheet.actualColumnCount;
-    const height = worksheet.actualRowCount;
-    if (!width || !height) {
+    // Dolu hücre sayısı, boşluklardan sonraki fiziksel satır veya sütun konumunu vermez.
+    const width = worksheet.columnCount;
+    if (!width) {
       warnings.push(`${worksheet.name}: boş çalışma sayfası atlandı.`);
       continue;
     }
+    const height = worksheet.rowCount;
     if (width > PARSING_LIMITS.tableColumns) throw new DocumentParseError(`${worksheet.name}: Sütun sınırı aşıldı.`);
     totalRows += Math.max(0, height - 1);
     if (totalRows > PARSING_LIMITS.tableRows) throw new DocumentParseError("XLSX toplam satır sınırını aşıyor.");

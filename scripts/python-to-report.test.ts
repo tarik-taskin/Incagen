@@ -10,7 +10,7 @@ import { probeSyntheticTable, verifySyntheticLedger } from "../functions/src/ana
 import { trialFixtures, verifySyntheticCells } from "../functions/src/analysis/tabular-acceptance";
 import type { GeminiGenerate } from "../functions/src/analysis/gemini";
 import { workerResultSchema, type ResultLocale, type TableSelection, type WorkerResult } from "../functions/src/analysis/tabular-contract";
-import { parseCsvTablePreview } from "../functions/src/analysis/tabular-storage";
+import { buildAnalysisTables, parseCsvTablePreview } from "../functions/src/analysis/tabular-storage";
 import { parseDocument } from "../functions/src/parsing";
 import { AdaptiveReport } from "../src/features/reports/result-sections";
 import { reportNumber } from "../src/features/reports/report-format";
@@ -161,6 +161,44 @@ describe("gerçek Python hesaplayıcısından beş dilli üretim rapor biçimine
     const metric = worker.metrics.find(item => item.id === "aggregate")!;
     expect(metric.value).toBe(6);
     expect(collectPhysicalRows(metric.evidence, worker.document.sha256, null)).toEqual([3, 6]);
+  });
+
+  it("XLSX hazırlığı, önizleme ve Python boşluklardan sonraki ölçüm sütununda ve fiziksel satırlarda anlaşır", async () => {
+    const ExcelJS = createRequire(resolve("functions/package.json"))("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet("Excluded").addRows([["Service", "Amount"], ["Excluded", 999]]);
+    const sheet = workbook.addWorksheet("Services");
+    sheet.getCell("A1").value = "Service";
+    sheet.getCell("D1").value = "Amount";
+    sheet.getCell("A4").value = "Cloud";
+    sheet.getCell("D4").value = 10;
+    sheet.getCell("A7").value = "Consulting";
+    sheet.getCell("D7").value = 20;
+
+    const sourceId = "file-0", fileName = "sparse-services.xlsx";
+    const contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const data = Buffer.from(await workbook.xlsx.writeBuffer());
+    const parsed = await parseDocument({ sourceId, fileName, contentType, data });
+    const tables = await buildAnalysisTables([{
+      id: sourceId, name: fileName, size: data.length, declaredContentType: contentType, detectedMime: parsed.detectedMime,
+      sha256: parsed.sha256, category: parsed.category, chunkCount: parsed.chunks.length, characterCount: 0,
+      warnings: parsed.warnings, metadata: parsed.metadata,
+    }], async () => parsed);
+    const table = tables.find(entry => entry.sheet === "Services");
+    expect(table).toMatchObject({
+      columns: ["Service", "Sütun 2", "Sütun 3", "Amount"], rows: 6, nonEmptyRows: 2, sampleRowNumbering: "file-line",
+    });
+    expect(table?.sampleRows).toContainEqual({ row: 4, values: ["Cloud", null, null, 10] });
+
+    const selection = { sheet: "Services", valueColumn: 3, groupColumn: 0, aggregation: "sum", numberFormat: "plain", unit: "EUR" } as const;
+    const { status, body } = runPythonWorker(data, fileName, selection);
+    expect(status).toBe(0);
+    const worker = workerResultSchema.parse(body.result);
+    expect(worker.document.chunks[0].table?.columns).toEqual(table?.columns);
+    const metric = worker.metrics.find(item => item.id === "aggregate")!;
+    expect(metric.value).toBe(30);
+    expect(worker.document.sha256).toBe(parsed.sha256);
+    expect(collectPhysicalRows(metric.evidence, parsed.sha256, "Services")).toEqual([4, 7]);
   });
 
   it("CSV ve çok sayfalı XLSX vakalarını Python işçisi, createTabularPacket, interpretTable ve üretim biçimleyicisinden beş dilde geçirir", async () => {

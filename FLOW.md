@@ -93,6 +93,7 @@ Uygulamadaki Plan sekmesi aktif Free sınırlarını ve Premium için planlanan 
 - Dosya başına ayrı MB sınırı yoktur; tek dosya da analiz toplamına kadar çıkabilir. Analiz toplamı Free için 25 MB, gelecekteki Premium kapasitesi için 50 MB'dır. Analiz başına adet sınırı Free için 5, Premium için 10'dur. Premium yetkilendirmesi gelene kadar backend yalnız Free sınırını uygular.
 - Dosya adı, boyutu ve içerik türü değişmez manifestte tutulur. Storage yalnız manifestte bulunan ve manifestle tam eşleşen kaynağı kabul eder; backend ayrıca gerçek dosya imzasını doğrular.
 - Metin ve JSON UTF-8; tablolar satır/sütun; XLSX çalışma sayfası; PDF sayfa; PPTX slayt; görseller boyut konumuyla normalize edilir. DOCX okunabilir metne dönüştürülür.
+- XLSX hazırlığı çalışma sayfasının fiziksel satır ve sütun konumlarını korur. Aradaki boş hücreler önizlemede yerinde kalır. Satır, sütun ve hücre sınırları bu fiziksel kapsam üzerinden denetlenir.
 - Formüller ve makrolar çalıştırılmaz. Parolalı, bozuk, türü uyuşmayan, yol geçişli, aşırı genişleyen veya gömülü çalıştırılabilir nesne taşıyan dosyalar reddedilir.
 - Ayrıştırma sınırları: dosya başına 1 milyon metin karakteri, 50.000 tablo satırı, 200 sütun, 500.000 hücre, 50 XLSX sayfası, 250 PDF sayfası/slayt, 2.000 arşiv kaydı ve 40 MB açılmış arşiv boyutu. Görseller en fazla 40 milyon pikseldir.
 - Normalize içerik gzip JSON olarak kullanıcı okumasına kapalı `derived/{uid}/analyses/{id}` alanında tutulur. Firestore yalnız hash, gerçek MIME, kategori, konum/karakter sayıları ve uyarıları taşıyan özeti saklar.

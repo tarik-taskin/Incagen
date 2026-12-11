@@ -182,7 +182,13 @@ test("sağlayıcı bekleme süresinde deneme/kota tüketmez; süre dolunca yaln�
 test("XLSX çalışma sayfası seçimi ve satır ağırlıklı ortalama tam defterle eşleşir", { timeout: 90000 }, async () => {
   const ExcelJS = require("exceljs"), workbook = new ExcelJS.Workbook();
   workbook.addWorksheet("Out of scope").addRows([["Team", "Revenue"], ["Other", 999999]]);
-  workbook.addWorksheet("Services").addRows([["Team", "Revenue"], ["A", 10], ["A", 20], ["B", 90]]);
+  const services = workbook.addWorksheet("Services");
+  services.getCell("A1").value = "Team";
+  services.getCell("D1").value = "Revenue";
+  for (const [row, team, value] of [[2, "A", 10], [4, "A", 20], [6, "B", 90]]) {
+    services.getCell(row, 1).value = team;
+    services.getCell(row, 4).value = value;
+  }
   const body = Buffer.from(await workbook.xlsx.writeBuffer()), own = await client();
   let id;
   try {
@@ -192,15 +198,21 @@ test("XLSX çalışma sayfası seçimi ve satır ağırlıklı ortalama tam deft
     await own.call("prepareAnalysis", { id });
     const catalog = (await own.call("getAnalysisTables", { id })).data;
     assert.equal(catalog.tables.length, 2);
-    assert.equal(catalog.tables.find(table => table.sheet === "Services").rows, 3);
-    const input = { id, sourceId: "file-0", locale: "de", selection: { sheet: "Services", valueColumn: 1, groupColumn: 0, aggregation: "mean", numberFormat: "plain", unit: "EUR" } };
+    const table = catalog.tables.find(table => table.sheet === "Services");
+    assert.equal(table.rows, 5);
+    assert.equal(table.nonEmptyRows, 3);
+    assert.deepEqual(table.columns, ["Team", "Sütun 2", "Sütun 3", "Revenue"]);
+    assert.deepEqual(table.sampleRows.at(-1), { row: 6, values: ["B", null, null, 90] });
+    const input = { id, sourceId: "file-0", locale: "de", selection: { sheet: "Services", valueColumn: 3, groupColumn: 0, aggregation: "mean", numberFormat: "plain", unit: "EUR" } };
     assert.deepEqual((await own.call("startAnalysis", { ...input, checkOnly: true })).data,
       { id, status: "available", checkOnly: true });
     await assert.rejects(own.call("startAnalysis", { ...input, selection: { ...input.selection, sheet: null }, checkOnly: true }),
       error => error.code === "functions/failed-precondition" && error.details?.analysisFailure === "invalid-data");
     await own.call("startAnalysis", input);
     const artifact = (await own.call("getAnalysisResult", { id })).data;
-    assert.equal(artifact.result.metrics.find(metric => metric.id === "aggregate").value, 40);
+    const aggregate = artifact.result.metrics.find(metric => metric.id === "aggregate");
+    assert.equal(aggregate.value, 40);
+    assert.deepEqual(aggregate.evidence.map(entry => entry.locator.rowStart), [2, 4, 6]);
     assert.deepEqual(artifact.result.datasets[0].points.map(point => [point.label, point.value]), [["B", 90], ["A", 15]]);
     assert.equal(artifact.scope.rows, 3);
     assert.ok(artifact.sources[0].chunks.every(chunk => chunk.locator.sheet === "Services"));
