@@ -109,7 +109,6 @@ export async function deleteExpiredBetaAnalyses(
 
   let scanned = 0;
   let deleted = 0;
-  let skipped = 0;
   let failures = 0;
   let cursor: unknown = null;
 
@@ -121,12 +120,10 @@ export async function deleteExpiredBetaAnalyses(
       if (deleted >= pageSize) break;
       const owner = docSnap.ref.parent.parent;
       if (!owner || owner.parent.path !== "users") {
-        skipped += 1;
         continue;
       }
       try {
         if (await deleteOne(owner.id, docSnap.id, deadline)) deleted += 1;
-        else skipped += 1;
       } catch (error) {
         failures += 1;
         logWarn("beta-retention-cleanup-failed", { reason: retentionFailureCode(error) });
