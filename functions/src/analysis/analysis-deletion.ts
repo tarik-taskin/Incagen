@@ -1,5 +1,6 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import { warn } from "firebase-functions/logger";
 import { HttpsError } from "firebase-functions/v2/https";
 import { randomUUID } from "node:crypto";
 import { PREPARATION_LEASE_MS } from "../preparation-lease";
@@ -7,6 +8,21 @@ import { AI_JOB_LIMITS } from "./tabular-contract";
 
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 const deletionLeaseMs = 10 * 60_000;
+export const RETENTION_BATCH_SIZE = 25;
+export const RETENTION_MAX_PAGES = 4;
+
+// Planlı temizlik hatalarından yalnızca PII içermeyen sınırlı neden kodu üretir.
+export function retentionFailureCode(error: unknown): "storage-error" | "firestore-error" | "unknown-error" {
+  const code = String((error as { code?: unknown })?.code ?? "").toLowerCase();
+  const message = String((error as { message?: unknown })?.message ?? "").toLowerCase();
+  if (code.includes("storage") || code === "403" || code === "404" || message.includes("bucket") || message.includes("storage")) {
+    return "storage-error";
+  }
+  if (code.includes("firestore") || code.includes("aborted") || code.includes("unavailable") || code.includes("deadline")) {
+    return "firestore-error";
+  }
+  return "unknown-error";
+}
 
 // Süre, davetli modda oluşturulan tablo kaydının oluşturulma anından başlar.
 export function betaAnalysisExpiry(createdAt: number) {
@@ -65,18 +81,61 @@ export async function deleteOwnedAnalysis(uid: string, id: string, expiredAsOf?:
   return true;
 }
 
-// Süresi dolan işaretli kayıtları sınırlı gruplarla yönetir. Yarım kalan kayıt bir sonraki çalışmaya kalır.
-export async function deleteExpiredBetaAnalyses(now = Date.now()) {
+// Süresi dolan işaretli kayıtları sınırlı sayfalarla tarar; aktif lease veya hatalı kayıt sonrakileri aç bırakmaz.
+export async function deleteExpiredBetaAnalyses(
+  now = Date.now(),
+  deps: {
+    pageSize?: number;
+    maxPages?: number;
+    deleteOne?: (uid: string, id: string, deadline: Timestamp) => Promise<boolean>;
+    logWarn?: (event: string, payload: Record<string, unknown>) => void;
+    fetchPage?: (deadline: Timestamp, limit: number, cursor: unknown) => Promise<{ docs: Array<{ id: string; ref: { parent: { parent: { id: string; parent: { path: string } } | null } } }> }>;
+  } = {},
+) {
   const deadline = Timestamp.fromMillis(now);
-  const expired = await getFirestore().collectionGroup("analyses").where("betaExpiresAt", "<=", deadline).limit(25).get();
+  const pageSize = deps.pageSize ?? RETENTION_BATCH_SIZE;
+  const maxPages = deps.maxPages ?? RETENTION_MAX_PAGES;
+  const deleteOne = deps.deleteOne ?? deleteOwnedAnalysis;
+  const logWarn = deps.logWarn ?? warn;
+  const fetchPage = deps.fetchPage ?? (async (limitDeadline, limit, cursor) => {
+    let query = getFirestore()
+      .collectionGroup("analyses")
+      .where("betaExpiresAt", "<=", limitDeadline)
+      .orderBy("betaExpiresAt", "asc")
+      .limit(limit);
+    if (cursor) query = query.startAfter(cursor);
+    return query.get();
+  });
+
+  let scanned = 0;
   let deleted = 0;
+  let skipped = 0;
   let failures = 0;
-  for (const { id, ref } of expired.docs) {
-    const owner = ref.parent.parent;
-    if (!owner || owner.parent.path !== "users") continue;
-    try { if (await deleteOwnedAnalysis(owner.id, id, deadline)) deleted++; }
-    catch { failures++; }
+  let cursor: unknown = null;
+
+  for (let page = 0; page < maxPages && deleted < pageSize; page += 1) {
+    const batch = await fetchPage(deadline, pageSize, cursor);
+    if (!batch.docs.length) break;
+    scanned += batch.docs.length;
+    for (const docSnap of batch.docs) {
+      if (deleted >= pageSize) break;
+      const owner = docSnap.ref.parent.parent;
+      if (!owner || owner.parent.path !== "users") {
+        skipped += 1;
+        continue;
+      }
+      try {
+        if (await deleteOne(owner.id, docSnap.id, deadline)) deleted += 1;
+        else skipped += 1;
+      } catch (error) {
+        failures += 1;
+        logWarn("beta-retention-cleanup-failed", { reason: retentionFailureCode(error) });
+      }
+    }
+    if (batch.docs.length < pageSize) break;
+    cursor = batch.docs[batch.docs.length - 1];
   }
+
   if (failures) throw new Error(`Beta cleanup needs a retry for ${failures} analyses.`);
-  return { expired: expired.size, deleted };
+  return { expired: scanned, deleted };
 }
