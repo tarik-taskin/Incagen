@@ -163,3 +163,47 @@ test("enforces exact commit SHA in closed mode when requested and parses CLI fla
     /HEAD/
   );
 });
+
+test("diagnoses backend/frontend release drift and verifies 5-endpoint invite-beta targets", async () => {
+  const { diagnoseReleaseDrift, inviteBetaFunctions, verifyInviteBetaFunctions } = await import("./closed-backend.mjs");
+  const shaA = "a".repeat(40);
+  const shaB = "b".repeat(40);
+  assert.deepEqual(inviteBetaFunctions, ["createAnalysis", ...selectedFunctions]);
+
+  assert.deepEqual(diagnoseReleaseDrift({
+    backendCommit: shaA,
+    backendAnalysisEnabled: true,
+    frontendCommit: shaA,
+    frontendTabularEnabled: true,
+    frontendDirty: false,
+  }), { aligned: true, issues: [], recommendedAction: "none" });
+
+  const mismatch = diagnoseReleaseDrift({
+    backendCommit: shaA,
+    backendAnalysisEnabled: true,
+    frontendCommit: shaB,
+    frontendTabularEnabled: false,
+    frontendDirty: true,
+  });
+  assert.equal(mismatch.aligned, false);
+  assert.deepEqual(mismatch.issues, ["commit-mismatch", "backend-open-frontend-closed", "dirty-frontend-build"]);
+  assert.equal(mismatch.recommendedAction, "redeploy-frontend-or-rollback-backend");
+
+  const inviteRecords = inviteBetaFunctions.map(name => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-13T00:00:00Z",
+    serviceConfig: {
+      revision: `${name}-009`,
+      serviceAccountEmail: callerIdentity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: "true",
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: shaA,
+      },
+    },
+  }));
+  assert.equal(verifyInviteBetaFunctions(inviteRecords, origin, { expectedCommit: shaA }).length, 5);
+  inviteRecords[0].serviceConfig.environmentVariables.INCAGEN_TABULAR_ANALYSIS_ENABLED = "false";
+  assert.throws(() => verifyInviteBetaFunctions(inviteRecords, origin, { expectedCommit: shaA }), /createAnalysis/);
+});

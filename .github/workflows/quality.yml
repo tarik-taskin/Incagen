@@ -26,7 +26,23 @@ jobs:
       - uses: ./.github/actions/quality-runtime
 
       - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high && npm --prefix functions audit --omit=dev --audit-level=high
+        id: audit
+        run: |
+          audit_log="$(mktemp)"
+          set +e
+          (npm audit --omit=dev --audit-level=high && npm --prefix functions audit --omit=dev --audit-level=high) >"$audit_log" 2>&1
+          status=$?
+          set -e
+          cat "$audit_log"
+          if [[ $status -ne 0 ]]; then
+            if grep -Eqi "audit endpoint returned an error|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|socket hang up|50[234]" "$audit_log"; then
+              echo "reason=audit_registry_outage" >> "$GITHUB_OUTPUT"
+            else
+              echo "reason=audit_vulnerability" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          rm -f "$audit_log"
+          exit $status
 
       - name: Run lint
         id: lint
@@ -51,16 +67,21 @@ jobs:
       - name: Record the first failed core check
         if: ${{ !cancelled() && failure() }}
         env:
+          AUDIT: ${{ steps.audit.outcome }}
+          AUDIT_REASON: ${{ steps.audit.outputs.reason }}
           LINT: ${{ steps.lint.outcome }}
           UNIT_TESTS: ${{ steps.unit_tests.outcome }}
           PYTHON_TESTS: ${{ steps.python_tests.outcome }}
           BUILD: ${{ steps.build.outcome }}
           INTEGRATION: ${{ steps.integration_tests.outcome }}
         run: |
-          failed_step=setup_or_audit
-          for outcome in "lint:$LINT" "unit_tests:$UNIT_TESTS" "python_tests:$PYTHON_TESTS" "build:$BUILD" "integration_tests:$INTEGRATION"; do
+          failed_step=setup
+          for outcome in "audit:$AUDIT" "lint:$LINT" "unit_tests:$UNIT_TESTS" "python_tests:$PYTHON_TESTS" "build:$BUILD" "integration_tests:$INTEGRATION"; do
             if [[ "${outcome#*:}" == failure ]]; then
               failed_step="${outcome%%:*}"
+              if [[ "$failed_step" == "audit" && -n "$AUDIT_REASON" ]]; then
+                failed_step="$AUDIT_REASON"
+              fi
               break
             fi
           done

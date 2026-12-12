@@ -7,12 +7,27 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-13 — Furkan / Antigravity: TASK-0035, ilk davetli ürün kabulü, sertleştirme ve davetli üretim teslimi (220 görev)
+
+- [~] Sahip: Furkan — **A · 001–020 · İlk davetli ürün kabulü** (`TASK-0013` davetli beta ürün kabulüne bağlı). `001–004` ve `006–007` doğrulandı (`3a7c812` dört dal/canlı Netlify/8 Functions/worker/Scheduler eşli, etkin davetli `1`, kota `0/12` sağlayıcı ve `0/2` kullanıcı, bağımsız cevap anahtarlı sentetik CSV ve iki sayfalı XLSX hazır); `005` tarayıcı giriş ekranı kullanıcı oturumunu bekliyor (`008–020` oturum sonrası).
+- [x] Sahip: Furkan — **B · 021–040 · Rapor yenileme ve gezinme.** Eşzamanlı sonuç isteği birleştiricisi (`analysis-result-loader.ts`), paralel `LiveAnalysisReport` ön-yüklemesi, Firestore snapshot gecikme koruması, `artifactAttempt` oturum ayrımı, `useAnalysis`/`useAnalyses` kullanıcı ve kayıt izolasyonu ile `unavailable`/`not-found`/`permission-denied` ayrımı eklendi; `36/36` birim testi ve izole masaüstü/mobil `16/16` `tabular-analysis.spec.ts` (soğuk yenileme, iki sekmede sıfır ek başlangıç ve diğer sekmeden silme dahil) geçti.
+- [x] Sahip: Furkan — **C · 041–060 · İş kabulü, kota ve durum.** Mevcut yaşam döngüsü, lease, kota ve sağlayıcı sözleşmeleri doğrulandı; sabit saatli İstanbul/Pasifik + DST takvim geçişleri ve eski sayaç geçişi (`provider-calendar.test.ts`, 3/3) ile 374 Functions birim testi ve 21 Firebase entegrasyon testiyle kanıtlandı.
+- [x] Sahip: Furkan — **D · 061–080 · CSV/XLSX dosya ve kaynak doğruluğu.** 225’li çok dilli cevap anahtarı matrisi (5 dil × 5 düzen × 3 biçim × 3 işlem) ile Unicode rakam/eksi işareti/negatif sıfır, rakam grup etiketleri, eşitlik kararlı sırası, boş ilk sütun/uzak ölçüm sütunu, gizli/benzer Unicode sayfa ve bozuk XLSX vakaları kalıcı `python/tests/test_ledger_matrix.py` içine taşındı (`286/286` pytest + `10/10` Python-rapor geçti).
+- [x] Sahip: Furkan — **E · 081–100 · Beş dilde anlatı ve rapor ürünü.** Beş dilli anlatı, kaynak/satır bağı, dinamik metrik tablosu, CSV/Markdown dışa aktarma, 320 px RTL ve koyu/açık/azaltılmış hareket davranışı `tabular-result.test.ts` (`108/108`), `python-to-report.test.ts` (`10/10`), `reference.test.ts` (`8/8`) ve `16/16` masaüstü/mobil tarayıcı kabulüyle doğrulandı.
+- [x] Sahip: Furkan — **F · 101–120 · 30 günlük yaşam döngüsü ve silme.** `deleteExpiredBetaAnalyses` 25-kayıt açlık (starvation) riskine karşı `orderBy("betaExpiresAt", "asc")` + sınırlı sayfa imleci (`RETENTION_BATCH_SIZE=25`, `RETENTION_MAX_PAGES=4`) ve PII’siz hata kodlarıyla (`beta-retention-cleanup-failed`) sertleştirildi (`analysis-deletion.test.ts`, 3/3); canlı `coordinatedRetention: verified`, `FLOW.md` ve `ops/README.md` 30 gün / 7 gün soft-delete eşliği doğrulandı.
+- [x] Sahip: Furkan — **G · 121–140 · Davet erişimi ve tekrarlanabilir dağıtım.** `deploy-closed-functions.mjs` ve `closed-backend.mjs` içine salt okunur `--invite-beta --plan`, `createAnalysis` dahil 5 uçlu `--invite-beta` (onaylı karar/önceki yayın SHA kanıtı, `checkGemini` değişmezliği, kısmi hata `deploySummary`), 5 uçlu `--rollback-closed` ve `diagnoseReleaseDrift` eklendi (`137/137` betik testi + `docs/DEVELOPMENT.md`).
+- [x] Sahip: Furkan — **H · 141–160 · Kullanıcı akışı, erişilebilirlik ve hız.** `npm run lint` (`0` hata), başlangıç JS paketi `316.335` gzip bayt (`<= 409.600`), rapor rotası lazy chunk ölçüleri, 5 dil/RTL/tema/a11y ve `16/16` masaüstü/mobil tablo E2E kabulü doğrulandı.
+- [x] Sahip: Furkan — **I · 161–180 · İşletim kanıtı ve üretim güvenilirliği.** Canlı salt okunur envanterde `3/3` etkin Monitoring politikası, `1/1` etkin kanal, `verified` Scheduler + `betaExpiresAt` indeksi ve `604.800s` soft-delete doğrulandı; kök `0`, `functions/` `0` yüksek/kritik (`5` orta `exceljs` alt bağımlılığı) audit doğrulandı; `.github/workflows/quality.yml` registry kesintisini gerçek audit bulgusundan ayırır.
+- [x] Sahip: Furkan — **J · 181–200 · Yerel OCR ve kaynaklı karma belge özeti.** macOS Apple Vision `ocr:benchmark` (`ocr-v1` 4/4 + 2/2, `ocr-v2` 5/5 + 2/2, `CER=0`, `WER=0`, `provenance.valid: true`, `.incagen-local/task-0035/ocr-macos-benchmark.json`), `integration/local-summary.test.mjs` ve üretim derlemesinde `0` yerel OCR sızıntısı doğrulandı.
+- [~] Sahip: Furkan — **K · 201–220 · Commit, GitHub, canlı yayın ve devir.**
+
 ### 2026-12-11 — Furkan / Codex: TASK-0013, davetli CSV/XLSX beta açılışı
 
 - [x] Sahip: Furkan — `5b5d9ee` adayının beş canlı raporunun sayılarını ve kaynaklarını doğrula. İngilizce XLSX açıklamasındaki ortalama/toplam çelişkisi, regresyon testi ve anlatım denetimiyle düzeltildi.
 - [x] Sahip: Furkan — Üç canlı uyarı koşulunu ekip kanalına bağla ve canlı sentetik CSV’de ham kaynak, türetilmiş dosya ve Firestore kaydının birlikte silinmesini doğrula. Tekrar ve hesap temizliği geçti. Bildirim teslimi ayrı açılış kanıtı olarak izlenir.
-- [~] Sahip: Furkan — 30 günlük saklamayı yalnız yeni beta tablolarına uygula, planlı temizliği sentetik canlı kayıtla ve aynı yayın SHA’sıyla doğrula.
-- [~] Sahip: Furkan — İlk tek hesap ve mevcut 2/12 kotası belirlendi. Güncel beş raporun insan onayı, bildirim teslimi, davetli/davetsiz kabulü ve geri kapatma tamamlanınca sınırlı beta açılır.
+- [x] Sahip: Furkan — 30 günlük saklamayı yalnız yeni beta tablolarına uygula, planlı temizliği sentetik canlı kayıtla ve aynı yayın SHA’sıyla doğrula (`3a7c812`, `scheduled-retention-evidence.json`).
+- [x] Sahip: Furkan — İlk tek hesap ve mevcut 2/12 kotası belirlendi; beş rapor insan onayı, bildirim teslimi, davetli/davetsiz kabulü ve davetli açılış (`3a7c812`, Netlify `6b1c5ade7dfe5bb882aa023a`, 1 etkin davetli) tamamlandı.
+- [~] Sahip: Furkan — İlk davetli hesabıyla gerçek üretim akışında CSV ve XLSX ürün kabulü (`TASK-0035 / A · 001–020`).
 
 ### 2026-12-10 — Furkan / Codex: TASK-0034, beş dil kapsamı ve kaynaklı özet bütünlüğü
 

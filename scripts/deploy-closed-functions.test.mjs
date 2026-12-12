@@ -3,12 +3,14 @@ import test from "node:test";
 import {
   callerIdentity,
   imageName,
+  inviteBetaFunctions,
   revisionScope,
   selectedFunctions,
+  siteUrl,
   workerIdentity,
   workerResource,
 } from "./closed-backend.mjs";
-import { deployClosedFunctions, parseDeployArgs } from "./deploy-closed-functions.mjs";
+import { deployClosedFunctions, parseDeployArgs, validateInviteReleaseEvidence } from "./deploy-closed-functions.mjs";
 
 const origin = "https://worker-example.run.app";
 const digest = "sha256:" + "a".repeat(64);
@@ -325,4 +327,142 @@ test("preserves endpoint rollbackSummary and unreadable status when Cloud Run wo
       ["getAnalysisResult", "analysis-still-open"],
     ],
   );
+});
+
+test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evidence guard, partial failure summary, and 5-endpoint rollback", async () => {
+  assert.deepEqual(parseDeployArgs(["--invite-beta"]), { mode: "invite-beta", planOnly: false });
+  assert.deepEqual(parseDeployArgs(["--invite-beta", "--plan"]), { mode: "invite-beta", planOnly: true });
+  assert.deepEqual(parseDeployArgs(["--invite-beta", "--plan", "--evidence", "ev.json"]), {
+    mode: "invite-beta",
+    planOnly: true,
+    evidencePath: "ev.json",
+  });
+
+  // 139: Yanlış SHA veya eksik karar reddedilir; önceki davetli yayın kanıtı ayrı tanınır (125).
+  assert.throws(() => validateInviteReleaseEvidence({ commit: prevSha, decision: "approve" }, headSha), /SHA/);
+  assert.throws(() => validateInviteReleaseEvidence({ commit: headSha, decision: "reject" }, headSha), /onaylı ürün kararı/);
+  assert.equal(validateInviteReleaseEvidence({ commit: headSha, beta: "invite-only", deployId: "6b1c5ade" }, headSha).kind, "prior-invite-release");
+  assert.equal(validateInviteReleaseEvidence({ commit: headSha, decision: "approve" }, headSha).kind, "approved-decision");
+
+  const makeInviteRecords = states => inviteBetaFunctions.map((name, index) => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-13T00:00:00Z",
+    serviceConfig: {
+      revision: `${name}-010`,
+      serviceAccountEmail: callerIdentity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: String(states[index].enabled),
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: states[index].sha,
+      },
+    },
+  }));
+
+  let currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  let diagEnabled = false;
+  let diagRev = "checkgemini-00030-hav";
+  let deployCalls = 0;
+  let capturedDeploy;
+
+  const request = async url => {
+    if (url.endsWith(":getIamPolicy") && url.includes("cloudresourcemanager")) return projectPolicy;
+    if (url.endsWith(":getIamPolicy")) return servicePolicy;
+    if (url.includes("/services/")) return makeWorker();
+    if (url.endsWith("/functions/checkGemini")) {
+      const rec = makeDiagnosticRecord(prevSha, diagEnabled);
+      rec.serviceConfig.revision = diagRev;
+      return rec;
+    }
+    const idx = inviteBetaFunctions.findIndex(name => url.endsWith(`/functions/${name}`));
+    if (idx >= 0) return currentInviteRecords[idx];
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const commonDeps = {
+    verifyGit: () => ({ commit: headSha }),
+    readEnvFile: () => closedEnv,
+    hasSharedEnv: () => false,
+    request,
+    readEvidenceFile: () => JSON.stringify({ commit: headSha, beta: "invite-only", deployId: "6b1c5ade7dfe5bb882aa023a" }),
+  };
+
+  // 122: Salt okunur --plan hiçbir mutasyon yapmadan hedef SHA, site, worker ve 5 ucu döndürür.
+  const plan = await deployClosedFunctions(["--invite-beta", "--plan", "--evidence", "invite.json"], {
+    ...commonDeps,
+    env: {},
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  });
+  assert.equal(deployCalls, 0);
+  assert.equal(plan.planOnly, true);
+  assert.equal(plan.commit, headSha);
+  assert.equal(plan.site, siteUrl);
+  assert.deepEqual(plan.targets, inviteBetaFunctions);
+  assert.equal(plan.evidence.kind, "prior-invite-release");
+
+  // 128: Ortak .env çelişkisi işlem başlamadan reddedilir.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--plan"], {
+    ...commonDeps,
+    hasSharedEnv: () => true,
+    readEnvFile: p => p.endsWith("/.env") ? "INCAGEN_TABULAR_ANALYSIS_ENABLED=false\n" : closedEnv,
+  }), /Ortak Functions ortamı/);
+
+  // 126 & 127: Açık onaylı --invite-beta 5 ucu birlikte dağıtır ve checkGemini değişmezliğini doğrular.
+  const deployed = await deployClosedFunctions(["--invite-beta", "--evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async info => {
+      deployCalls += 1;
+      capturedDeploy = info;
+      currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: headSha })));
+    },
+  });
+  assert.equal(deployCalls, 1);
+  assert.equal(deployed.analysisEnabled, true);
+  assert.equal(deployed.commitMatched, true);
+  assert.equal(deployed.diagnosticUnchanged, true);
+  assert.deepEqual(capturedDeploy.targets, inviteBetaFunctions);
+  assert.match(capturedDeploy.targetEnvContent, /^INCAGEN_TABULAR_ANALYSIS_ENABLED=true\n/m);
+
+  // 130: Kısmi başarısızlıkta önceki/sonraki durum ve rollbackCommand okunabilir döner.
+  let partialErr;
+  try {
+    await deployClosedFunctions(["--invite-beta"], {
+      ...commonDeps,
+      env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+      prepareAndDeploy: async () => {
+        deployCalls += 1;
+        currentInviteRecords = makeInviteRecords([
+          { enabled: true, sha: headSha },
+          { enabled: true, sha: headSha },
+          { enabled: false, sha: prevSha },
+          { enabled: true, sha: prevSha },
+          { enabled: true, sha: headSha },
+        ]);
+        throw new Error("Simulated partial invite deploy failure");
+      },
+    });
+  } catch (err) {
+    partialErr = err;
+  }
+  assert.ok(partialErr?.deploySummary);
+  assert.equal(partialErr.deploySummary.rollbackCommand, "INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed");
+  assert.deepEqual(partialErr.deploySummary.pendingEndpoints.map(e => [e.name, e.reason]), [
+    ["startAnalysis", "analysis-still-closed"],
+    ["getAnalysisTables", "commit-mismatch"],
+  ]);
+
+  // 132: --rollback-closed açık olan createAnalysis ucunu da dört analiz ucuyla birlikte kapatır.
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: headSha })));
+  const rollback = await deployClosedFunctions(["--rollback-closed"], {
+    ...commonDeps,
+    env: { INCAGEN_CLOSED_FUNCTIONS_DEPLOY: "1" },
+    prepareAndDeploy: async info => {
+      capturedDeploy = info;
+      currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: false, sha: headSha })));
+    },
+  });
+  assert.equal(rollback.allClosed, true);
+  assert.deepEqual(capturedDeploy.targets, inviteBetaFunctions);
+  assert.equal(rollback.closedEndpoints.length, 5);
 });

@@ -16,6 +16,8 @@ export const workerResource = `${revisionScope}/services/${workerName}`;
 export const workerUrl = `https://run.googleapis.com/v2/${workerResource}`;
 export const imageName = `${region}-docker.pkg.dev/${project}/incagen-analysis/extract`;
 export const selectedFunctions = ["prepareAnalysis", "startAnalysis", "getAnalysisTables", "getAnalysisResult"];
+export const inviteBetaFunctions = ["createAnalysis", ...selectedFunctions];
+export const siteUrl = "https://incagen.netlify.app";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const publicMembers = new Set(["allUsers", "allAuthenticatedUsers"]);
 
@@ -102,9 +104,9 @@ export async function inspectWorker(request) {
   return { service, report: verifyWorker(service, servicePolicy, projectPolicy) };
 }
 
-// Fonksiyon başına yalnız sürüm ve kapalı politika kanıtı döndürür. Ortam değerlerini dışarı vermez.
-export function verifyClosedFunctions(records, workerOrigin, { inviteBeta = false, expectedCommit } = {}) {
-  return selectedFunctions.map(name => {
+// Fonksiyon başına yalnız sürüm ve kapalı/davetli politika kanıtı döndürür. Ortam değerlerini dışarı vermez.
+export function verifyClosedFunctions(records, workerOrigin, { inviteBeta = false, expectedCommit, targetFunctions = selectedFunctions } = {}) {
+  return targetFunctions.map(name => {
     const record = records.find(value => value.name === `${revisionScope}/functions/${name}`);
     const config = record?.serviceConfig;
     const env = config?.environmentVariables;
@@ -121,9 +123,48 @@ export function verifyClosedFunctions(records, workerOrigin, { inviteBeta = fals
   });
 }
 
-// Yalnız açık geri kapatma geçişinde dört bilinen ucun kimliğini ve worker bağını doğrulayıp açık/kapalı karışık bayrağı okur.
-export function verifyRollbackFunctions(records, workerOrigin) {
-  return selectedFunctions.map(name => {
+// Davetli üretimde createAnalysis ve dört analiz ucunun aynı SHA ve açık bayrakla çalıştığını doğrular.
+export function verifyInviteBetaFunctions(records, workerOrigin, { expectedCommit } = {}) {
+  return verifyClosedFunctions(records, workerOrigin, {
+    inviteBeta: true,
+    expectedCommit,
+    targetFunctions: inviteBetaFunctions,
+  });
+}
+
+// Firebase backend ile Netlify ön yüz manifesti arasındaki SHA, bayrak ve kirli paket uyumsuzluğunu teşhis eder.
+export function diagnoseReleaseDrift({
+  backendCommit,
+  backendAnalysisEnabled,
+  frontendCommit,
+  frontendTabularEnabled,
+  frontendDirty = false,
+}) {
+  const issues = [];
+  if (!commitPattern.test(backendCommit ?? "")) issues.push("invalid-backend-commit");
+  if (!commitPattern.test(frontendCommit ?? "")) issues.push("invalid-frontend-commit");
+  if (commitPattern.test(backendCommit ?? "") && commitPattern.test(frontendCommit ?? "") && backendCommit !== frontendCommit) {
+    issues.push("commit-mismatch");
+  }
+  if (typeof backendAnalysisEnabled !== "boolean" || typeof frontendTabularEnabled !== "boolean") {
+    issues.push("invalid-flag-state");
+  } else if (backendAnalysisEnabled !== frontendTabularEnabled) {
+    issues.push(backendAnalysisEnabled ? "backend-open-frontend-closed" : "frontend-open-backend-closed");
+  }
+  if (frontendDirty === true) issues.push("dirty-frontend-build");
+  return {
+    aligned: issues.length === 0,
+    issues,
+    recommendedAction: issues.length === 0 ? "none"
+      : issues.includes("frontend-open-backend-closed") ? "redeploy-frontend-or-rollback"
+        : issues.includes("backend-open-frontend-closed") ? "redeploy-frontend-or-rollback-backend"
+          : "align-release-sha",
+  };
+}
+
+// Yalnız açık geri kapatma geçişinde bilinen uçların kimliğini ve worker bağını doğrulayıp açık/kapalı karışık bayrağı okur.
+export function verifyRollbackFunctions(records, workerOrigin, targetFunctions = selectedFunctions) {
+  return targetFunctions.map(name => {
     const record = records.find(value => value.name === `${revisionScope}/functions/${name}`);
     const config = record?.serviceConfig;
     const env = config?.environmentVariables;
@@ -140,11 +181,11 @@ export function verifyRollbackFunctions(records, workerOrigin) {
   });
 }
 
-// Geri kapatma sonrası dört analiz ucunun hangilerinin kapalı ve beklenen SHA'da olduğunu sır sızdırmadan özetler.
-export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, unreadableNames = new Set()) {
+// Geri kapatma veya dağıtım sonrası uçların beklenen bayrak ve SHA'da olduğunu sır sızdırmadan özetler.
+export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, unreadableNames = new Set(), { targetFunctions = selectedFunctions, expectedEnabled = false } = {}) {
   const closedEndpoints = [];
   const pendingEndpoints = [];
-  for (const name of selectedFunctions) {
+  for (const name of targetFunctions) {
     if (unreadableNames.has(name)) {
       pendingEndpoints.push({ name, revision: null, releaseCommit: null, analysisEnabled: null, reason: "endpoint-read-failed" });
       continue;
@@ -161,15 +202,15 @@ export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, u
       && !Object.hasOwn(env, "GEMINI_API_KEY") && !config?.secretEnvironmentVariables?.some(secret => secret.key === "GEMINI_API_KEY")
       && config?.serviceAccountEmail === callerIdentity;
     const entry = { name, revision: config?.revision ?? null, releaseCommit, analysisEnabled };
-    if (validIdentity && analysisEnabled === false && releaseCommit === expectedCommit) {
+    if (validIdentity && analysisEnabled === expectedEnabled && releaseCommit === expectedCommit) {
       closedEndpoints.push(entry);
     } else {
       const reason = !record ? "missing-endpoint" : !validIdentity ? "invalid-configuration"
-        : analysisEnabled !== false ? "analysis-still-open" : "commit-mismatch";
+        : analysisEnabled !== expectedEnabled ? (expectedEnabled ? "analysis-still-closed" : "analysis-still-open") : "commit-mismatch";
       pendingEndpoints.push({ ...entry, reason });
     }
   }
-  return { allClosed: pendingEndpoints.length === 0 && closedEndpoints.length === selectedFunctions.length, closedEndpoints, pendingEndpoints };
+  return { allClosed: pendingEndpoints.length === 0 && closedEndpoints.length === targetFunctions.length, closedEndpoints, pendingEndpoints };
 }
 
 const commitPattern = /^[a-f0-9]{40}$/;

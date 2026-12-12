@@ -125,6 +125,21 @@ INCAGEN_CLOUD_CLOSED_ACCEPTANCE=1 INCAGEN_ACCEPTANCE_URL=https://incagen.netlify
 
 Bu kabul yeni Gemini isteği başlatmaz. Sentetik hesap, hazırlık kaydı ve kaynakları doğrulanmış temizlikle kapatılır. Gerçek sağlayıcı kabulü ve [operasyon kararları](BETA-ACCEPTANCE.md#sınırlı-beta-operasyon-durumu-ve-ekip-karar-matrisi) ayrı takip edilir.
 
+### Davetli beta üretim yayını ve acil geri dönüş
+
+Yerleşik davetli beta sürümünde `createAnalysis` (yeni beta kayıtlarına 30 günlük `betaExpiresAt` işareti ekler) ve dört analiz ucu (`prepareAnalysis`, `startAnalysis`, `getAnalysisTables`, `getAnalysisResult`) aynı temiz Git SHA’sıyla ve `INCAGEN_TABULAR_ANALYSIS_ENABLED=true` bayrağıyla birlikte dağıtılır; `checkGemini` teşhis sınırı, özel Cloud Run worker ve `cleanupBetaAnalyses` zamanlayıcısı bu akışta değiştirilmez.
+
+1. Salt okunur davetli yayın planını (proje, bölge, site, worker kimliği/digest, tam SHA, 5 hedef uç ve ürün/önceki yayın kanıtı) denetleyin:
+   ```bash
+   npm run backend:functions:deploy -- --invite-beta --plan --evidence <onay-veya-onceki-yayin.json>
+   ```
+2. Temiz tam SHA ve yeşil GitHub `Quality` sonrasında 5 Functions ucunu açık onayla dağıtın (`INCAGEN_INVITE_BETA_DEPLOY=1`):
+   ```bash
+   INCAGEN_INVITE_BETA_DEPLOY=1 npm run backend:functions:deploy -- --invite-beta --evidence <onay-veya-onceki-yayin.json>
+   ```
+3. Aynı tam SHA’dan `VITE_AUTH_ONLY_PREVIEW=false VITE_TABULAR_ANALYSIS_ENABLED=true npm run build -- --mode cloud-preview` paketini `npm run verify:release -- --skip-live --invite-beta` ile doğrulayıp `netlify deploy --prod --no-build --dir dist` ile yayınlayın (ikinci build yapılmaz) ve ardından `npm run verify:release -- --invite-beta` çalıştırın.
+4. **Kısmi hata ve acil geri dönüş sırası:** Functions dağıtımı kısmen başarısız olursa `deploySummary` önceki/sonraki uç durumlarını ve geri dönüş komutunu raporlar. Acil kapatmada önce ön yüzü `VITE_TABULAR_ANALYSIS_ENABLED=false` paketiyle kapatıp (veya son sağlıklı kapalı Netlify dağıtımına dönüp) hemen ardından `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed` ile açık olan `createAnalysis` ve dört analiz ucunu birlikte kapatın; `diagnoseReleaseDrift` ön yüz/backend bayrak ve SHA uyumsuzluğunu tespit eder.
+
 ## Değişiklik disiplini
 
 [AGENTS.md’deki paketli commit ve dal düzenini](../AGENTS.md#commit-ve-ekip-düzeni) ve [RULES](../RULES.md)'deki kod/stil kurallarını izleyin. Belge ve testleri davranış değişikliğiyle birlikte güncelleyin; ürün limitleri ortak sözleşmeden gelir. Sırlar ve gerçek müşteri verileri Git'e eklenmez.
