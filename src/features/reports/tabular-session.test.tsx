@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Analysis } from "../../../functions/src/contracts";
 import type { AnalysisTable, AiJob } from "../../../functions/src/analysis/tabular-contract";
 import { TabularAnalysisPanel } from "./tabular-analysis-panel";
+import { resetAnalysisResultLoader } from "./analysis-result-loader";
 
 const mocks = vi.hoisted(() => ({ user: { uid: "owner-a" }, tables: vi.fn(), result: vi.fn(), start: vi.fn() }));
 vi.mock("../../lib/auth-context", () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -26,7 +27,10 @@ beforeEach(() => {
   HTMLElement.prototype.releasePointerCapture = () => {};
   HTMLElement.prototype.scrollIntoView = () => {};
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  resetAnalysisResultLoader();
+  vi.restoreAllMocks();
+});
 
 // Kullanıcı gerçek Radix seçeneklerini seçer; sayfa/sütun değerleri testte kestirmeden atanmaz.
 async function choose(label: string, option: string) {
@@ -99,4 +103,86 @@ it("does not show the previous account's saved artifact while the new result is 
   view.rerender(<TabularAnalysisPanel analysis={ready} />);
   expect(screen.queryByText("Private report A")).not.toBeInTheDocument();
   await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(2));
+});
+
+it("coalesces concurrent getAnalysisResult calls for two consumers of the same report fingerprint", async () => {
+  let resolveResult!: (value: { data: { result: { objective: string } } }) => void;
+  mocks.result.mockReturnValue(new Promise(resolve => { resolveResult = resolve; }));
+  const ready = { ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "digest-1" } };
+
+  render(<>
+    <TabularAnalysisPanel analysis={ready} />
+    <TabularAnalysisPanel analysis={ready} />
+  </>);
+
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
+  await act(async () => { resolveResult({ data: { result: { objective: "Shared verified report" } } }); });
+  expect(await screen.findAllByText("Shared verified report")).toHaveLength(2);
+  expect(mocks.result).toHaveBeenCalledTimes(1);
+});
+
+it("ignores a late report A response after navigating to report B", async () => {
+  let resolveA!: (value: { data: { result: { objective: string } } }) => void;
+  mocks.result
+    .mockReturnValueOnce(new Promise(resolve => { resolveA = resolve; }))
+    .mockResolvedValueOnce({ data: { result: { objective: "Report B content" } } });
+  const readyA = { ...analysis, id: "analysis-a", ai: { ...failed, status: "completed" as const, attemptId: "att-a" } };
+  const readyB = { ...analysis, id: "analysis-b", ai: { ...failed, status: "completed" as const, attemptId: "att-b" } };
+
+  const view = render(<TabularAnalysisPanel analysis={readyA} />);
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
+  view.rerender(<TabularAnalysisPanel analysis={readyB} />);
+  expect(await screen.findByText("Report B content")).toBeVisible();
+
+  await act(async () => { resolveA({ data: { result: { objective: "Late Report A content" } } }); });
+  expect(screen.getByText("Report B content")).toBeVisible();
+  expect(screen.queryByText("Late Report A content")).not.toBeInTheDocument();
+});
+
+it("keeps loading transition instead of flashing the setup form when startAnalysis completes before Firestore snapshot arrives", async () => {
+  mocks.start.mockResolvedValue({ data: { id: analysis.id, status: "completed", reused: false } });
+  const readyBase = { ...analysis, ai: undefined };
+  render(<TabularAnalysisPanel analysis={readyBase} />);
+  await choose("Analiz tablosu", "revenue.xlsx · Q1");
+  await choose("Hesaplama", "Kayıt sayısı");
+  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("status", { name: "Analiz yükleniyor…" })).toHaveAttribute("aria-busy", "true");
+  expect(screen.queryByRole("heading", { name: "Tablodan net bir özet." })).not.toBeInTheDocument();
+});
+
+it("separates unavailable (recoverable with reload), not-found, and permission-denied result states", async () => {
+  const ready = { ...analysis, ai: { ...failed, status: "completed" as const } };
+  mocks.result
+    .mockRejectedValueOnce({ code: "functions/unavailable" })
+    .mockResolvedValueOnce({ data: { result: { objective: "Recovered after reload" } } });
+  const view = render(<TabularAnalysisPanel analysis={ready} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.closest("[data-result-error]")).toHaveAttribute("data-result-error", "recoverable");
+  await userEvent.click(screen.getByRole("button", { name: "Yeniden yükle" }));
+  expect(await screen.findByText("Recovered after reload")).toBeVisible();
+
+  mocks.result.mockRejectedValueOnce(Object.assign(new Error("Analiz bulunamadı."), { code: "functions/not-found" }));
+  view.rerender(<TabularAnalysisPanel analysis={{ ...ready, id: "analysis-missing" }} />);
+  const notFoundAlert = await screen.findByRole("alert");
+  expect(notFoundAlert.closest("[data-result-error]")).toHaveAttribute("data-result-error", "not-found");
+  expect(screen.queryByRole("button", { name: "Yeniden yükle" })).not.toBeInTheDocument();
+
+  mocks.result.mockRejectedValueOnce(Object.assign(new Error("Yetkiniz yok."), { code: "functions/permission-denied" }));
+  view.rerender(<TabularAnalysisPanel analysis={{ ...ready, id: "analysis-denied" }} />);
+  const deniedAlert = await screen.findByRole("alert");
+  expect(deniedAlert.closest("[data-result-error]")).toHaveAttribute("data-result-error", "unauthorized");
+  expect(screen.queryByRole("button", { name: "Yeniden yükle" })).not.toBeInTheDocument();
+});
+
+it("detaches previous report session when analysis is re-prepared with a new artifactAttempt", async () => {
+  mocks.result.mockResolvedValueOnce({ data: { result: { objective: "Old prepared report" } } });
+  const firstPrep = { ...analysis, artifactAttempt: "prep-1", ai: { ...failed, status: "completed" as const } };
+  const view = render(<TabularAnalysisPanel analysis={firstPrep} />);
+  expect(await screen.findByText("Old prepared report")).toBeVisible();
+
+  const secondPrep = { ...analysis, artifactAttempt: "prep-2", ai: undefined };
+  view.rerender(<TabularAnalysisPanel analysis={secondPrep} />);
+  expect(screen.queryByText("Old prepared report")).not.toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Tablodan net bir özet." })).toBeVisible();
 });

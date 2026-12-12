@@ -14,8 +14,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
 import { inspectTableSample } from "./tabular-sample";
+import {
+  analysisResultRequestKey,
+  classifyResultLoadError,
+  loadAnalysisResult,
+  type ResultLoadErrorKind,
+} from "./analysis-result-loader";
 
-const LiveAnalysisReport = lazy(() => import("./live-analysis-report"));
+const loadLiveAnalysisReport = () => import("./live-analysis-report");
+const LiveAnalysisReport = lazy(loadLiveAnalysisReport);
 const defaults: TableSelection = { sheet: null, valueColumn: null, groupColumn: null, aggregation: "sum", numberFormat: "plain", unit: "number" };
 const panel = "surface rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7";
 const fallbackFailureMessage = "Bu işlemden henüz sonuç alınamadı. Seçiminizi kontrol edip yeniden deneyebilirsiniz.";
@@ -236,10 +243,10 @@ function TablePreview({ table, label }: { table: AnalysisTable; label: string })
 // Dosya/sayfa ikilisinin kimliği liste sırası değişse de sabittir; ayırıcı çakışması oluşturmaz.
 function tableIdentity(table: AnalysisTable) { return JSON.stringify([table.sourceId, table.sheet]); }
 
-// Form, bekleyen istek ve sonuç yalnız aynı kullanıcı/kayıt/denemede paylaşılır.
+// Form, bekleyen istek ve sonuç yalnız aynı kullanıcı/kayıt/hazırlık/denemede paylaşılır.
 export function TabularAnalysisPanel({ analysis }: { analysis: Analysis }) {
   const { user } = useAuth();
-  return <AnalysisSession key={JSON.stringify([user?.uid, analysis.id, analysis.ai?.attemptId])} analysis={analysis} />;
+  return <AnalysisSession key={JSON.stringify([user?.uid, analysis.id, analysis.artifactAttempt, analysis.ai?.attemptId])} analysis={analysis} />;
 }
 
 // Geç gelen kaynak/sonuç ve manuel başlatma yanıtları kapanan oturuma state yazamaz.
@@ -254,7 +261,9 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
   const [tables, setTables] = useState<AnalysisTable[] | null>(null);
   const [limits, setLimits] = useState({ rows: 5000, groups: 12, attempts: 3 });
   const [error, setError] = useState("");
+  const [resultErrorKind, setResultErrorKind] = useState<ResultLoadErrorKind>("recoverable");
   const [pending, setPending] = useState(false);
+  const [awaitingCompletedSnapshot, setAwaitingCompletedSnapshot] = useState(false);
   const [attemptLimitReached, setAttemptLimitReached] = useState(false);
   const [callableRetryAfter, setCallableRetryAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
@@ -278,8 +287,9 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
   const retryAfter = Math.max(job?.status === "failed" ? retryDeadline(job.retryAfter) : 0, callableRetryAfter);
   const cooling = !useDeadlineReached(running ? undefined : retryAfter);
   const ready = job?.status === "completed";
+  const uid = user?.uid ?? "";
   useEffect(() => {
-    if (!user || ready || running) return;
+    if (!uid || ready || running) return;
     let active = true;
     const reqId = ++catalogRequestId.current;
     httpsCallable<{ id: string }, { tables: AnalysisTable[]; limits: typeof limits; access?: AnalysisAccess }>(getServices().functions, "getAnalysisTables")({ id: analysis.id })
@@ -319,16 +329,26 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
         setCheckingAccess(false);
       });
     return () => { active = false; };
-  }, [analysis.id, user, ready, running, refresh]);
+  }, [analysis.id, uid, ready, running, refresh]);
   useEffect(() => {
-    if (!user || !ready) return;
+    if (!uid || !ready) return;
     let active = true;
-    httpsCallable<{ id: string }, AiArtifact>(getServices().functions, "getAnalysisResult")({ id: analysis.id })
-      .then(response => { if (active) { setArtifact(response.data); setError(""); } })
-      .catch(failure => { if (active) setError(userError(failure)); })
+    // Sonuç verisi gelirken rapor bileşeni parçasını paralel ön-yükleyerek yenileme gecikmesini azaltır.
+    void loadLiveAnalysisReport();
+    const requestKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256);
+    loadAnalysisResult(
+      requestKey,
+      () => httpsCallable<{ id: string }, AiArtifact>(getServices().functions, "getAnalysisResult")({ id: analysis.id }).then(response => response.data),
+    )
+      .then(data => { if (active) { setArtifact(data); setError(""); setResultErrorKind("recoverable"); } })
+      .catch(failure => {
+        if (!active) return;
+        setResultErrorKind(classifyResultLoadError(failure));
+        setError(userError(failure));
+      })
       .finally(() => { if (active) lifetime.current.reloading = false; });
     return () => { active = false; };
-  }, [analysis.id, user, ready, job?.attemptId, refresh]);
+  }, [analysis.id, uid, ready, job?.attemptId, job?.artifactSha256, refresh]);
   const savedTable = tables?.find(table => table.sourceId === job?.sourceId && table.sheet === job?.selection?.sheet);
   const selected = tableKey ? tables?.find(table => tableIdentity(table) === tableKey) : job ? savedTable : tables?.length === 1 ? tables[0] : undefined;
   const tableUnavailable = Boolean(getTableUnavailabilityReason(selected, limits));
@@ -362,7 +382,13 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
     if (!canStart || !selected || !valid || lifetime.current.starting || exhausted || cooling) return;
     lifetime.current.starting = true;
     setPending(true); setError(""); setCallableRetryAfter(0);
-    try { await httpsCallable(getServices().functions, "startAnalysis", { timeout: 190_000 })({ id: analysis.id, sourceId: selected.sourceId, selection: normalizedSelection, locale: job?.status === "running" ? job.locale : getLocale() }); }
+    try {
+      const response = await httpsCallable<unknown, { status?: string }>(getServices().functions, "startAnalysis", { timeout: 190_000 })({ id: analysis.id, sourceId: selected.sourceId, selection: normalizedSelection, locale: job?.status === "running" ? job.locale : getLocale() });
+      if (lifetime.current.active && response?.data?.status === "completed") {
+        void loadLiveAnalysisReport();
+        setAwaitingCompletedSnapshot(true);
+      }
+    }
     catch (failure) {
       if (!lifetime.current.active) return;
       const details = (failure as { details?: { analysisFailure?: string; analysisAccess?: string; analysisLimit?: AnalysisLimit; retryAfter?: number } })?.details;
@@ -410,7 +436,12 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
     }
   }
 
-  if (ready) return <div className="mt-7">{error ? <section className={panel}><p role="alert" className="text-sm text-destructive">{t(error)}</p><Button className="mt-4" variant="outline" onClick={reload}>{t("Yeniden yükle")}</Button></section> : artifact ? <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LiveAnalysisReport artifact={artifact} job={job!} analysisId={analysis.id} /></Suspense> : <PageLoading label="Analiz yükleniyor…" />}</div>;
+  if (ready) {
+    return <div className="mt-7">{error ? <section className={panel} data-result-error={resultErrorKind}><p role="alert" className="text-sm text-destructive">{t(error)}</p>{resultErrorKind === "recoverable" && <Button className="mt-4" variant="outline" onClick={reload}>{t("Yeniden yükle")}</Button>}</section> : artifact ? <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LiveAnalysisReport artifact={artifact} job={job!} analysisId={analysis.id} /></Suspense> : <PageLoading label="Analiz yükleniyor…" />}</div>;
+  }
+  if (awaitingCompletedSnapshot && !error) {
+    return <div className="mt-7"><PageLoading label="Analiz yükleniyor…" /></div>;
+  }
   if (running || pending) {
     // Yeni deneme sunucu tarafından doğrulanana kadar önceki başarısız işin aşaması gösterilmez.
     const stages = ["calculating", "interpreting", "saving"] as const;

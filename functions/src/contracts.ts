@@ -181,6 +181,7 @@ export interface Analysis {
   createdAt: number;
   updatedAt: number;
   error?: string | null;
+  artifactAttempt?: string;
   preparationReview?: PreparationReview | null;
   preparationFailures?: PreparationFailure[];
   report?: Report;

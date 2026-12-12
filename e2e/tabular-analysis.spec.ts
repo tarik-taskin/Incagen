@@ -330,3 +330,46 @@ test("320 px dar ekranda TR ve AR RTL tablo kurulumu ile kapsam özeti taşma ol
   await layout(page);
   await chooseLanguage(page, "tr");
 });
+
+test("aynı rapor iki sekmede ve yenilemede ek analiz başlatmaz; diğer sekmede silinince güvenle kapanır", async ({ page, context }) => {
+  let startCalls = 0;
+  page.on("request", req => {
+    if (new URL(req.url()).pathname.endsWith("/startAnalysis")) startCalls += 1;
+  });
+  await prepare(page, "Channel,Revenue\nWeb,0.10\n\nStore,0.20\n");
+  await select(page, "Ölçüm alanı", "Revenue");
+  await select(page, "Gruplama", "Channel");
+  await select(page, "Birim", "USD · $");
+  await page.getByRole("button", { name: "Analizi oluştur", exact: true }).click();
+  const report = page.getByRole("region", { name: "Analiz raporu", exact: true });
+  await expect(report).toBeVisible({ timeout: 30_000 });
+  await expect(report).toContainText("0,30 USD");
+  expect(startCalls).toBe(1);
+
+  const url = page.url();
+  // Soğuk yenileme ek startAnalysis isteği üretmez.
+  await page.reload();
+  await expect(report).toContainText("0,30 USD", { timeout: 15_000 });
+  expect(startCalls).toBe(1);
+
+  // Aynı oturumun ikinci sekmesinde tutarlı okuma ve sıfır ek iş rezervasyonu.
+  const secondTab = await context.newPage();
+  let secondTabStartCalls = 0;
+  secondTab.on("request", req => {
+    if (new URL(req.url()).pathname.endsWith("/startAnalysis")) secondTabStartCalls += 1;
+  });
+  await secondTab.goto(url);
+  const secondReport = secondTab.getByRole("region", { name: "Analiz raporu", exact: true });
+  await expect(secondReport).toContainText("0,30 USD", { timeout: 15_000 });
+  expect(secondTabStartCalls).toBe(0);
+
+  // İkinci sekmede analiz silinince birinci sekme güvenli boş duruma ve Geçmişe dön bağlantısına düşer.
+  await secondTab.getByRole("button", { name: "Analizi ve belgeleri sil", exact: true }).click();
+  const deleteDialog = secondTab.getByRole("alertdialog");
+  await deleteDialog.getByRole("button", { name: "Analizi sil", exact: true }).click();
+  await expect(secondTab).toHaveURL(/\/app\/history/, { timeout: 20_000 });
+
+  await expect(page.getByRole("alert")).toContainText("Analiz bulunamadı veya silindi.", { timeout: 15_000 });
+  await expect(page.getByRole("link", { name: "Geçmişe dön", exact: true })).toBeVisible();
+  await secondTab.close();
+});

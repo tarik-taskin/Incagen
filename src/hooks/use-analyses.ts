@@ -17,7 +17,8 @@ export function useAnalyses() {
       e => setState({ uid: user.uid, rows: [], error: userError(e) }));
   }, [user]);
   if (authOnlyPreview) return { uid: user?.uid ?? "", rows: [], error: "Bu önizlemede analiz geçmişi henüz etkin değil.", loading: false };
-  return { ...state, loading: state.uid !== user?.uid };
+  const matched = Boolean(user?.uid) && state.uid === user?.uid;
+  return { uid: user?.uid ?? "", rows: matched ? state.rows : [], error: matched ? state.error : "", loading: !matched };
 }
 // Sonuç değiştiğinde önceki raporu göstermeden yeni belgenin yüklenmesini bekler.
 export function useAnalysis(id: string) {
@@ -35,5 +36,6 @@ export function useAnalysis(id: string) {
       e => setState({ key, analysis: null, error: userError(e) }));
   }, [user, id, key]);
   if (authOnlyPreview) return { key, analysis: null, error: "Bu önizlemede kayıtlı analizler henüz açılmaz.", loading: false };
-  return { ...state, loading: state.key !== key };
+  const matched = Boolean(user?.uid) && state.key === key;
+  return { key, analysis: matched ? state.analysis : null, error: matched ? state.error : "", loading: !matched };
 }

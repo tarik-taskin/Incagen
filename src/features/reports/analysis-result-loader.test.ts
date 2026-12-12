@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
+import {
+  analysisResultRequestKey,
+  classifyResultLoadError,
+  loadAnalysisResult,
+  resetAnalysisResultLoader,
+} from "./analysis-result-loader";
+
+afterEach(() => {
+  resetAnalysisResultLoader();
+});
+
+describe("analysis-result-loader", () => {
+  it("coalesces concurrent requests with the same report fingerprint into one backend call", async () => {
+    let resolveFetch!: (value: AiArtifact) => void;
+    const fetcher = vi.fn(() => new Promise<AiArtifact>(resolve => { resolveFetch = resolve; }));
+    const key = analysisResultRequestKey("user-1", "analysis-1", "attempt-1", "sha-1");
+
+    const consumerA = loadAnalysisResult(key, fetcher);
+    const consumerB = loadAnalysisResult(key, fetcher);
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const artifact = { version: 1 } as AiArtifact;
+    resolveFetch(artifact);
+    const [a, b] = await Promise.all([consumerA, consumerB]);
+    expect(a).toBe(artifact);
+    expect(b).toBe(artifact);
+
+    // Tamamlandıktan sonra yeniden yükleme taze istek açar.
+    const nextFetcher = vi.fn().mockResolvedValue(artifact);
+    await loadAnalysisResult(key, nextFetcher);
+    expect(nextFetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("isolates requests across users, records, attempts, and artifact digests", async () => {
+    const k1 = analysisResultRequestKey("user-a", "rec-1", "att-1", "sha-1");
+    const k2 = analysisResultRequestKey("user-b", "rec-1", "att-1", "sha-1");
+    const k3 = analysisResultRequestKey("user-a", "rec-2", "att-1", "sha-1");
+    const k4 = analysisResultRequestKey("user-a", "rec-1", "att-2", "sha-1");
+    const k5 = analysisResultRequestKey("user-a", "rec-1", "att-1", "sha-2");
+    expect(new Set([k1, k2, k3, k4, k5]).size).toBe(5);
+
+    const fetchA = vi.fn().mockResolvedValue({ version: 1, locale: "tr" } as AiArtifact);
+    const fetchB = vi.fn().mockResolvedValue({ version: 1, locale: "en" } as AiArtifact);
+    const [resA, resB] = await Promise.all([loadAnalysisResult(k1, fetchA), loadAnalysisResult(k2, fetchB)]);
+    expect(fetchA).toHaveBeenCalledTimes(1);
+    expect(fetchB).toHaveBeenCalledTimes(1);
+    expect(resA.locale).toBe("tr");
+    expect(resB.locale).toBe("en");
+  });
+
+  it("classifies unavailable, not-found, and permission-denied errors separately", () => {
+    expect(classifyResultLoadError({ code: "functions/unavailable" })).toBe("recoverable");
+    expect(classifyResultLoadError({ code: "functions/internal" })).toBe("recoverable");
+    expect(classifyResultLoadError({ code: "functions/not-found" })).toBe("not-found");
+    expect(classifyResultLoadError({ code: "functions/permission-denied" })).toBe("unauthorized");
+    expect(classifyResultLoadError({ code: "functions/unauthenticated" })).toBe("unauthorized");
+  });
+});
