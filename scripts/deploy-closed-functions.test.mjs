@@ -4,13 +4,22 @@ import {
   callerIdentity,
   imageName,
   inviteBetaFunctions,
+  project,
+  region,
   revisionScope,
   selectedFunctions,
   siteUrl,
   workerIdentity,
   workerResource,
 } from "./closed-backend.mjs";
-import { deployClosedFunctions, parseDeployArgs, validateInviteReleaseEvidence } from "./deploy-closed-functions.mjs";
+import {
+  deployClosedFunctions,
+  parseDeployArgs,
+  validateInviteReleaseEvidence,
+  validateLaunchDecisionEvidence,
+  validatePriorInviteEvidence,
+  validateQualityRunEvidence,
+} from "./deploy-closed-functions.mjs";
 
 const origin = "https://worker-example.run.app";
 const digest = "sha256:" + "a".repeat(64);
@@ -99,6 +108,7 @@ test("normal closed deploy blocks closing from open invite-beta mode while --rol
     if (url.endsWith(":getIamPolicy") && url.includes("cloudresourcemanager")) return projectPolicy;
     if (url.endsWith(":getIamPolicy")) return servicePolicy;
     if (url.includes("/services/")) return makeWorker();
+    if (url.endsWith("/functions/createAnalysis")) throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
     const index = selectedFunctions.findIndex(name => url.endsWith(`/functions/${name}`));
     if (index >= 0) return currentRecords[index];
     throw new Error(`Unexpected URL: ${url}`);
@@ -182,6 +192,7 @@ test("reports closed vs pending endpoints when partial rollback fails and perfor
     if (url.endsWith(":getIamPolicy") && url.includes("cloudresourcemanager")) return projectPolicy;
     if (url.endsWith(":getIamPolicy")) return servicePolicy;
     if (url.includes("/services/")) return makeWorker();
+    if (url.endsWith("/functions/createAnalysis")) throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
     const index = selectedFunctions.findIndex(name => url.endsWith(`/functions/${name}`));
     return currentRecords[index];
   };
@@ -284,6 +295,7 @@ test("preserves endpoint rollbackSummary and unreadable status when Cloud Run wo
     if (phase === "post" && url.endsWith("/functions/getAnalysisTables")) {
       throw new Error("Simulated single endpoint metadata read failure");
     }
+    if (url.endsWith("/functions/createAnalysis")) throw new Error("Google Cloud isteği reddedildi (HTTP 404).");
     const index = selectedFunctions.findIndex(name => url.endsWith(`/functions/${name}`));
     return currentRecords[index];
   };
@@ -329,20 +341,38 @@ test("preserves endpoint rollbackSummary and unreadable status when Cloud Run wo
   );
 });
 
-test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evidence guard, partial failure summary, and 5-endpoint rollback", async () => {
+test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evidence + Quality gates, partial failure summary, and 5-endpoint rollback", async () => {
   assert.deepEqual(parseDeployArgs(["--invite-beta"]), { mode: "invite-beta", planOnly: false });
   assert.deepEqual(parseDeployArgs(["--invite-beta", "--plan"]), { mode: "invite-beta", planOnly: true });
-  assert.deepEqual(parseDeployArgs(["--invite-beta", "--plan", "--evidence", "ev.json"]), {
+  assert.deepEqual(parseDeployArgs(["--invite-beta", "--plan", "--prior-evidence", "ev.json"]), {
     mode: "invite-beta",
     planOnly: true,
+    priorEvidencePath: "ev.json",
     evidencePath: "ev.json",
   });
+  assert.deepEqual(parseDeployArgs(["--retention-only", "--invite-beta", "--plan"]), {
+    mode: "retention-only",
+    inviteBeta: true,
+    planOnly: true,
+  });
 
-  // 139: Yanlış SHA veya eksik karar reddedilir; önceki davetli yayın kanıtı ayrı tanınır (125).
-  assert.throws(() => validateInviteReleaseEvidence({ commit: prevSha, decision: "approve" }, headSha), /SHA/);
-  assert.throws(() => validateInviteReleaseEvidence({ commit: headSha, decision: "reject" }, headSha), /onaylı ürün kararı/);
-  assert.equal(validateInviteReleaseEvidence({ commit: headSha, beta: "invite-only", deployId: "6b1c5ade" }, headSha).kind, "prior-invite-release");
+  // 018-024: Önceki canlı yayın SHA'sı aday SHA'dan farklı olabilir; yanlış site, gelecek tarih ve salt status:ready reddedilir.
+  const now = Date.parse("2026-12-14T08:00:00Z");
+  assert.throws(() => validateLaunchDecisionEvidence({ commit: prevSha, decision: "approve", project }, headSha, { now }), /SHA/);
+  assert.throws(() => validateLaunchDecisionEvidence({ commit: headSha, status: "ready", project }, headSha, { now }), /decision/);
+  assert.throws(() => validateLaunchDecisionEvidence({ commit: headSha, decision: "approve", project: "other-proj" }, headSha, { now }), /proje/);
+  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", site: "https://evil.example" }, prevSha, { now }), /site/);
+  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", verifiedAt: "2026-12-15T00:00:00Z" }, prevSha, { now }), /gelecekte/);
+  assert.equal(validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c5ade", verifiedAt: "2026-12-13T23:30:00Z" }, prevSha, { now }).kind, "prior-invite-release");
   assert.equal(validateInviteReleaseEvidence({ commit: headSha, decision: "approve" }, headSha).kind, "approved-decision");
+
+  // 020-021: Quality kapısı yalnız main dalındaki candidate commit için completed + success kabul eder.
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "furkan", headSha, status: "completed", conclusion: "success" }, headSha), /main/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha: prevSha, status: "completed", conclusion: "success" }, headSha), /eşleşmiyor/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "in_progress", conclusion: "" }, headSha), /tamamlanmadı/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "cancelled" }, headSha), /cancelled/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "skipped" }, headSha), /skipped/);
+  assert.equal(validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "success", databaseId: 99 }, headSha).status, "verified");
 
   const makeInviteRecords = states => inviteBetaFunctions.map((name, index) => ({
     name: `${revisionScope}/functions/${name}`,
@@ -362,6 +392,7 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   let currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
   let diagEnabled = false;
   let diagRev = "checkgemini-00030-hav";
+  let diagReadable = true;
   let deployCalls = 0;
   let capturedDeploy;
 
@@ -370,6 +401,7 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     if (url.endsWith(":getIamPolicy")) return servicePolicy;
     if (url.includes("/services/")) return makeWorker();
     if (url.endsWith("/functions/checkGemini")) {
+      if (!diagReadable) throw new Error("Google Cloud isteği reddedildi (HTTP 503).");
       const rec = makeDiagnosticRecord(prevSha, diagEnabled);
       rec.serviceConfig.revision = diagRev;
       return rec;
@@ -380,24 +412,70 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   };
 
   const commonDeps = {
+    now,
     verifyGit: () => ({ commit: headSha }),
     readEnvFile: () => closedEnv,
     hasSharedEnv: () => false,
     request,
-    readEvidenceFile: () => JSON.stringify({ commit: headSha, beta: "invite-only", deployId: "6b1c5ade7dfe5bb882aa023a" }),
+    checkQuality: () => ({ status: "verified", workflowName: "Quality", branch: "main", commit: headSha, runId: 49038294479 }),
+    readEvidenceFile: () => JSON.stringify({ commit: prevSha, beta: "invite-only", deployId: "6b1dd852930311aa9ce10b1b", project, site: siteUrl }),
   };
 
-  // 122: Salt okunur --plan hiçbir mutasyon yapmadan hedef SHA, site, worker ve 5 ucu döndürür.
-  const plan = await deployClosedFunctions(["--invite-beta", "--plan", "--evidence", "invite.json"], {
+  // 017: Eksik kanıtta --plan mutasyonsuz readyToDeploy: false ve missingGates döner.
+  const incompletePlan = await deployClosedFunctions(["--invite-beta", "--plan"], {
     ...commonDeps,
     env: {},
     prepareAndDeploy: async () => { deployCalls += 1; },
   });
   assert.equal(deployCalls, 0);
-  assert.equal(plan.planOnly, true);
+  assert.equal(incompletePlan.readyToDeploy, false);
+  assert.deepEqual(incompletePlan.missingGates, ["release-evidence"]);
+
+  // 016: Kanıtsız --invite-beta mutasyonu dağıtım çağrısı yapmadan reddedilir.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /zorunludur/);
+  assert.equal(deployCalls, 0);
+
+  // 029: Quality okunamazken --invite-beta mutasyonu başlamaz.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    checkQuality: () => ({ status: "unreadable", reason: "GitHub Quality sonucu okunamadı; mutasyon başlatılmadı." }),
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /okunamadı/);
+  assert.equal(deployCalls, 0);
+
+  // 042: Beklenen canlı sürüm çakışmasında mutasyon başlamaz.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json", "--expected-live-commit", "d".repeat(40)], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /çakışma/);
+  assert.equal(deployCalls, 0);
+
+  // 028: checkGemini ön kontrolde okunamazsa mutasyon başlamaz.
+  diagReadable = false;
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /checkGemini ön kontrolü doğrulanamadı/);
+  assert.equal(deployCalls, 0);
+  diagReadable = true;
+
+  // 017 & 019: Doğru --prior-evidence + yeşil Quality ile --plan readyToDeploy: true döner.
+  const plan = await deployClosedFunctions(["--invite-beta", "--plan", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: {},
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  });
+  assert.equal(deployCalls, 0);
+  assert.equal(plan.readyToDeploy, true);
   assert.equal(plan.commit, headSha);
-  assert.equal(plan.site, siteUrl);
-  assert.deepEqual(plan.targets, inviteBetaFunctions);
+  assert.equal(plan.liveReleaseCommit, prevSha);
   assert.equal(plan.evidence.kind, "prior-invite-release");
 
   // 128: Ortak .env çelişkisi işlem başlamadan reddedilir.
@@ -407,8 +485,8 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     readEnvFile: p => p.endsWith("/.env") ? "INCAGEN_TABULAR_ANALYSIS_ENABLED=false\n" : closedEnv,
   }), /Ortak Functions ortamı/);
 
-  // 126 & 127: Açık onaylı --invite-beta 5 ucu birlikte dağıtır ve checkGemini değişmezliğini doğrular.
-  const deployed = await deployClosedFunctions(["--invite-beta", "--evidence", "invite.json"], {
+  // Açık onaylı --invite-beta 5 ucu birlikte dağıtır ve checkGemini değişmezliğini doğrular.
+  const deployed = await deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
     ...commonDeps,
     env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
     prepareAndDeploy: async info => {
@@ -420,14 +498,16 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   assert.equal(deployCalls, 1);
   assert.equal(deployed.analysisEnabled, true);
   assert.equal(deployed.commitMatched, true);
+  assert.equal(deployed.diagnosticStatus, "verified");
   assert.equal(deployed.diagnosticUnchanged, true);
   assert.deepEqual(capturedDeploy.targets, inviteBetaFunctions);
   assert.match(capturedDeploy.targetEnvContent, /^INCAGEN_TABULAR_ANALYSIS_ENABLED=true\n/m);
 
-  // 130: Kısmi başarısızlıkta önceki/sonraki durum ve rollbackCommand okunabilir döner.
+  // 037: Kısmi başarısızlıkta succeeded, mismatched ve untouched sınıfları ile rollbackCommand döner.
   let partialErr;
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
   try {
-    await deployClosedFunctions(["--invite-beta"], {
+    await deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
       ...commonDeps,
       env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
       prepareAndDeploy: async () => {
@@ -439,6 +519,10 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
           { enabled: true, sha: prevSha },
           { enabled: true, sha: headSha },
         ]);
+        currentInviteRecords[0].serviceConfig.revision = "createAnalysis-011";
+        currentInviteRecords[1].serviceConfig.revision = "prepareAnalysis-011";
+        currentInviteRecords[2].serviceConfig.revision = "startAnalysis-011";
+        currentInviteRecords[4].serviceConfig.revision = "getAnalysisResult-011";
         throw new Error("Simulated partial invite deploy failure");
       },
     });
@@ -447,10 +531,19 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   }
   assert.ok(partialErr?.deploySummary);
   assert.equal(partialErr.deploySummary.rollbackCommand, "INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed");
-  assert.deepEqual(partialErr.deploySummary.pendingEndpoints.map(e => [e.name, e.reason]), [
-    ["startAnalysis", "analysis-still-closed"],
-    ["getAnalysisTables", "commit-mismatch"],
-  ]);
+  assert.deepEqual(partialErr.deploySummary.endpointStates.mismatched.map(e => e.name), ["startAnalysis"]);
+  assert.deepEqual(partialErr.deploySummary.endpointStates.untouched.map(e => e.name), ["getAnalysisTables"]);
+
+  // 028 post-deploy: checkGemini dağıtım sonrası okunamazsa hata verir ve sessizce verified sayılmaz.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async () => {
+      diagReadable = false;
+      currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: headSha })));
+    },
+  }), /checkGemini doğrulanamadı \(unreadable\)/);
+  diagReadable = true;
 
   // 132: --rollback-closed açık olan createAnalysis ucunu da dört analiz ucuyla birlikte kapatır.
   currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: headSha })));
@@ -465,4 +558,103 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   assert.equal(rollback.allClosed, true);
   assert.deepEqual(capturedDeploy.targets, inviteBetaFunctions);
   assert.equal(rollback.closedEndpoints.length, 5);
+});
+
+test("supports --retention-only --invite-beta updating only deleteAnalysis & cleanupBetaAnalyses without altering createAnalysis, and blocks rollback when createAnalysis is unreadable", async () => {
+  const identity = callerIdentity;
+  const cleanupUri = `https://${region}-${project}.cloudfunctions.net/cleanupBetaAnalyses`;
+  const openInvite = inviteBetaFunctions.map(name => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-13T00:00:00Z",
+    serviceConfig: {
+      revision: `${name}-010`,
+      serviceAccountEmail: identity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: "true",
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: prevSha,
+      },
+    },
+  }));
+  let retentionSha = prevSha;
+  let captured;
+
+  const makeRetentionRec = name => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-13T00:00:00Z",
+    serviceConfig: {
+      revision: `${name}-002`,
+      uri: cleanupUri,
+      serviceAccountEmail: identity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: "false",
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: retentionSha,
+      },
+    },
+  });
+
+  const request = async url => {
+    if (url.endsWith(":getIamPolicy") && url.includes("cloudresourcemanager")) return projectPolicy;
+    if (url.endsWith(":getIamPolicy")) return servicePolicy;
+    if (url.includes("/services/")) return makeWorker();
+    if (url.includes("cloudscheduler")) {
+      return {
+        state: "ENABLED",
+        schedule: "*/15 * * * *",
+        timeZone: "Etc/UTC",
+        httpTarget: { httpMethod: "POST", uri: cleanupUri, oidcToken: { serviceAccountEmail: identity } },
+      };
+    }
+    if (url.includes("betaExpiresAt")) {
+      return { indexConfig: { indexes: [{ state: "READY", queryScope: "COLLECTION_GROUP", fields: [{ fieldPath: "betaExpiresAt", order: "ASCENDING" }] }] } };
+    }
+    if (url.endsWith("/functions/deleteAnalysis")) return makeRetentionRec("deleteAnalysis");
+    if (url.endsWith("/functions/cleanupBetaAnalyses")) return makeRetentionRec("cleanupBetaAnalyses");
+    const open = openInvite.find(r => url.endsWith(`/functions/${r.name.split("/").at(-1)}`));
+    if (open) return open;
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  // 031-035: --retention-only --invite-beta yalnız deleteAnalysis ve cleanupBetaAnalyses dağıtır, createAnalysis değişmez.
+  const plan = await deployClosedFunctions(["--retention-only", "--invite-beta", "--plan"], {
+    verifyGit: () => ({ commit: headSha }),
+    readEnvFile: () => closedEnv,
+    hasSharedEnv: () => false,
+    request,
+  });
+  assert.equal(plan.planOnly, true);
+  assert.deepEqual(plan.targets, ["deleteAnalysis", "cleanupBetaAnalyses"]);
+
+  const deployed = await deployClosedFunctions(["--retention-only", "--invite-beta"], {
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    verifyGit: () => ({ commit: headSha }),
+    readEnvFile: () => closedEnv,
+    hasSharedEnv: () => false,
+    request,
+    prepareAndDeploy: async info => {
+      captured = info;
+      retentionSha = headSha;
+    },
+  });
+  assert.deepEqual(captured.targets, ["deleteAnalysis", "cleanupBetaAnalyses"]);
+  assert.equal(deployed.createAnalysisUnchanged, true);
+  assert.equal(deployed.analysisEndpointsUnchanged, true);
+  assert.equal(deployed.retention.status, "verified");
+  assert.equal(deployed.retention.retentionCommit, headSha);
+  assert.equal(deployed.retention.createAnalysisCommit, prevSha);
+
+  // 036: Rollback ön kontrolünde createAnalysis okunamadığında (HTTP 503) sessizce hedeften düşmez.
+  await assert.rejects(() => deployClosedFunctions(["--rollback-closed"], {
+    env: { INCAGEN_CLOSED_FUNCTIONS_DEPLOY: "1" },
+    verifyGit: () => ({ commit: headSha }),
+    readEnvFile: () => closedEnv,
+    hasSharedEnv: () => false,
+    request: async url => {
+      if (url.endsWith("/functions/createAnalysis")) throw new Error("Google Cloud isteği reddedildi (HTTP 503).");
+      return request(url);
+    },
+  }), /createAnalysis okunamadı/);
 });

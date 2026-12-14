@@ -30,6 +30,23 @@ test("verifies coordinated retention only with the scheduled target, ready field
   assert.equal((await inspectCoordinatedRetention(read({ betaExpiresAt: {} }), commit)).indexReady, false);
   const [job] = Object.keys(fixtures);
   assert.equal((await inspectCoordinatedRetention(read({ [job]: { ...fixtures[job], state: "PAUSED" } }), commit)).schedulerReady, false);
+
+  // Davetli saklama bakımında createAnalysis önceki açık davetli SHA'da kalırken deleteAnalysis ve cleanupBetaAnalyses yeni SHA'ya geçebilir.
+  const openCommit = "c".repeat(40);
+  const openCreate = {
+    state: "ACTIVE",
+    serviceConfig: { uri, serviceAccountEmail: identity, environmentVariables: { INCAGEN_BACKEND_RELEASE_SHA: openCommit, INCAGEN_TABULAR_ANALYSIS_ENABLED: "true" } },
+  };
+  const inviteRetention = await inspectCoordinatedRetention(read({ createAnalysis: openCreate }), commit, { allowOpenCreateCommit: openCommit });
+  assert.deepEqual(inviteRetention, {
+    status: "verified",
+    schedulerReady: true,
+    indexReady: true,
+    versionMatches: true,
+    retentionCommit: commit,
+    createAnalysisCommit: openCommit,
+  });
+  assert.equal((await inspectCoordinatedRetention(read({ createAnalysis: { ...openCreate, serviceConfig: { ...openCreate.serviceConfig, environmentVariables: { INCAGEN_BACKEND_RELEASE_SHA: openCommit, INCAGEN_TABULAR_ANALYSIS_ENABLED: "false" } } } }), commit, { allowOpenCreateCommit: openCommit })).versionMatches, false);
 });
 
 // Salt okunur istek adreslerini ve sayfa belirtecini doğrulayan sentetik envanter.

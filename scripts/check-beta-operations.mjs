@@ -62,16 +62,25 @@ async function observe(read) {
   }
 }
 
-// Saklama kanıtı aynı adayın yazma ve silme uçları, özel zamanlayıcı hedefi ve hazır indeks ile sınırlıdır.
-export async function inspectCoordinatedRetention(request, expectedCommit) {
+// Saklama kanıtı hem kapalı (tek SHA) hem davetli (--retention-only --invite-beta açık createAnalysis) kipini doğrular.
+export async function inspectCoordinatedRetention(request, expectedCommit, { allowOpenCreateCommit } = {}) {
   const [job, field, cleanup, create, remove] = await Promise.all([
     request(cleanupJob), request(expiryField), ...[cleanupFunction, "createAnalysis", "deleteAnalysis"]
       .map(name => request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/${name}`)),
   ]);
-  const functions = [cleanup, create, remove];
-  const [commit] = functions.map(fn => fn?.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA);
-  const versionMatches = /^[a-f0-9]{40}$/.test(commit ?? "") && (expectedCommit === undefined || commit === expectedCommit)
-    && functions.every(fn => fn.state === "ACTIVE" && fn.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA === commit);
+  const retentionCommit = cleanup?.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA ?? null;
+  const deleteCommit = remove?.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA ?? null;
+  const createCommit = create?.serviceConfig?.environmentVariables?.INCAGEN_BACKEND_RELEASE_SHA ?? null;
+  const allActive = [cleanup, create, remove].every(fn => fn?.state === "ACTIVE");
+  const retentionMatches = /^[a-f0-9]{40}$/.test(retentionCommit ?? "")
+    && (expectedCommit === undefined || retentionCommit === expectedCommit)
+    && deleteCommit === retentionCommit;
+  const createMatches = allowOpenCreateCommit !== undefined
+    ? /^[a-f0-9]{40}$/.test(createCommit ?? "")
+      && create?.serviceConfig?.environmentVariables?.INCAGEN_TABULAR_ANALYSIS_ENABLED === "true"
+      && (createCommit === allowOpenCreateCommit || createCommit === retentionCommit)
+    : createCommit === retentionCommit;
+  const versionMatches = allActive && retentionMatches && createMatches;
   const target = job.httpTarget;
   const endpoint = `https://${region}-${project}.cloudfunctions.net/${cleanupFunction}`;
   const schedulerReady = job.state === "ENABLED" && job.schedule === "*/15 * * * *" && job.timeZone === "Etc/UTC"
@@ -80,7 +89,11 @@ export async function inspectCoordinatedRetention(request, expectedCommit) {
     && typeof target.oidcToken?.serviceAccountEmail === "string";
   const indexReady = field.indexConfig?.indexes?.some(index => index.state === "READY"
     && index.queryScope === "COLLECTION_GROUP" && index.fields?.[0]?.fieldPath === "betaExpiresAt" && index.fields[0].order === "ASCENDING") === true;
-  return { status: versionMatches && schedulerReady && indexReady ? "verified" : "unverified", schedulerReady, indexReady, versionMatches };
+  const base = { status: versionMatches && schedulerReady && indexReady ? "verified" : "unverified", schedulerReady, indexReady, versionMatches };
+  if (allowOpenCreateCommit !== undefined) {
+    return { ...base, retentionCommit, createAnalysisCommit: createCommit };
+  }
+  return base;
 }
 
 // Monitoring, Firestore ve Storage sorguları yalnız metadata okur ve birbirinden bağımsız sonuç verir.

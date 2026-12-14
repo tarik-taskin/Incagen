@@ -129,16 +129,24 @@ Bu kabul yeni Gemini isteği başlatmaz. Sentetik hesap, hazırlık kaydı ve ka
 
 Yerleşik davetli beta sürümünde `createAnalysis` (yeni beta kayıtlarına 30 günlük `betaExpiresAt` işareti ekler) ve dört analiz ucu (`prepareAnalysis`, `startAnalysis`, `getAnalysisTables`, `getAnalysisResult`) aynı temiz Git SHA’sıyla ve `INCAGEN_TABULAR_ANALYSIS_ENABLED=true` bayrağıyla birlikte dağıtılır; `checkGemini` teşhis sınırı, özel Cloud Run worker ve `cleanupBetaAnalyses` zamanlayıcısı bu akışta değiştirilmez.
 
-1. Salt okunur davetli yayın planını (proje, bölge, site, worker kimliği/digest, tam SHA, 5 hedef uç ve ürün/önceki yayın kanıtı) denetleyin:
+1. Salt okunur davetli yayın planını (proje, bölge, site, worker kimliği/digest, tam SHA, 5 hedef uç, GitHub `Quality` kapısı ve önceki yayın/açılış kararı kanıtı) denetleyin:
    ```bash
-   npm run backend:functions:deploy -- --invite-beta --plan --evidence <onay-veya-onceki-yayin.json>
+   npm run backend:functions:deploy -- --invite-beta --plan --prior-evidence <onceki-davetli-yayin.json>
    ```
+   *(İlk kapalı açılışta `--prior-evidence` yerine `--launch-decision <karar.json>` verilir; eksik kanıtla veya geçmeyen `Quality` ile `--plan` `readyToDeploy: false` döndürür, mutasyon başlamaz.)*
 2. Temiz tam SHA ve yeşil GitHub `Quality` sonrasında 5 Functions ucunu açık onayla dağıtın (`INCAGEN_INVITE_BETA_DEPLOY=1`):
    ```bash
-   INCAGEN_INVITE_BETA_DEPLOY=1 npm run backend:functions:deploy -- --invite-beta --evidence <onay-veya-onceki-yayin.json>
+   INCAGEN_INVITE_BETA_DEPLOY=1 npm run backend:functions:deploy -- --invite-beta --prior-evidence <onceki-davetli-yayin.json> [--expected-live-commit <mevcut-canli-SHA>]
    ```
-3. Aynı tam SHA’dan `VITE_AUTH_ONLY_PREVIEW=false VITE_TABULAR_ANALYSIS_ENABLED=true npm run build -- --mode cloud-preview` paketini `npm run verify:release -- --skip-live --invite-beta` ile doğrulayıp `netlify deploy --prod --no-build --dir dist` ile yayınlayın (ikinci build yapılmaz) ve ardından `npm run verify:release -- --invite-beta` çalıştırın.
-4. **Kısmi hata ve acil geri dönüş sırası:** Functions dağıtımı kısmen başarısız olursa `deploySummary` önceki/sonraki uç durumlarını ve geri dönüş komutunu raporlar. Acil kapatmada önce ön yüzü `VITE_TABULAR_ANALYSIS_ENABLED=false` paketiyle kapatıp (veya son sağlıklı kapalı Netlify dağıtımına dönüp) hemen ardından `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed` ile açık olan `createAnalysis` ve dört analiz ucunu birlikte kapatın; `diagnoseReleaseDrift` ön yüz/backend bayrak ve SHA uyumsuzluğunu tespit eder.
+3. Yalnız davetli moddaki 30 günlük saklama/silme uçlarını (`deleteAnalysis`, `cleanupBetaAnalyses`) `createAnalysis` ve açık analiz uçlarına dokunmadan güncellemek için:
+   ```bash
+   npm run backend:functions:deploy -- --retention-only --invite-beta --plan
+   INCAGEN_INVITE_BETA_DEPLOY=1 npm run backend:functions:deploy -- --retention-only --invite-beta
+   ```
+4. Aynı tam SHA’dan `VITE_AUTH_ONLY_PREVIEW=false VITE_TABULAR_ANALYSIS_ENABLED=true npm run build -- --mode cloud-preview` paketini `npm run verify:release -- --skip-live --invite-beta` ile doğrulayıp `netlify deploy --prod --no-build --dir dist --site 9a03e44c-44d8-4c0b-8443-91fba5b9abf9` ile yayınlayın (ikinci build yapılmaz) ve ardından `npm run verify:release -- --invite-beta` çalıştırın.
+5. **Kısmi hata ve acil geri dönüş sırası:**
+   - **Netlify hatası / Firebase’e geçilmedi:** Önceki doğrulanmış Netlify deploy kimliğine dönün; backend açık uçları ve `createAnalysis` son sağlıklı sürümde korunur.
+   - **Functions kısmi hatası / yayın sonrası sağlık hatası:** `deploySummary` `succeeded`/`mismatched`/`unreadable`/`untouched` uç durumlarını ve geri dönüş komutunu raporlar. Acil kapatmada önce ön yüzü `VITE_TABULAR_ANALYSIS_ENABLED=false` paketiyle kapatıp (veya son sağlıklı kapalı Netlify dağıtımına dönüp) hemen ardından `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed` ile açık olan `createAnalysis` ve dört analiz ucunu birlikte kapatın; `diagnoseReleaseDrift` ön yüz/backend bayrak ve SHA uyumsuzluğunu tespit eder.
 
 ## Değişiklik disiplini
 

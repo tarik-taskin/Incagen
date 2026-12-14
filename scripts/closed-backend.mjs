@@ -182,12 +182,20 @@ export function verifyRollbackFunctions(records, workerOrigin, targetFunctions =
 }
 
 // Geri kapatma veya dağıtım sonrası uçların beklenen bayrak ve SHA'da olduğunu sır sızdırmadan özetler.
-export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, unreadableNames = new Set(), { targetFunctions = selectedFunctions, expectedEnabled = false } = {}) {
+export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, unreadableNames = new Set(), { targetFunctions = selectedFunctions, expectedEnabled = false, previousRevisions = {} } = {}) {
   const closedEndpoints = [];
   const pendingEndpoints = [];
+  const endpointStates = {
+    succeeded: [],
+    mismatched: [],
+    unreadable: [],
+    untouched: [],
+  };
   for (const name of targetFunctions) {
     if (unreadableNames.has(name)) {
-      pendingEndpoints.push({ name, revision: null, releaseCommit: null, analysisEnabled: null, reason: "endpoint-read-failed" });
+      const item = { name, revision: null, releaseCommit: null, analysisEnabled: null, reason: "endpoint-read-failed" };
+      pendingEndpoints.push(item);
+      endpointStates.unreadable.push(item);
       continue;
     }
     const record = records.find(value => value?.name === `${revisionScope}/functions/${name}`);
@@ -197,20 +205,26 @@ export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, u
       ? env.INCAGEN_BACKEND_RELEASE_SHA : null;
     const flag = env?.INCAGEN_TABULAR_ANALYSIS_ENABLED;
     const analysisEnabled = flag === "true" ? true : flag === "false" ? false : null;
+    const revision = config?.revision ?? null;
     const validIdentity = record?.state === "ACTIVE" && typeof record.updateTime === "string"
       && env?.INCAGEN_PYTHON_WORKER_URL?.replace(/\/$/, "") === workerOrigin
       && !Object.hasOwn(env, "GEMINI_API_KEY") && !config?.secretEnvironmentVariables?.some(secret => secret.key === "GEMINI_API_KEY")
       && config?.serviceAccountEmail === callerIdentity;
-    const entry = { name, revision: config?.revision ?? null, releaseCommit, analysisEnabled };
+    const entry = { name, revision, releaseCommit, analysisEnabled };
     if (validIdentity && analysisEnabled === expectedEnabled && releaseCommit === expectedCommit) {
       closedEndpoints.push(entry);
+      endpointStates.succeeded.push(entry);
     } else {
       const reason = !record ? "missing-endpoint" : !validIdentity ? "invalid-configuration"
         : analysisEnabled !== expectedEnabled ? (expectedEnabled ? "analysis-still-closed" : "analysis-still-open") : "commit-mismatch";
-      pendingEndpoints.push({ ...entry, reason });
+      const pending = { ...entry, reason };
+      pendingEndpoints.push(pending);
+      const prevRev = previousRevisions?.[name];
+      if (record && prevRev && revision === prevRev) endpointStates.untouched.push(pending);
+      else endpointStates.mismatched.push(pending);
     }
   }
-  return { allClosed: pendingEndpoints.length === 0 && closedEndpoints.length === targetFunctions.length, closedEndpoints, pendingEndpoints };
+  return { allClosed: pendingEndpoints.length === 0 && closedEndpoints.length === targetFunctions.length, closedEndpoints, pendingEndpoints, endpointStates };
 }
 
 const commitPattern = /^[a-f0-9]{40}$/;
