@@ -27,22 +27,7 @@ jobs:
 
       - name: Audit production dependencies
         id: audit
-        run: |
-          audit_log="$(mktemp)"
-          set +e
-          (npm audit --omit=dev --audit-level=high && npm --prefix functions audit --omit=dev --audit-level=high) >"$audit_log" 2>&1
-          status=$?
-          set -e
-          cat "$audit_log"
-          if [[ $status -ne 0 ]]; then
-            if grep -Eqi "audit endpoint returned an error|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|socket hang up|50[234]" "$audit_log"; then
-              echo "reason=audit_registry_outage" >> "$GITHUB_OUTPUT"
-            else
-              echo "reason=audit_vulnerability" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-          rm -f "$audit_log"
-          exit $status
+        run: node scripts/audit-dependencies.mjs --summary-file "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
 
       - name: Run lint
         id: lint

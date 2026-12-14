@@ -1,14 +1,19 @@
+import { Timestamp } from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import {
   betaAnalysisExpiry,
   deleteExpiredBetaAnalyses,
   retentionFailureCode,
+  type RetentionCursor,
 } from "./analysis-deletion";
 
-function fakeDoc(uid: string, id: string) {
+function fakeDoc(uid: string, id: string, expiresAtMs = Date.UTC(2026, 11, 1)) {
+  const path = `users/${uid}/analyses/${id}`;
   return {
     id,
+    data: () => ({ betaExpiresAt: Timestamp.fromMillis(expiresAtMs) }),
     ref: {
+      path,
       parent: {
         parent: {
           id: uid,
@@ -19,42 +24,117 @@ function fakeDoc(uid: string, id: string) {
   };
 }
 
-describe("analysis-deletion retention pagination and PII-free diagnostics", () => {
+describe("analysis-deletion retention cursor pagination and PII-free diagnostics", () => {
   it("computes exact 30-day server-side expiry timestamp", () => {
     const start = Date.UTC(2026, 11, 13, 0, 0, 0);
     const expiry = betaAnalysisExpiry(start);
     expect(expiry.toMillis() - start).toBe(30 * 24 * 60 * 60 * 1000);
   });
 
-  it("advances past active-lease or skipped records so records beyond the first 25 are not starved", async () => {
-    const page1 = Array.from({ length: 25 }, (_, i) => fakeDoc("user-locked", `locked-${i}`));
-    const page2 = [fakeDoc("user-ready", "ready-26"), fakeDoc("user-ready", "ready-27")];
-    const pages = [page1, page2];
-    const cursors: unknown[] = [];
+  it("persists cursor across 100 blocked/leased docs so doc 101 deletes on the next run and then wraps cleanly", async () => {
+    const allDocs = [
+      ...Array.from({ length: 100 }, (_, i) => fakeDoc("user-locked", `locked-${String(i).padStart(3, "0")}`, Date.UTC(2026, 11, 1) + i)),
+      fakeDoc("user-ready", "ready-101", Date.UTC(2026, 11, 1) + 100),
+    ];
+
+    let storedCursor: RetentionCursor | null = null;
+    const cursorStore = {
+      read: async () => storedCursor,
+      write: async (next: RetentionCursor | null) => { storedCursor = next; },
+    };
 
     const deletedIds: string[] = [];
-    const result = await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+    const fetchPage = async (_deadline: Timestamp, limit: number, afterDoc: unknown, minExpiresAt?: Timestamp) => {
+      let filtered = allDocs;
+      if (minExpiresAt) {
+        filtered = filtered.filter(d => d.data().betaExpiresAt.toMillis() >= minExpiresAt.toMillis());
+      }
+      if (afterDoc) {
+        const afterPath = (afterDoc as { ref: { path: string } }).ref.path;
+        const idx = filtered.findIndex(d => d.ref.path === afterPath);
+        filtered = idx >= 0 ? filtered.slice(idx + 1) : filtered;
+      }
+      return { docs: filtered.slice(0, limit) };
+    };
+
+    const deleteOne = async (_uid: string, id: string) => {
+      if (id.startsWith("locked-")) return false;
+      deletedIds.push(id);
+      return true;
+    };
+
+    // 1. Koşu: maxPages=4 x pageSize=25 -> ilk 100 kilitli kaydı tarar, bütçe dolunca imleci kaydeder.
+    const infos: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const run1 = await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
       pageSize: 25,
       maxPages: 4,
-      fetchPage: async (_deadline, _limit, cursor) => {
-        cursors.push(cursor);
-        const next = pages.shift() ?? [];
-        return { docs: next };
+      cursorStore,
+      fetchPage,
+      deleteOne,
+      logInfo: (event, payload) => infos.push({ event, payload }),
+    });
+    expect(run1).toEqual({ expired: 100, deleted: 0 });
+    expect(storedCursor).not.toBeNull();
+    expect(storedCursor?.lastDocPath).toBe("users/user-locked/analyses/locked-099");
+    expect(infos[0].payload).toMatchObject({ scanned: 100, deleted: 0, skippedLease: 100, budgetExhausted: true, wrapped: false });
+
+    // 2. Koşu: Kaldığı yerden devam edip 101. kaydı siler, sona ulaşınca imleci sıfırlar (wrap).
+    const run2 = await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 25,
+      maxPages: 4,
+      cursorStore,
+      fetchPage,
+      deleteOne,
+      logInfo: (event, payload) => infos.push({ event, payload }),
+    });
+    expect(deletedIds).toEqual(["ready-101"]);
+    expect(run2).toEqual({ expired: 1, deleted: 1 });
+    expect(storedCursor).toBeNull();
+    expect(infos[1].payload).toMatchObject({ deleted: 1, wrapped: true, budgetExhausted: false });
+  });
+
+  it("handles equal betaExpiresAt boundaries safely across runs without infinite loop or missing records", async () => {
+    const sameExpiry = Date.UTC(2026, 11, 1);
+    const docs = [
+      fakeDoc("u-a", "a-doc", sameExpiry),
+      fakeDoc("u-b", "b-doc", sameExpiry),
+      fakeDoc("u-c", "c-doc", sameExpiry),
+    ];
+    let storedCursor: RetentionCursor | null = null;
+    const deleted: string[] = [];
+
+    const run = (maxPages: number) => deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 1,
+      maxPages,
+      cursorStore: { read: async () => storedCursor, write: async c => { storedCursor = c; } },
+      fetchPage: async (_d, limit, afterDoc, minExp) => {
+        let slice = docs.filter(d => !minExp || d.data().betaExpiresAt.toMillis() >= minExp.toMillis());
+        if (afterDoc) {
+          const path = (afterDoc as { ref: { path: string } }).ref.path;
+          const idx = slice.findIndex(d => d.ref.path === path);
+          slice = idx >= 0 ? slice.slice(idx + 1) : slice;
+        }
+        return { docs: slice.slice(0, limit) };
       },
       deleteOne: async (_uid, id) => {
-        if (id.startsWith("locked-")) return false;
-        deletedIds.push(id);
+        if (id === "a-doc") return false;
+        deleted.push(id);
         return true;
       },
     });
 
-    expect(cursors).toEqual([null, page1[24]]);
-    expect(deletedIds).toEqual(["ready-26", "ready-27"]);
-    expect(result).toEqual({ expired: 27, deleted: 2 });
+    await run(1); // a-doc (skipped) -> cursor = a-doc
+    expect(storedCursor?.lastDocPath).toBe("users/u-a/analyses/a-doc");
+    await run(1); // skips a-doc at equal timestamp, deletes b-doc!
+    await run(1); // deletes c-doc!
+    await run(1); // wraps cleanly
+    expect(deleted).toEqual(["b-doc", "c-doc"]);
+    expect(storedCursor).toBeNull();
   });
 
-  it("bounds total pages and logs PII-free failure codes without leaking user ids or storage paths", async () => {
-    const logs: Array<{ event: string; payload: Record<string, unknown> }> = [];
+  it("bounds pages and logs PII-free storage/firestore failure counts without leaking user ids or paths", async () => {
+    const warns: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const infos: Array<{ event: string; payload: Record<string, unknown> }> = [];
     const page1 = [fakeDoc("secret-uid-123", "analysis-secret-999"), fakeDoc("user-ok", "ok-2")];
     const deleteOne = vi.fn(async (uid: string, id: string) => {
       if (uid === "secret-uid-123") {
@@ -66,14 +146,17 @@ describe("analysis-deletion retention pagination and PII-free diagnostics", () =
     await expect(deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
       pageSize: 2,
       maxPages: 1,
+      cursorStore: { read: async () => null, write: async () => {} },
       fetchPage: async () => ({ docs: page1 }),
       deleteOne,
-      logWarn: (event, payload) => logs.push({ event, payload }),
+      logWarn: (event, payload) => warns.push({ event, payload }),
+      logInfo: (event, payload) => infos.push({ event, payload }),
     })).rejects.toThrow("Beta cleanup needs a retry for 1 analyses.");
 
-    expect(logs).toEqual([{ event: "beta-retention-cleanup-failed", payload: { reason: "storage-error" } }]);
-    expect(JSON.stringify(logs)).not.toContain("secret-uid-123");
-    expect(JSON.stringify(logs)).not.toContain("analysis-secret-999");
+    expect(warns).toEqual([{ event: "beta-retention-cleanup-failed", payload: { reason: "storage-error" } }]);
+    expect(infos[0].payload).toMatchObject({ scanned: 2, deleted: 1, skippedLease: 0, storageFailures: 1, firestoreFailures: 0 });
+    expect(JSON.stringify(warns) + JSON.stringify(infos)).not.toContain("secret-uid-123");
+    expect(JSON.stringify(warns) + JSON.stringify(infos)).not.toContain("analysis-secret-999");
     expect(retentionFailureCode({ code: "firestore/unavailable" })).toBe("firestore-error");
     expect(retentionFailureCode(new Error("unexpected"))).toBe("unknown-error");
   });
