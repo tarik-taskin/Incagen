@@ -51,7 +51,9 @@ Resmî kaynaklar: [SDK ve başlangıç](https://ai.google.dev/gemini-api/docs/ge
 
 ## Kullanıcı tablosuyla kaynaklı analiz
 
-5 Kasım geliştirmesi, `startAnalysis` üzerinden seçilen tek CSV/XLSX tablosunun doğrulanmış Python hesaplarını modelin kısa yorumuyla birleştirir. Metrik/grafik değerleri modelden alınmaz; anahtar mevcut sunucu secret okuyucusunda kalır. Bu iş akışının limitleri geliştiriciye özel `checkGemini` limitlerinden ayrıdır. Özel worker/callable uçları dağıtıldı. Kullanıcı analizi 90 saniye ile sınırlıdır. Otomatik tekrar yoktur. Gerçek analiz denemeleri `503 / capacity` aldı; minimal bağlantı kontrolü de başarısızdı. Altı dilde canlı model kalite kabulü tamamlanmadığından backend ve arayüz yayın kapıları kapalıdır. Bu durum anahtarın eksik olduğu anlamına gelmez; anahtar değeri teşhis için yerel ortama alınmadı. Güncel kapsam ve onay planı [tablo analizi rehberindedir](TABULAR-ANALYSIS.md).
+5 Kasım geliştirmesi, `startAnalysis` üzerinden seçilen tek CSV/XLSX tablosunun doğrulanmış Python hesaplarını modelin kısa yorumuyla birleştirir. Metrik/grafik değerleri modelden alınmaz; anahtar mevcut sunucu secret okuyucusunda kalır. Bu iş akışının limitleri geliştiriciye özel `checkGemini` limitlerinden ayrıdır. Özel worker/callable uçları dağıtıldı. Kullanıcı analizi 90 saniye ile sınırlıdır. Otomatik tekrar yoktur.
+
+11–13 Aralık 2026 güncellemeleriyle beş desteklenen dilde canlı model kalite kabulü ve insan incelemesi tamamlanıp tek davetli hesaba açıldı (`incagenTabularBeta: true`, `1/12` ve `2/12` kota sınırlarıyla; ilk davetlinin canlı CSV + XLSX ürün kabulü doğrulandı). Operatör teşhisi için `checkGemini` ucu ise bilinçli olarak kapalı (`INCAGEN_TABULAR_ANALYSIS_ENABLED=false`) ve geliştiriciye özel (`incagenDeveloper: true`) bırakılır; güncel kapsam ve onay durumu [tablo analizi rehberindedir](TABULAR-ANALYSIS.md).
 
 
 ## Sır indirmeden bulut teşhisi
