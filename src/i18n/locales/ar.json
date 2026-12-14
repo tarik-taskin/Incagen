@@ -1311,5 +1311,9 @@
   "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.": "تحتوي المصادر على عملات مختلفة؛ لا تُجمع المبالغ دون التحقق من عملة موحدة.",
   "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.": "تشير المصادر إلى تواريخ أو فترات مختلفة؛ ولا يُفترض توحيد الفترة.",
   "empty-ocr": "لم يُعثر على نص مقروء في الصورة",
-  "low-ocr-confidence": "مستبعد بسبب انخفاض دقة OCR"
+  "low-ocr-confidence": "مستبعد بسبب انخفاض دقة OCR",
+  "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.": "اكتمل التحليل لكن حالة التقرير لم تتحدث بعد. يمكنك إعادة التحقق من النتيجة دون بدء تحليل جديد.",
+  "Sonucu yeniden kontrol et": "إعادة التحقق من النتيجة",
+  "Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.": "تعذر تحميل عرض التقرير. يمكنك إعادة فتحه دون بدء تحليل جديد.",
+  "Rapor görünümünü yeniden aç": "إعادة فتح عرض التقرير"
 }

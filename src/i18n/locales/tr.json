@@ -1311,5 +1311,9 @@
   "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.": "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.",
   "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.": "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.",
   "empty-ocr": "Görselde okunabilir metin bulunamadı",
-  "low-ocr-confidence": "Düşük OCR doğruluğu nedeniyle kapsam dışı"
+  "low-ocr-confidence": "Düşük OCR doğruluğu nedeniyle kapsam dışı",
+  "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.": "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.",
+  "Sonucu yeniden kontrol et": "Sonucu yeniden kontrol et",
+  "Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.": "Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.",
+  "Rapor görünümünü yeniden aç": "Rapor görünümünü yeniden aç"
 }

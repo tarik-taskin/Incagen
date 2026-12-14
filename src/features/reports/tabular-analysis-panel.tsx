@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { httpsCallable } from "firebase/functions";
 import { ArrowRight, Check, Database, Eye, Layers, LoaderCircle, PieChart, RotateCcw, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
 import type { Analysis } from "../../../functions/src/contracts";
-import type { AnalysisAccess, AnalysisFailure, AnalysisLimit, AnalysisTable, TableSelection } from "../../../functions/src/analysis/tabular-contract";
+import type { AiJob, AnalysisAccess, AnalysisFailure, AnalysisLimit, AnalysisTable, TableSelection } from "../../../functions/src/analysis/tabular-contract";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import { getLocale, localeTag, t, useLocale } from "../../i18n/runtime";
 import { getServices } from "../../lib/firebase";
@@ -18,11 +18,42 @@ import {
   analysisResultRequestKey,
   classifyResultLoadError,
   loadAnalysisResult,
+  userSessionToken,
   type ResultLoadErrorKind,
 } from "./analysis-result-loader";
 
+export const SNAPSHOT_WAIT_TIMEOUT_MS = 15_000;
 const loadLiveAnalysisReport = () => import("./live-analysis-report");
 const LiveAnalysisReport = lazy(loadLiveAnalysisReport);
+
+// Dinamik rapor modülü yeni sürüm sonrası veya geçici ağ hatasında düşerse yeniden analiz başlatmadan toparlanma sunar.
+class ReportChunkBoundary extends Component<
+  { children: ReactNode; onRetry: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() { return { hasError: true }; }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <section className={panel} data-chunk-error="true">
+          <p role="alert" className="text-sm text-destructive">{t("Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.")}</p>
+          <Button
+            className="mt-4"
+            variant="outline"
+            onClick={() => {
+              this.setState({ hasError: false });
+              this.props.onRetry();
+            }}
+          >
+            {t("Rapor görünümünü yeniden aç")}
+          </Button>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
 const defaults: TableSelection = { sheet: null, valueColumn: null, groupColumn: null, aggregation: "sum", numberFormat: "plain", unit: "number" };
 const panel = "surface rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7";
 const fallbackFailureMessage = "Bu işlemden henüz sonuç alınamadı. Seçiminizi kontrol edip yeniden deneyebilirsiniz.";
@@ -243,14 +274,14 @@ function TablePreview({ table, label }: { table: AnalysisTable; label: string })
 // Dosya/sayfa ikilisinin kimliği liste sırası değişse de sabittir; ayırıcı çakışması oluşturmaz.
 function tableIdentity(table: AnalysisTable) { return JSON.stringify([table.sourceId, table.sheet]); }
 
-// Form, bekleyen istek ve sonuç yalnız aynı kullanıcı/kayıt/hazırlık/denemede paylaşılır.
-export function TabularAnalysisPanel({ analysis }: { analysis: Analysis }) {
+// Form, bekleyen istek ve sonuç yalnız aynı kullanıcı/oturum/kayıt/hazırlık/denemede paylaşılır.
+export function TabularAnalysisPanel({ analysis, snapshotTimeoutMs = SNAPSHOT_WAIT_TIMEOUT_MS }: { analysis: Analysis; snapshotTimeoutMs?: number }) {
   const { user } = useAuth();
-  return <AnalysisSession key={JSON.stringify([user?.uid, analysis.id, analysis.artifactAttempt, analysis.ai?.attemptId])} analysis={analysis} />;
+  return <AnalysisSession key={JSON.stringify([user?.uid, userSessionToken(user), analysis.id, analysis.artifactAttempt, analysis.ai?.attemptId])} analysis={analysis} snapshotTimeoutMs={snapshotTimeoutMs} />;
 }
 
 // Geç gelen kaynak/sonuç ve manuel başlatma yanıtları kapanan oturuma state yazamaz.
-function AnalysisSession({ analysis }: { analysis: Analysis }) {
+function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; snapshotTimeoutMs: number }) {
   useLocale();
   const { user } = useAuth();
   const job = analysis.ai;
@@ -264,19 +295,27 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
   const [resultErrorKind, setResultErrorKind] = useState<ResultLoadErrorKind>("recoverable");
   const [pending, setPending] = useState(false);
   const [awaitingCompletedSnapshot, setAwaitingCompletedSnapshot] = useState(false);
+  const [snapshotTimedOut, setSnapshotTimedOut] = useState(false);
+  const [recheckingResult, setRecheckingResult] = useState(false);
   const [attemptLimitReached, setAttemptLimitReached] = useState(false);
   const [callableRetryAfter, setCallableRetryAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [artifact, setArtifact] = useState<AiArtifact | null>(null);
+  const [chunkRetry, setChunkRetry] = useState(0);
+  const [artifactState, setArtifactState] = useState<{ key: string; data: AiArtifact } | null>(null);
   const lifetime = useRef({ active: true, starting: false, reloading: false });
   const catalogRequestId = useRef(0);
   const previousTablesRef = useRef<AnalysisTable[] | null>(null);
   const tableKeyRef = useRef(tableKey);
   const jobRef = useRef(job);
+  const sessionToken = userSessionToken(user);
+  const uid = user?.uid ?? "";
+  const currentResultKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken);
+  const latestResultKeyRef = useRef(currentResultKey);
   useEffect(() => {
     tableKeyRef.current = tableKey;
     jobRef.current = job;
-  }, [tableKey, job]);
+    latestResultKeyRef.current = currentResultKey;
+  }, [tableKey, job, currentResultKey]);
   useEffect(() => {
     const current = lifetime.current;
     current.active = true;
@@ -287,7 +326,15 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
   const retryAfter = Math.max(job?.status === "failed" ? retryDeadline(job.retryAfter) : 0, callableRetryAfter);
   const cooling = !useDeadlineReached(running ? undefined : retryAfter);
   const ready = job?.status === "completed";
-  const uid = user?.uid ?? "";
+  const recoveredArtifact = artifactState?.key === analysisResultRequestKey(uid, analysis.id, "recovered", "", sessionToken) ? artifactState.data : null;
+  const artifact = (artifactState?.key === currentResultKey ? artifactState.data : null) ?? recoveredArtifact;
+  useEffect(() => {
+    if (!awaitingCompletedSnapshot || ready) return;
+    const timer = setTimeout(() => {
+      if (lifetime.current.active) setSnapshotTimedOut(true);
+    }, snapshotTimeoutMs);
+    return () => clearTimeout(timer);
+  }, [awaitingCompletedSnapshot, ready, snapshotTimeoutMs]);
   useEffect(() => {
     if (!uid || ready || running) return;
     let active = true;
@@ -333,22 +380,29 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
   useEffect(() => {
     if (!uid || !ready) return;
     let active = true;
-    // Sonuç verisi gelirken rapor bileşeni parçasını paralel ön-yükleyerek yenileme gecikmesini azaltır.
-    void loadLiveAnalysisReport();
-    const requestKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256);
+    // Sonuç verisi gelirken rapor bileşeni parçasını paralel ön-yükleyerek yenileme gecikmesini azaltır; prefetch reddi sessiz yakalanır.
+    void loadLiveAnalysisReport().catch(() => undefined);
+    const requestKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken);
     loadAnalysisResult(
       requestKey,
       () => httpsCallable<{ id: string }, AiArtifact>(getServices().functions, "getAnalysisResult")({ id: analysis.id }).then(response => response.data),
     )
-      .then(data => { if (active) { setArtifact(data); setError(""); setResultErrorKind("recoverable"); } })
+      .then(data => {
+        if (!active || requestKey !== latestResultKeyRef.current) return;
+        setArtifactState({ key: requestKey, data });
+        setError("");
+        setResultErrorKind("recoverable");
+      })
       .catch(failure => {
-        if (!active) return;
-        setResultErrorKind(classifyResultLoadError(failure));
+        if (!active || requestKey !== latestResultKeyRef.current) return;
+        const kind = classifyResultLoadError(failure);
+        if (kind !== "recoverable") setArtifactState(null);
+        setResultErrorKind(kind);
         setError(userError(failure));
       })
       .finally(() => { if (active) lifetime.current.reloading = false; });
     return () => { active = false; };
-  }, [analysis.id, uid, ready, job?.attemptId, job?.artifactSha256, refresh]);
+  }, [analysis.id, uid, ready, job?.attemptId, job?.artifactSha256, sessionToken, refresh]);
   const savedTable = tables?.find(table => table.sourceId === job?.sourceId && table.sheet === job?.selection?.sheet);
   const selected = tableKey ? tables?.find(table => tableIdentity(table) === tableKey) : job ? savedTable : tables?.length === 1 ? tables[0] : undefined;
   const tableUnavailable = Boolean(getTableUnavailabilityReason(selected, limits));
@@ -385,7 +439,8 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
     try {
       const response = await httpsCallable<unknown, { status?: string }>(getServices().functions, "startAnalysis", { timeout: 190_000 })({ id: analysis.id, sourceId: selected.sourceId, selection: normalizedSelection, locale: job?.status === "running" ? job.locale : getLocale() });
       if (lifetime.current.active && response?.data?.status === "completed") {
-        void loadLiveAnalysisReport();
+        void loadLiveAnalysisReport().catch(() => undefined);
+        setSnapshotTimedOut(false);
         setAwaitingCompletedSnapshot(true);
       }
     }
@@ -416,6 +471,36 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
     setRefresh(value => value + 1);
   }
 
+  // Snapshot geciktiğinde yeni model çağrısı başlatmadan salt okunur sonuç uç noktasını kontrol eder.
+  async function recheckResult() {
+    if (!uid || recheckingResult) return;
+    setRecheckingResult(true);
+    setError("");
+    const recoverKey = analysisResultRequestKey(uid, analysis.id, "recovered", "", sessionToken);
+    try {
+      const data = await loadAnalysisResult(
+        recoverKey,
+        () => httpsCallable<{ id: string }, AiArtifact>(getServices().functions, "getAnalysisResult")({ id: analysis.id }).then(response => response.data),
+      );
+      if (!lifetime.current.active) return;
+      setArtifactState({ key: recoverKey, data });
+      setSnapshotTimedOut(false);
+      setAwaitingCompletedSnapshot(false);
+      setResultErrorKind("recoverable");
+    } catch (failure) {
+      if (!lifetime.current.active) return;
+      const kind = classifyResultLoadError(failure);
+      if (kind !== "recoverable") {
+        setArtifactState(null);
+        setAwaitingCompletedSnapshot(false);
+      }
+      setResultErrorKind(kind);
+      setError(userError(failure));
+    } finally {
+      if (lifetime.current.active) setRecheckingResult(false);
+    }
+  }
+
   // Yeni davet varsa Firebase oturum bilgisini tazeler ve ücretli iş oluşturmadan tekrar tablo erişimini okur.
   async function recheckAccess() {
     if (!user || lifetime.current.reloading) return;
@@ -436,10 +521,28 @@ function AnalysisSession({ analysis }: { analysis: Analysis }) {
     }
   }
 
-  if (ready) {
-    return <div className="mt-7">{error ? <section className={panel} data-result-error={resultErrorKind}><p role="alert" className="text-sm text-destructive">{t(error)}</p>{resultErrorKind === "recoverable" && <Button className="mt-4" variant="outline" onClick={reload}>{t("Yeniden yükle")}</Button>}</section> : artifact ? <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LiveAnalysisReport artifact={artifact} job={job!} analysisId={analysis.id} /></Suspense> : <PageLoading label="Analiz yükleniyor…" />}</div>;
+  if (ready || recoveredArtifact) {
+    const resolvedJob: AiJob = job ?? {
+      status: "completed",
+      attemptId: "recovered",
+      attempts: 1,
+      maxAttempts: limits.attempts,
+      startedAt: analysis.updatedAt || analysis.createdAt,
+      leaseUntil: 0,
+      stage: "saving",
+      locale: artifact?.locale ?? "tr",
+      sourceId: artifact?.sources[0]?.sourceId ?? "",
+      selection: artifact?.scope.selection ?? defaults,
+    };
+    return <div className="mt-7">{error ? <section className={panel} data-result-error={resultErrorKind}><p role="alert" className="text-sm text-destructive">{t(error)}</p>{resultErrorKind === "recoverable" && <Button className="mt-4" variant="outline" onClick={reload}>{t("Yeniden yükle")}</Button>}</section> : artifact ? <ReportChunkBoundary key={`${currentResultKey}:${chunkRetry}`} onRetry={() => setChunkRetry(v => v + 1)}><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LiveAnalysisReport artifact={artifact} job={resolvedJob} analysisId={analysis.id} /></Suspense></ReportChunkBoundary> : <PageLoading label="Analiz yükleniyor…" />}</div>;
   }
-  if (awaitingCompletedSnapshot && !error) {
+  if (awaitingCompletedSnapshot) {
+    if (snapshotTimedOut || error) {
+      return <section className={`${panel} mt-7`} data-snapshot-timeout="true" data-result-error={resultErrorKind}>
+        <p role="alert" className="text-sm text-foreground">{t(error || "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.")}</p>
+        {resultErrorKind === "recoverable" && <Button className="mt-4" variant="outline" disabled={recheckingResult} onClick={recheckResult}>{t("Sonucu yeniden kontrol et")}</Button>}
+      </section>;
+    }
     return <div className="mt-7"><PageLoading label="Analiz yükleniyor…" /></div>;
   }
   if (running || pending) {

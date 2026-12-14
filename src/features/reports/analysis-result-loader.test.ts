@@ -5,6 +5,7 @@ import {
   classifyResultLoadError,
   loadAnalysisResult,
   resetAnalysisResultLoader,
+  userSessionToken,
 } from "./analysis-result-loader";
 
 afterEach(() => {
@@ -56,5 +57,20 @@ describe("analysis-result-loader", () => {
     expect(classifyResultLoadError({ code: "functions/not-found" })).toBe("not-found");
     expect(classifyResultLoadError({ code: "functions/permission-denied" })).toBe("unauthorized");
     expect(classifyResultLoadError({ code: "functions/unauthenticated" })).toBe("unauthorized");
+  });
+
+  it("assigns distinct session tokens across re-logins to the same uid and clears failed in-flight entries", async () => {
+    const firstSession = { uid: "same-user" };
+    const secondSession = { uid: "same-user" };
+    expect(userSessionToken(firstSession)).toBe(userSessionToken(firstSession));
+    expect(userSessionToken(firstSession)).not.toBe(userSessionToken(secondSession));
+
+    const k1 = analysisResultRequestKey("same-user", "rec-1", "att-1", "sha-1", userSessionToken(firstSession));
+    const failingFetcher = vi.fn().mockRejectedValueOnce(new Error("transient"));
+    await expect(loadAnalysisResult(k1, failingFetcher)).rejects.toThrow("transient");
+
+    const retryFetcher = vi.fn().mockResolvedValue({ version: 1 } as AiArtifact);
+    await expect(loadAnalysisResult(k1, retryFetcher)).resolves.toMatchObject({ version: 1 });
+    expect(retryFetcher).toHaveBeenCalledTimes(1);
   });
 });

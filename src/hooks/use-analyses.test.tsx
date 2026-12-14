@@ -86,4 +86,30 @@ describe("useAnalysis & useAnalyses isolation", () => {
     expect(result.current.loading).toBe(true);
     expect(result.current.rows).toEqual([]);
   });
+
+  it("ignores late snapshot callbacks fired after subscription cleanup", () => {
+    const idA = "11111111-1111-4111-8111-111111111111";
+    const idB = "22222222-2222-4222-8222-222222222222";
+    const { result, rerender } = renderHook(({ id }) => useAnalysis(id), { initialProps: { id: idA } });
+    const closedDocCallback = mocks.onDocSnap;
+
+    rerender({ id: idB });
+    act(() => {
+      closedDocCallback?.({
+        exists: () => true,
+        id: idA,
+        data: () => ({ title: "Stale Closed Callback", status: "completed" }),
+      });
+    });
+    expect(result.current.analysis).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    const listHook = renderHook(() => useAnalyses());
+    const closedListCallback = mocks.onListSnap;
+    listHook.unmount();
+    act(() => {
+      closedListCallback?.({ docs: [{ id: "late", data: () => ({ title: "Late Row" }) }] });
+    });
+    expect(listHook.result.current.rows).toEqual([]);
+  });
 });

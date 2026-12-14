@@ -1311,5 +1311,9 @@
   "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.": "Sources contain different currencies; amounts are not combined without a verified common currency.",
   "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.": "Sources reference different dates or periods; no single-period assumption is made.",
   "empty-ocr": "No readable text found in image",
-  "low-ocr-confidence": "Excluded due to low OCR confidence"
+  "low-ocr-confidence": "Excluded due to low OCR confidence",
+  "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.": "Analysis finished, but the report status has not updated yet. You can check for the result again without starting a new analysis.",
+  "Sonucu yeniden kontrol et": "Check result again",
+  "Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.": "The report view could not load. You can reopen it without starting a new analysis.",
+  "Rapor görünümünü yeniden aç": "Reopen report view"
 }

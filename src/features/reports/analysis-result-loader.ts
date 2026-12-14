@@ -3,10 +3,29 @@ import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage
 export type ResultLoadErrorKind = "recoverable" | "not-found" | "unauthorized";
 
 const inFlightResults = new Map<string, Promise<AiArtifact>>();
+let sessionObjectTokens = new WeakMap<object, string>();
+let nextSessionCounter = 0;
 
-// Aynı kullanıcı, kayıt, deneme ve artefakt parmak izi için tekilleştirme anahtarı üretir.
-export function analysisResultRequestKey(uid: string, analysisId: string, attemptId?: string, artifactSha256?: string) {
-  return JSON.stringify([uid, analysisId, attemptId ?? "", artifactSha256 ?? ""]);
+// Aktif oturum nesnesine özgü belirteç üretir; aynı hesap tekrar giriş yaptığında eski Promise karışmaz.
+export function userSessionToken(user: object | null | undefined) {
+  if (!user || typeof user !== "object") return "anonymous";
+  const existing = sessionObjectTokens.get(user);
+  if (existing) return existing;
+  nextSessionCounter += 1;
+  const created = `s-${nextSessionCounter}`;
+  sessionObjectTokens.set(user, created);
+  return created;
+}
+
+// Aynı kullanıcı, oturum, kayıt, deneme ve artefakt parmak izi için tekilleştirme anahtarı üretir.
+export function analysisResultRequestKey(
+  uid: string,
+  analysisId: string,
+  attemptId?: string,
+  artifactSha256?: string,
+  sessionToken = "",
+) {
+  return JSON.stringify([uid, analysisId, attemptId ?? "", artifactSha256 ?? "", sessionToken]);
 }
 
 // Aynı rapor parmak izi için eşzamanlı sonuç isteklerini tek çağrıda birleştirir; tamamlanınca önbelleği temizler.
@@ -31,7 +50,9 @@ export function classifyResultLoadError(error: unknown): ResultLoadErrorKind {
   return "recoverable";
 }
 
-// Test ve oturum sıfırlama senaryolarında bekleyen istek haritasını temizler.
+// Test ve oturum sıfırlama senaryolarında bekleyen istek haritasını ve oturum belirteçlerini temizler.
 export function resetAnalysisResultLoader() {
   inFlightResults.clear();
+  sessionObjectTokens = new WeakMap<object, string>();
+  nextSessionCounter = 0;
 }

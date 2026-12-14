@@ -1311,5 +1311,9 @@
   "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.": "Las fuentes contienen monedas diferentes; los importes no se combinan sin una moneda común verificada.",
   "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.": "Las fuentes hacen referencia a fechas o periodos distintos; no se asume un único periodo.",
   "empty-ocr": "No se encontró texto legible en la imagen",
-  "low-ocr-confidence": "Excluido por baja confianza de OCR"
+  "low-ocr-confidence": "Excluido por baja confianza de OCR",
+  "Analiz tamamlandı ancak rapor durumu henüz güncellenmedi. Yeni analiz başlatmadan sonucu yeniden kontrol edebilirsiniz.": "El análisis ha terminado, pero el estado del informe aún no se ha actualizado. Puede volver a comprobar el resultado sin iniciar un nuevo análisis.",
+  "Sonucu yeniden kontrol et": "Comprobar resultado de nuevo",
+  "Rapor görünümü yüklenemedi. Yeni analiz başlatmadan tekrar açabilirsiniz.": "No se pudo cargar la vista del informe. Puede volver a abrirla sin iniciar un nuevo análisis.",
+  "Rapor görünümünü yeniden aç": "Volver a abrir la vista del informe"
 }

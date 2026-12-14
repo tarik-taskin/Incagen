@@ -6,11 +6,18 @@ import type { AnalysisTable, AiJob } from "../../../functions/src/analysis/tabul
 import { TabularAnalysisPanel } from "./tabular-analysis-panel";
 import { resetAnalysisResultLoader } from "./analysis-result-loader";
 
-const mocks = vi.hoisted(() => ({ user: { uid: "owner-a" }, tables: vi.fn(), result: vi.fn(), start: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: { uid: "owner-a" }, tables: vi.fn(), result: vi.fn(), start: vi.fn(), chunkBroken: false }));
 vi.mock("../../lib/auth-context", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("../../lib/firebase", () => ({ getServices: () => ({ functions: {} }) }));
 vi.mock("firebase/functions", () => ({ httpsCallable: (_functions: unknown, name: string) => name === "startAnalysis" ? mocks.start : name === "getAnalysisResult" ? mocks.result : mocks.tables }));
-vi.mock("./live-analysis-report", () => ({ default: ({ artifact }: { artifact: { result: { objective: string } } }) => <p>{artifact.result.objective}</p> }));
+vi.mock("./live-analysis-report", () => ({
+  default: ({ artifact }: { artifact: { result: { objective: string } } }) => {
+    if (mocks.chunkBroken) {
+      throw new Error("Simulated lazy chunk load failure");
+    }
+    return <p>{artifact.result.objective}</p>;
+  },
+}));
 
 const sourceA: AnalysisTable = { sourceId: "file-0", fileName: "revenue.xlsx", sheet: "Q1", columns: ["Team", "Amount", "Region"], rows: 10 };
 const sourceB: AnalysisTable = { sourceId: "file-1", fileName: "costs.xlsx", sheet: "Q1", columns: ["Team", "Cost"], rows: 20 };
@@ -20,7 +27,7 @@ const failed: AiJob = { status: "failed", attemptId: "attempt-a", attempts: 1, m
 const analysis = { id: "analysis-a", status: "completed", createdAt: 1, updatedAt: 1 } as Analysis;
 
 beforeEach(() => {
-  mocks.user = { uid: "owner-a" }; mocks.tables.mockReset(); mocks.result.mockReset(); mocks.start.mockReset();
+  mocks.user = { uid: "owner-a" }; mocks.tables.mockReset(); mocks.result.mockReset(); mocks.start.mockReset(); mocks.chunkBroken = false;
   mocks.tables.mockResolvedValue({ data: { access: "available", tables: [sourceA, sourceB], limits } });
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.setPointerCapture = () => {};
@@ -185,4 +192,100 @@ it("detaches previous report session when analysis is re-prepared with a new art
   view.rerender(<TabularAnalysisPanel analysis={secondPrep} />);
   expect(screen.queryByText("Old prepared report")).not.toBeInTheDocument();
   expect(await screen.findByRole("heading", { name: "Tablodan net bir özet." })).toBeVisible();
+});
+
+it("offers read-only recovery without calling startAnalysis again when Firestore snapshot stalls", async () => {
+  mocks.start.mockResolvedValue({ data: { id: analysis.id, status: "completed", reused: false } });
+  mocks.result.mockResolvedValue({
+    data: {
+      sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+      scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+      locale: "tr",
+      result: { objective: "Recovered when snapshot stalled" },
+    },
+  });
+  render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={25} />);
+  await choose("Analiz tablosu", "revenue.xlsx · Q1");
+  await choose("Hesaplama", "Kayıt sayısı");
+  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+
+  const recoverBtn = await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" });
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(recoverBtn);
+  expect(await screen.findByText("Recovered when snapshot stalled")).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(mocks.result).toHaveBeenCalledTimes(1);
+});
+
+it("detaches old artifact immediately when artifactSha256 changes and ignores late old-SHA responses", async () => {
+  let resolveOld!: (value: { data: { result: { objective: string } } }) => void;
+  mocks.result
+    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 1" } } })
+    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 2" } } });
+  const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-1" } }} />);
+  expect(await screen.findByText("Artifact SHA 1")).toBeVisible();
+
+  view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-2" } }} />);
+  expect(screen.queryByText("Artifact SHA 1")).not.toBeInTheDocument();
+  expect(await screen.findByText("Artifact SHA 2")).toBeVisible();
+
+  // Eski SHA yanıtı yeni SHA'dan sonra gelse bile görünümü geri döndüremez.
+  mocks.result.mockReset();
+  mocks.result
+    .mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }))
+    .mockResolvedValueOnce({ data: { result: { objective: "Newest SHA 4" } } });
+  view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-3" } }} />);
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
+  view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-4" } }} />);
+  expect(await screen.findByText("Newest SHA 4")).toBeVisible();
+  await act(async () => { resolveOld({ data: { result: { objective: "Stale SHA 3" } } }); });
+  expect(screen.getByText("Newest SHA 4")).toBeVisible();
+  expect(screen.queryByText("Stale SHA 3")).not.toBeInTheDocument();
+});
+
+it("catches lazy report view errors with ReportChunkBoundary and recovers without starting a new analysis", async () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.chunkBroken = true;
+  mocks.result.mockResolvedValue({ data: { result: { objective: "Recovered report chunk" } } });
+  render(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const } }} />);
+
+  const reopen = await screen.findByRole("button", { name: "Rapor görünümünü yeniden aç" });
+  expect(reopen.closest("[data-chunk-error]")).toHaveAttribute("data-chunk-error", "true");
+  mocks.chunkBroken = false;
+  await userEvent.click(reopen);
+  expect(await screen.findByText("Recovered report chunk")).toBeVisible();
+  expect(mocks.start).not.toHaveBeenCalled();
+  spy.mockRestore();
+});
+
+it("clears visible report immediately on permission-denied and starts a fresh request when the same account re-signs in", async () => {
+  mocks.result.mockResolvedValueOnce({ data: { result: { objective: "Authorized content" } } });
+  const ready = { ...analysis, ai: { ...failed, status: "completed" as const } };
+  const view = render(<TabularAnalysisPanel analysis={ready} />);
+  expect(await screen.findByText("Authorized content")).toBeVisible();
+
+  // permission-denied anında önceki rapor içeriğini gizler.
+  mocks.user = { uid: "owner-a" };
+  mocks.result.mockRejectedValueOnce(Object.assign(new Error("Yetki kalktı"), { code: "functions/permission-denied" }));
+  view.rerender(<TabularAnalysisPanel analysis={ready} />);
+  expect(screen.queryByText("Authorized content")).not.toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toBeVisible();
+
+  // Aynı hesaba yeni oturum nesnesiyle yeniden giriş eski bekleyen Promise'i devralmaz.
+  let resolveStale!: (value: { data: { result: { objective: string } } }) => void;
+  mocks.user = { uid: "owner-a" };
+  mocks.result
+    .mockReturnValueOnce(new Promise(resolve => { resolveStale = resolve; }))
+    .mockResolvedValueOnce({ data: { result: { objective: "Fresh login content" } } });
+  view.rerender(<TabularAnalysisPanel analysis={ready} />);
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(3));
+
+  mocks.user = { uid: "owner-a" };
+  view.rerender(<TabularAnalysisPanel analysis={ready} />);
+  expect(await screen.findByText("Fresh login content")).toBeVisible();
+  expect(mocks.result).toHaveBeenCalledTimes(4);
+
+  await act(async () => { resolveStale({ data: { result: { objective: "Old session content" } } }); });
+  expect(screen.getByText("Fresh login content")).toBeVisible();
+  expect(screen.queryByText("Old session content")).not.toBeInTheDocument();
 });
