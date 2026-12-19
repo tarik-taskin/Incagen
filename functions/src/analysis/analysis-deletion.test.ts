@@ -160,4 +160,104 @@ describe("analysis-deletion retention cursor pagination and PII-free diagnostics
     expect(retentionFailureCode({ code: "firestore/unavailable" })).toBe("firestore-error");
     expect(retentionFailureCode(new Error("unexpected"))).toBe("unknown-error");
   });
+
+  it("never skips the first unprocessed doc when deletion budget exhausts (r1,r2 then r3,r4) and resumes past deleted cursor docs", async () => {
+    const baseExpiry = Date.UTC(2026, 11, 1);
+    let docs = [1, 2, 3, 4].map(n => fakeDoc("u1", `r${n}`, baseExpiry + n));
+    let storedCursor: RetentionCursor | null = null;
+    const deleted: string[] = [];
+
+    const fetchPage = async (_d: Timestamp, limit: number, afterDoc: unknown, minExp?: Timestamp) => {
+      let slice = docs.filter(d => !minExp || d.data().betaExpiresAt.toMillis() >= minExp.toMillis());
+      if (afterDoc) {
+        const afterPath = (afterDoc as { ref: { path: string } }).ref.path;
+        const idx = slice.findIndex(d => d.ref.path === afterPath);
+        slice = idx >= 0 ? slice.slice(idx + 1) : slice;
+      }
+      return { docs: slice.slice(0, limit) };
+    };
+
+    const runOnce = () => deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 2,
+      maxPages: 4,
+      cursorStore: { read: async () => storedCursor, write: async c => { storedCursor = c; } },
+      fetchPage,
+      deleteOne: async (_uid, id) => {
+        deleted.push(id);
+        docs = docs.filter(d => d.id !== id);
+        return true;
+      },
+    });
+
+    const pass1 = await runOnce();
+    expect(pass1).toEqual({ expired: 2, deleted: 2 });
+    expect(deleted).toEqual(["r1", "r2"]);
+    expect(storedCursor?.lastDocPath).toBe("users/u1/analyses/r2");
+
+    // Eski imleç belgesi r2 silinmiş olsa bile r3 kaldığı yerden açılır ve atlanmaz.
+    const pass2 = await runOnce();
+    expect(pass2).toEqual({ expired: 2, deleted: 2 });
+    expect(deleted).toEqual(["r1", "r2", "r3", "r4"]);
+    expect(storedCursor?.lastDocPath).toBe("users/u1/analyses/r4");
+
+    const pass3 = await runOnce();
+    expect(pass3).toEqual({ expired: 0, deleted: 0 });
+    expect(storedCursor).toBeNull();
+  });
+
+  it("handles corrupt/legacy cursor fallback, cursor write failures, large equal-expiry batches, concurrent leases, and mixed records", async () => {
+    const now = Date.UTC(2026, 11, 13);
+    const sameExpiry = Date.UTC(2026, 11, 1);
+
+    // 1. Bozuk imleç -> fallback: true, baştan tarar ve imleç yazma hatasını PII-siz raporlar.
+    const warns: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const infos: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    await deleteExpiredBetaAnalyses(now, {
+      pageSize: 1,
+      maxPages: 1,
+      cursorStore: {
+        read: async () => ({ lastExpiresAtMs: Number.NaN, lastDocPath: "invalid/path", updatedAt: 0 }),
+        write: async () => { throw Object.assign(new Error("firestore unavailable"), { code: "firestore/unavailable" }); },
+      },
+      fetchPage: async () => ({ docs: [fakeDoc("u1", "a1", sameExpiry), fakeDoc("u1", "a2", sameExpiry)] }),
+      deleteOne: async () => true,
+      logWarn: (event, payload) => warns.push({ event, payload }),
+      logInfo: (event, payload) => infos.push({ event, payload }),
+    });
+    expect(warns).toEqual([{ event: "beta-retention-cursor-write-failed", payload: { reason: "firestore-error" } }]);
+    expect(infos[0].payload).toMatchObject({ cursorFallback: true, cursorWriteFailed: true, deleted: 1 });
+
+    // 2. Eşit vadeli büyük küme + aktif/süresi dolmuş/işaretsiz karışık kayıtlar + eşzamanlı lease koruması.
+    const expiredDocs = Array.from({ length: 7 }, (_, i) => fakeDoc(`u-${i}`, `exp-${i}`, sameExpiry));
+    const leased = new Set<string>();
+    const activeDeleted: string[] = [];
+    let cursor: RetentionCursor | null = null;
+    const fetchExpired = async (_d: Timestamp, limit: number, afterDoc: unknown, minExp?: Timestamp) => {
+      let slice = expiredDocs.filter(d => !activeDeleted.includes(d.id) && (!minExp || d.data().betaExpiresAt.toMillis() >= minExp.toMillis()));
+      if (afterDoc) {
+        const afterPath = (afterDoc as { ref: { path: string } }).ref.path;
+        const idx = slice.findIndex(d => d.ref.path === afterPath);
+        slice = idx >= 0 ? slice.slice(idx + 1) : slice;
+      }
+      return { docs: slice.slice(0, limit) };
+    };
+    const deleteWithLease = async (_uid: string, id: string) => {
+      if (leased.has(id)) return false;
+      leased.add(id);
+      activeDeleted.push(id);
+      return true;
+    };
+
+    // İki eşzamanlı çalışma aynı belgeyi çift silmez.
+    const [r1, r2] = await Promise.all([
+      deleteExpiredBetaAnalyses(now, { pageSize: 3, maxPages: 2, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage: fetchExpired, deleteOne: deleteWithLease }),
+      deleteExpiredBetaAnalyses(now, { pageSize: 3, maxPages: 2, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage: fetchExpired, deleteOne: deleteWithLease }),
+    ]);
+    expect(r1.deleted + r2.deleted).toBeLessThanOrEqual(7);
+    while (cursor !== null) {
+      await deleteExpiredBetaAnalyses(now, { pageSize: 3, maxPages: 2, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage: fetchExpired, deleteOne: deleteWithLease });
+    }
+    expect(new Set(activeDeleted).size).toBe(7);
+    expect(activeDeleted).toHaveLength(7);
+  });
 });

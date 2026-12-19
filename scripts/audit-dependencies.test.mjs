@@ -56,7 +56,7 @@ test("classifies clean, vulnerability, registry outage, unreadable, and mixed tr
       if (cwd === ".") {
         return { exitCode: 1, stdout: JSON.stringify({ error: { code: "ETIMEDOUT", summary: "request timeout" } }) };
       }
-      return { exitCode: 1, stdout: JSON.stringify({ metadata: { vulnerabilities: { high: 2, critical: 0 } } }) };
+      return { exitCode: 1, stdout: JSON.stringify({ metadata: { vulnerabilities: { low: 0, moderate: 0, high: 2, critical: 0, total: 2 } } }) };
     },
   });
   assert.deepEqual(auditedTrees, [".", "functions"]);
@@ -64,6 +64,47 @@ test("classifies clean, vulnerability, registry outage, unreadable, and mixed tr
   assert.equal(mixed.reason, "audit_mixed_failure");
   assert.equal(mixed.trees[0].status, "registry_outage");
   assert.equal(mixed.trees[1].status, "vulnerability");
+});
+
+test("rejects empty stdout, missing/non-numeric/negative/inconsistent counts, and separates process errors/signals/timeouts", () => {
+  // 041: Boş JSON çıktısı exitCode 0 olsa bile unreadable olur.
+  assert.equal(classifyAuditResult({ exitCode: 0, stdout: "", stderr: "" }).status, "unreadable");
+  assert.equal(classifyAuditResult({ exitCode: 0, stdout: "   \n", stderr: "" }).status, "unreadable");
+
+  // 042: Eksik, sayısal olmayan, negatif veya toplamla tutarsız sayaçlar unreadable olur.
+  for (const counts of [
+    {},
+    { low: 0, moderate: 0, high: "bad", critical: 0, total: 0 },
+    { low: -1, moderate: 1, high: 0, critical: 0, total: 0 },
+    { low: 1, moderate: 0, high: 0, critical: 0, total: 9 },
+    { high: 0, critical: 0 },
+  ]) {
+    const res = classifyAuditResult({ exitCode: 0, stdout: JSON.stringify({ metadata: { vulnerabilities: counts } }) });
+    assert.equal(res.status, "unreadable");
+    assert.equal(res.reason, "audit_unreadable");
+  }
+
+  // 043: Gerçek high/critical bulgusu olmadan sıfır dışı çıkış process_error olarak ayrılır.
+  const procErr = classifyAuditResult({
+    exitCode: 2,
+    stdout: JSON.stringify({ metadata: { vulnerabilities: { low: 0, moderate: 2, high: 0, critical: 0, total: 2 } } }),
+  });
+  assert.equal(procErr.status, "process_error");
+  assert.equal(procErr.reason, "audit_process_error");
+  assert.equal(procErr.exitCode, 2);
+
+  // 044: Sinyal, timeout ve izin hatası yapılandırılmış kayıtta görünür.
+  const signaled = classifyAuditResult({ exitCode: null, signal: "SIGTERM", stdout: "" });
+  assert.equal(signaled.status, "unreadable");
+  assert.equal(signaled.signal, "SIGTERM");
+
+  const timedOut = classifyAuditResult({ exitCode: null, errorCode: "ETIMEDOUT", stdout: "" });
+  assert.equal(timedOut.status, "registry_outage");
+  assert.equal(timedOut.code, "ETIMEDOUT");
+
+  const permErr = classifyAuditResult({ exitCode: null, errorCode: "EACCES", stdout: "" });
+  assert.equal(permErr.status, "unreadable");
+  assert.equal(permErr.code, "EACCES");
 });
 
 test("CLI entrypoint parses arguments and rejects unknown flags", () => {

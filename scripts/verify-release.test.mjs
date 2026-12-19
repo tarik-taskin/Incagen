@@ -89,6 +89,9 @@ test("secret markers are rejected in text, JSON, source maps and private-key hea
   for (const [name, content] of [["leak.txt", "GEMINI_API_KEY=synthetic"], ["leak.map", "SecretManagerServiceClient"], ["leak.json", '{"type":"service_account"}'], ["leak.md", "-----BEGIN PRIVATE KEY-----"], ["leak.xml", "-----BEGIN RSA PRIVATE KEY-----"]]) {
     assert.throws(() => verifyDistDirectory(fixture(t, { extra: { [name]: content } }), revision), /Backend secret/);
   }
+  for (const [name, content] of [["assets/local-leak.js", "export const call = 'getLocalComparisonTables';"], ["assets/summary-leak.js", "const fn = 'runLocalGroundedSummary';"]]) {
+    assert.throws(() => verifyDistDirectory(fixture(t, { extra: { [name]: content } }), revision), /yerel özet\/karşılaştırma/);
+  }
 });
 
 test("git check uses an isolated repo and deterministically rejects dirty trees", t => {

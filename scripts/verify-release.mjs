@@ -17,6 +17,7 @@ const retryableHttp = new Set([408, 429, 502, 503, 504]);
 const retryableTransport = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 export const HOSTING_COMMENT = "<!-- This site is hosted on Netlify. Anyone can build and deploy a site\n     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=9a03e44c-44d8-4c0b-8443-91fba5b9abf9\n     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->\n";
 export const FORBIDDEN_SECRET_PATTERNS = [/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/, /GEMINI_API_KEY|SecretManagerServiceClient|@google\/genai|AI_GATEWAY_TOKEN/, /["']type["']\s*:\s*["']service_account["']/, /["'](?:private_key|client_secret)["']\s*:/, /ya29\.[A-Za-z0-9_-]{20,}/];
+export const FORBIDDEN_LIVE_LOCAL_SUMMARY_PATTERNS = [/runLocalGroundedSummary|getLocalGroundedSummary|getLocalSummarySource|getLocalComparisonTables|local-grounded-summary|local-period-comparison/];
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
 // Salt okunur Git kontrolü; kirli ağaç veya başka commit'ten paket tam kabulden geçemez.
@@ -73,6 +74,7 @@ export function verifyDistDirectory(directory = "dist", revision, { inviteBeta =
     if (!textExtensions.has(extname(name))) continue;
     const content = readFileSync(join(directory, name), "utf8");
     for (const pattern of FORBIDDEN_SECRET_PATTERNS) assert.ok(!pattern.test(content), `Backend secret/modül işareti bulundu: ${name}`);
+    for (const pattern of FORBIDDEN_LIVE_LOCAL_SUMMARY_PATTERNS) assert.ok(!pattern.test(content), `Canlı pakette emülatöre özel yerel özet/karşılaştırma sızıntısı bulundu: ${name}`);
     if (name.endsWith(".js")) {
       js.push(content);
       for (const match of content.matchAll(/AIza[A-Za-z0-9_-]{35}/g)) if (digest(match[0]) === config.apiKeySha256) publicKeyFound = true;

@@ -11,11 +11,83 @@ const manualChecks = [
   "retention-deletion", "cohort-approval", "rollback-rehearsal",
 ];
 const referencePattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
+const commitShaPattern = /^[a-f0-9]{40}$/;
+const digestSha256Pattern = /^[a-f0-9]{64}$/;
 
 // Düz karar nesnesine bilinmeyen alanların veya kimlik bilgilerinin eklenmesine izin vermez.
 function hasFields(record, keys) {
   return record !== null && typeof record === "object" && !Array.isArray(record)
     && Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key));
+}
+
+// Resmî beta açılış kararının tek kanonik doğrulayıcısı; tam SHA, acceptanceSha256 ve altı insan onayını doğrular.
+export function validateCanonicalLaunchDecision(
+  value,
+  { expectedCommit, expectedAcceptanceSha256, now = Date.now(), allowPending = false } = {},
+) {
+  if (!hasFields(value, ["schemaVersion", "project", "gitCommit", "acceptanceSha256", "checks"])) {
+    throw new Error("Davetli açılış kararı şeması geçersiz.");
+  }
+  if (value.schemaVersion !== 1 || value.project !== project) {
+    throw new Error("Davetli açılış kararındaki proje kimliği veya sürüm eşleşmiyor.");
+  }
+  if (typeof value.gitCommit !== "string" || !commitShaPattern.test(value.gitCommit)) {
+    throw new Error("Davetli açılış kararında 40 karakterlik gitCommit SHA eksik.");
+  }
+  if (expectedCommit && value.gitCommit !== expectedCommit) {
+    throw new Error("Davetli açılış kararındaki gitCommit güncel aday ile eşleşmiyor.");
+  }
+  if (typeof value.acceptanceSha256 !== "string" || !digestSha256Pattern.test(value.acceptanceSha256)) {
+    throw new Error("Davetli açılış kararında geçerli acceptanceSha256 özeti eksik.");
+  }
+  if (expectedAcceptanceSha256 && value.acceptanceSha256 !== expectedAcceptanceSha256) {
+    throw new Error("Davetli açılış kararındaki acceptanceSha256 tam kabul kanıtıyla eşleşmiyor.");
+  }
+  // Önceki karar dosyasındaki eski bütçe alanı kalan onayları geçersiz kılmaz.
+  if (!hasFields(value.checks, manualChecks) && !hasFields(value.checks, [...manualChecks, "budget-delivery"])) {
+    throw new Error("Davetli açılış kararındaki checks alanları geçersiz.");
+  }
+
+  const blockers = [];
+  const approvedChecks = [];
+  for (const name of manualChecks) {
+    const check = value.checks[name];
+    if (!hasFields(check, ["decision", "reference", "decidedAt"])) {
+      throw new Error(`Davetli açılış kararındaki ${name} kaydı geçersiz.`);
+    }
+    if (check.decision === "pending" && check.reference === null && check.decidedAt === null) {
+      blockers.push(`${name}-pending`);
+      continue;
+    }
+    const timestamp = typeof check.decidedAt === "string" ? Date.parse(check.decidedAt) : NaN;
+    if (!["approved", "blocked"].includes(check.decision)
+      || typeof check.reference !== "string" || !referencePattern.test(check.reference)
+      || !Number.isFinite(timestamp) || timestamp > now || new Date(timestamp).toISOString() !== check.decidedAt) {
+      throw new Error(`Davetli açılış kararındaki ${name} onayı geçersiz veya gelecekte.`);
+    }
+    if (check.decision === "blocked") {
+      blockers.push(`${name}-blocked`);
+    } else {
+      approvedChecks.push({ name, reference: check.reference, decidedAt: check.decidedAt });
+    }
+  }
+
+  if (!allowPending && blockers.length > 0) {
+    throw new Error(`Davetli açılış için tüm insan kararları onaylı olmalıdır (${blockers.join(", ")}).`);
+  }
+
+  return {
+    kind: "approved-decision",
+    schemaVersion: 1,
+    project: value.project,
+    commit: value.gitCommit,
+    gitCommit: value.gitCommit,
+    acceptanceSha256: value.acceptanceSha256,
+    decision: blockers.length === 0 ? "approve" : "incomplete",
+    status: blockers.length === 0 ? "approved" : "incomplete",
+    blockers,
+    checks: approvedChecks,
+  };
 }
 
 // Açık operasyon kararlarını tam bir mekanik kabul koşusuna bağlar.
@@ -35,27 +107,13 @@ function inspectLaunchDecision(directory, evidence, now) {
     const root = resolve(directory);
     if (!existsSync(join(root, fileName))) return pending;
     const { value } = readEvidenceJson(root, fileName, fileName);
-    if (!hasFields(value, ["schemaVersion", "project", "gitCommit", "acceptanceSha256", "checks"])
-      || value.schemaVersion !== 1 || value.project !== project || value.gitCommit !== evidence.gitCommit
-      || value.acceptanceSha256 !== evidence.acceptanceSha256) return invalid;
-    // Önceki karar dosyasındaki eski bütçe alanı kalan onayları geçersiz kılmaz.
-    if (!hasFields(value.checks, manualChecks) && !hasFields(value.checks, [...manualChecks, "budget-delivery"])) return invalid;
-
-    const blockers = [];
-    for (const name of manualChecks) {
-      const check = value.checks[name];
-      if (!hasFields(check, ["decision", "reference", "decidedAt"])) return invalid;
-      if (check.decision === "pending" && check.reference === null && check.decidedAt === null) {
-        blockers.push(`${name}-pending`);
-        continue;
-      }
-      const timestamp = typeof check.decidedAt === "string" ? Date.parse(check.decidedAt) : NaN;
-      if (!["approved", "blocked"].includes(check.decision)
-        || typeof check.reference !== "string" || !referencePattern.test(check.reference)
-        || !Number.isFinite(timestamp) || timestamp > now || new Date(timestamp).toISOString() !== check.decidedAt) return invalid;
-      if (check.decision === "blocked") blockers.push(`${name}-blocked`);
-    }
-    return { status: blockers.length ? "incomplete" : "approved", blockers };
+    const validated = validateCanonicalLaunchDecision(value, {
+      expectedCommit: evidence.gitCommit,
+      expectedAcceptanceSha256: evidence.acceptanceSha256,
+      now,
+      allowPending: true,
+    });
+    return { status: validated.status, blockers: validated.blockers };
   } catch {
     return invalid;
   }

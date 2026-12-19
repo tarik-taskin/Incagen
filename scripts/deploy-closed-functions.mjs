@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,11 +23,13 @@ import {
 } from "./closed-backend.mjs";
 import { verifyGitStatus } from "./verify-release.mjs";
 import { inspectCoordinatedRetention } from "./check-beta-operations.mjs";
+import { validateCanonicalLaunchDecision } from "./beta-launch-readiness.mjs";
 
 const shaPattern = /^[a-f0-9]{40}$/;
+const expectedRepoSlug = "tarik-taskin/Incagen";
 const retentionTargets = ["deleteAnalysis", "cleanupBetaAnalyses"];
 const maxFutureClockSkewMs = 5 * 60_000;
-const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --retention-only [--plan] | --rollback-closed] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --retention-only --invite-beta [--plan] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --invite-beta [--plan] [--prior-evidence <dosya> | --launch-decision <dosya> | --evidence <dosya>] [--ci-evidence <dosya>] [--expected-live-commit <40-karakter-SHA>]";
+const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --retention-only [--plan] | --rollback-closed] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --retention-only --invite-beta [--plan] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --invite-beta [--plan] [--prior-evidence <dosya> | --launch-decision <dosya> | --evidence <dosya>] [--acceptance-evidence <dosya>] [--ci-evidence <dosya>] [--expected-live-commit <40-karakter-SHA>]";
 
 // Dağıtım kiplerini ve kanıt bayraklarını kesin ve birbirini dışlayan biçimde ayrıştırır.
 export function parseDeployArgs(args) {
@@ -48,6 +51,7 @@ export function parseDeployArgs(args) {
     let planOnly = false;
     let priorEvidencePath;
     let launchDecisionPath;
+    let acceptanceEvidencePath;
     let ciEvidencePath;
     let expectedLiveCommit;
     const takeValue = (index, flag) => {
@@ -76,6 +80,11 @@ export function parseDeployArgs(args) {
         const res = takeValue(i, "--launch-decision");
         launchDecisionPath = res.value;
         i += res.advance;
+      } else if (arg === "--acceptance-evidence" || arg.startsWith("--acceptance-evidence=")) {
+        if (acceptanceEvidencePath) throw new Error(usageMessage);
+        const res = takeValue(i, "--acceptance-evidence");
+        acceptanceEvidencePath = res.value;
+        i += res.advance;
       } else if (arg === "--ci-evidence" || arg.startsWith("--ci-evidence=")) {
         if (ciEvidencePath) throw new Error(usageMessage);
         const res = takeValue(i, "--ci-evidence");
@@ -96,6 +105,7 @@ export function parseDeployArgs(args) {
       planOnly,
       ...(priorEvidencePath ? { priorEvidencePath, evidencePath: priorEvidencePath } : {}),
       ...(launchDecisionPath ? { launchDecisionPath } : {}),
+      ...(acceptanceEvidencePath ? { acceptanceEvidencePath } : {}),
       ...(ciEvidencePath ? { ciEvidencePath } : {}),
       ...(expectedLiveCommit ? { expectedLiveCommit } : {}),
     };
@@ -143,31 +153,14 @@ export function validatePriorInviteEvidence(evidence, expectedLiveCommit, { now 
   };
 }
 
-// İlk beta açılış kararı belgesini salt okunur hazır bayrağından ayırarak kesin onay ve aday SHA ile doğrular.
-export function validateLaunchDecisionEvidence(evidence, candidateCommit, { now = Date.now() } = {}) {
-  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
-    throw new Error("Davetli açılış kararı belgesi geçersiz.");
-  }
-  const sha = evidence.commit ?? evidence.revision?.commit;
-  if (typeof sha !== "string" || !shaPattern.test(sha)) {
-    throw new Error("Davetli açılış kararında 40 karakterlik SHA eksik.");
-  }
-  if (candidateCommit && sha !== candidateCommit) {
-    throw new Error("Davetli açılış kararındaki SHA güncel aday ile eşleşmiyor.");
-  }
-  if (evidence.project !== undefined && evidence.project !== project) {
-    throw new Error("Davetli açılış kararındaki proje kimliği eşleşmiyor.");
-  }
-  if (evidence.decision !== "approve") {
-    throw new Error("Davetli açılış için açık onay kararı (decision: \"approve\") gerekli.");
-  }
-  assertNonFutureTimestamp(evidence.decidedAt ?? evidence.verifiedAt, now, "Davetli açılış kararı");
-  return {
-    kind: "approved-decision",
-    commit: sha,
-    decision: "approve",
-    project: evidence.project ?? project,
-  };
+// Resmî beta açılış kararını kanonik doğrulayıcı ile doğrular; geçmiş karar yeni aday SHA'sına kopyalanamaz.
+export function validateLaunchDecisionEvidence(evidence, candidateCommit, { expectedAcceptanceSha256, now = Date.now() } = {}) {
+  return validateCanonicalLaunchDecision(evidence, {
+    expectedCommit: candidateCommit,
+    expectedAcceptanceSha256,
+    now,
+    allowPending: false,
+  });
 }
 
 // Önceki davetli yayın kanıtı ile açık ürün açılış kararını ayrı doğrular (tekil yardımcı giriş noktası).
@@ -178,7 +171,21 @@ export function validateInviteReleaseEvidence(evidence, expectedCommit, opts = {
   return validateLaunchDecisionEvidence(evidence, expectedCommit, opts);
 }
 
-// Aday SHA için main dalındaki Quality işinin tamamlanmış ve başarılı olduğunu doğrular; iptal/çalışıyor/atlandı reddedilir.
+// GitHub koşusunun tarik-taskin/Incagen deposuna ait olduğunu url veya repository alanından doğrular.
+function isExpectedRepository(run) {
+  const repoValue = typeof run.repository === "string"
+    ? run.repository
+    : typeof run.repository?.nameWithOwner === "string"
+      ? run.repository.nameWithOwner
+      : null;
+  if (repoValue !== null && repoValue !== expectedRepoSlug) return false;
+  if (typeof run.url === "string" && !run.url.startsWith(`https://github.com/${expectedRepoSlug}/actions/runs/`)) {
+    return false;
+  }
+  return repoValue === expectedRepoSlug || (typeof run.url === "string" && run.url.startsWith(`https://github.com/${expectedRepoSlug}/actions/runs/`));
+}
+
+// Aday SHA için main dalındaki Quality işinin tamamlanmış ve başarılı olduğunu doğrular; depo/dal/SHA/sonuç kontrolü zorunludur.
 export function validateQualityRunEvidence(runOrList, candidateCommit) {
   const candidates = Array.isArray(runOrList) ? runOrList : runOrList ? [runOrList] : [];
   if (candidates.length === 0) {
@@ -192,10 +199,15 @@ export function validateQualityRunEvidence(runOrList, candidateCommit) {
   if (matching.length === 0) {
     throw new Error("GitHub Quality kaydı main dalı ve güncel aday SHA’sı ile eşleşmiyor.");
   }
-  const succeeded = matching.find(run => run.status === "completed" && run.conclusion === "success");
+  const repoMatched = matching.filter(isExpectedRepository);
+  if (repoMatched.length === 0) {
+    throw new Error(`GitHub Quality kaydı ${expectedRepoSlug} deposuna ait değil.`);
+  }
+  const succeeded = repoMatched.find(run => run.status === "completed" && run.conclusion === "success");
   if (succeeded) {
     return {
       status: "verified",
+      repository: expectedRepoSlug,
       workflowName: "Quality",
       branch: "main",
       commit: candidateCommit,
@@ -203,34 +215,48 @@ export function validateQualityRunEvidence(runOrList, candidateCommit) {
       url: succeeded.url ?? null,
     };
   }
-  const sample = matching[0];
+  const sample = repoMatched[0];
   if (sample.status !== "completed") {
     throw new Error(`Aday SHA’nın GitHub Quality koşusu henüz tamamlanmadı (status: ${sample.status ?? "unknown"}).`);
   }
   throw new Error(`Aday SHA’nın GitHub Quality koşusu başarılı değil (conclusion: ${sample.conclusion ?? "unknown"}).`);
 }
 
-// GitHub Quality koşusunu dosya kanıtı veya GitHub CLI üzerinden salt okunur doğrular.
+// GitHub Quality koşusunu salt okunur planda --ci-evidence ile, gerçek mutasyonda resmî gh erişimiyle doğrular.
 export function checkGitHubQuality(candidateCommit, deps = {}) {
   if (deps.checkQuality) {
     return deps.checkQuality(candidateCommit);
   }
   try {
+    const execFn = deps.runExec ?? execFileSync;
     if (deps.ciEvidencePath) {
       const readRaw = deps.readEvidenceFile ?? (path => readFileSync(path, "utf8"));
       const parsed = JSON.parse(readRaw(deps.ciEvidencePath));
-      return validateQualityRunEvidence(parsed, candidateCommit);
+      const localVerified = validateQualityRunEvidence(parsed, candidateCommit);
+      if (deps.planOnly) {
+        return { ...localVerified, source: "ci-evidence-file" };
+      }
+      if (!localVerified.runId) {
+        throw new Error("GitHub Quality yerel kanıtında mutasyon doğrulaması için runId eksik.");
+      }
+      const rawRun = execFn("gh", [
+        "run", "view", String(localVerified.runId),
+        "--repo", expectedRepoSlug,
+        "--json", "workflowName,headBranch,headSha,status,conclusion,databaseId,url",
+      ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 });
+      const liveVerified = validateQualityRunEvidence(JSON.parse(rawRun), candidateCommit);
+      return { ...liveVerified, source: "gh-reverified" };
     }
-    const execFn = deps.runExec ?? execFileSync;
     const raw = execFn("gh", [
       "run", "list",
+      "--repo", expectedRepoSlug,
       "--workflow", "Quality",
       "--branch", "main",
       "--commit", candidateCommit,
       "--limit", "10",
       "--json", "workflowName,headBranch,headSha,status,conclusion,databaseId,url",
     ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 });
-    return validateQualityRunEvidence(JSON.parse(raw), candidateCommit);
+    return { ...validateQualityRunEvidence(JSON.parse(raw), candidateCommit), source: "gh-run-list" };
   } catch (error) {
     const message = error instanceof Error ? error.message : "GitHub Quality sonucu okunamadı.";
     if (message.includes("GitHub Quality") || message.includes("Quality")) {
@@ -306,19 +332,50 @@ function readWorkerOrigin(root, deps, readEnv) {
   }
 }
 
-// Davetli üretim yolu için salt okunur ön kontrol ve plan üretir; checkGemini okunabilirliğini açıkça ayırır.
+// Canlı Netlify manifestini salt okunur okur; uçlar arası sürüm tutarlılığını sınamak için kullanılır.
+async function defaultFetchLiveManifest() {
+  const response = await fetch(`${siteUrl}/release-manifest.json`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) {
+    throw new Error(`Canlı Netlify manifesti okunamadı (HTTP ${response.status}).`);
+  }
+  return response.json();
+}
+
+// Davetli üretim yolu için salt okunur ön kontrol, tutarlı canlı baseline ve Netlify manifest doğrulaması üretir.
 export async function inspectInviteBetaPreflight(root, deps = {}) {
   const { commit } = (deps.verifyGit ?? verifyGitStatus)({ cwd: root });
   const readEnv = deps.readEnvFile ?? (path => readFileSync(path, "utf8"));
   const workerOrigin = readWorkerOrigin(root, deps, readEnv);
   assertCleanSharedEnv(root, deps, readEnv);
   const request = deps.request ?? cloudRequest(root);
-  const [worker, records, diagnosticProbe] = await Promise.all([
+  const readManifest = deps.fetchLiveManifest ?? defaultFetchLiveManifest;
+  const [worker, records, diagnosticProbe, manifestProbe] = await Promise.all([
     inspectWorker(request),
     Promise.all(inviteBetaFunctions.map(name => request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/${name}`))),
     request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/checkGemini`)
       .then(record => ({ status: "verified", record }))
       .catch(error => ({ status: isHttpNotFound(error) ? "missing" : "unreadable", record: null })),
+    Promise.resolve()
+      .then(() => readManifest())
+      .then(manifest => {
+        const manifestCommit = manifest?.revision?.commit;
+        if (typeof manifestCommit !== "string" || !shaPattern.test(manifestCommit)) {
+          return { status: "unreadable", commit: null, error: "Canlı Netlify manifestinde 40 karakterlik SHA eksik." };
+        }
+        return {
+          status: "verified",
+          commit: manifestCommit,
+          dirty: Boolean(manifest?.revision?.dirty),
+          mode: manifest?.mode ?? null,
+          tabularAnalysisEnabled: manifest?.flags?.tabularAnalysisEnabled === true,
+          authOnlyPreview: manifest?.flags?.authOnlyPreview === true,
+        };
+      })
+      .catch(error => ({
+        status: "unreadable",
+        commit: null,
+        error: error instanceof Error ? error.message : "Canlı Netlify manifesti okunamadı.",
+      })),
   ]);
   if (worker.report.uri?.replace(/\/$/, "") !== workerOrigin) {
     throw new Error("Canlı worker adresi üretim ortamıyla eşleşmiyor.");
@@ -326,6 +383,13 @@ export async function inspectInviteBetaPreflight(root, deps = {}) {
   const functions = verifyRollbackFunctions(records, workerOrigin, inviteBetaFunctions);
   const previousRevisions = Object.fromEntries(functions.map(fn => [fn.name, fn.revision]));
   const distinctLiveCommits = [...new Set(functions.map(fn => fn.releaseCommit).filter(Boolean))];
+  const missingCommitEndpoints = functions.filter(fn => !fn.releaseCommit).map(fn => fn.name);
+  const baselineConsistent = distinctLiveCommits.length === 1 && missingCommitEndpoints.length === 0;
+  const liveReleaseCommit = baselineConsistent ? distinctLiveCommits[0] : null;
+  const referenceCommit = liveReleaseCommit ?? manifestProbe.commit ?? distinctLiveCommits[0] ?? null;
+  const endpointCommitDrift = functions
+    .filter(fn => !fn.releaseCommit || (referenceCommit && fn.releaseCommit !== referenceCommit))
+    .map(fn => ({ name: fn.name, releaseCommit: fn.releaseCommit, analysisEnabled: fn.analysisEnabled, revision: fn.revision }));
   return {
     mode: "invite-beta",
     commit,
@@ -337,7 +401,12 @@ export async function inspectInviteBetaPreflight(root, deps = {}) {
     worker: { revision: worker.report.revision, digest: worker.report.digest },
     functions,
     previousRevisions,
-    liveReleaseCommit: distinctLiveCommits.length === 1 ? distinctLiveCommits[0] : null,
+    liveReleaseCommit,
+    baselineConsistent,
+    distinctLiveCommits,
+    missingCommitEndpoints,
+    endpointCommitDrift,
+    liveManifest: manifestProbe,
     diagnosticStatus: diagnosticProbe.status,
     diagnosticRevisionBefore: diagnosticProbe.record?.serviceConfig?.revision ?? null,
     diagnosticEnabledBefore: diagnosticProbe.record?.serviceConfig?.environmentVariables?.INCAGEN_TABULAR_ANALYSIS_ENABLED ?? null,
@@ -421,6 +490,7 @@ export async function deployClosedFunctions(args, deps = {}) {
     verifyGit: deps.verifyGit,
     readEnvFile: deps.readEnvFile,
     hasSharedEnv: deps.hasSharedEnv,
+    fetchLiveManifest: deps.fetchLiveManifest,
   };
 
   if (mode === "invite-beta") {
@@ -428,22 +498,40 @@ export async function deployClosedFunctions(args, deps = {}) {
     const missingGates = [];
     let verifiedEvidence = null;
     let evidenceError = null;
+    let expectedAcceptanceSha256;
     const expectedLive = parsedArgs.expectedLiveCommit ?? plan.liveReleaseCommit ?? undefined;
 
-    if (parsedArgs.priorEvidencePath || parsedArgs.launchDecisionPath) {
+    if (parsedArgs.acceptanceEvidencePath) {
+      try {
+        const acceptanceRaw = readEvidence(parsedArgs.acceptanceEvidencePath);
+        const acceptanceParsed = JSON.parse(acceptanceRaw);
+        if (acceptanceParsed?.gitCommit && acceptanceParsed.gitCommit !== plan.commit) {
+          throw new Error("Tam kabul kanıtındaki SHA güncel aday ile eşleşmiyor.");
+        }
+        expectedAcceptanceSha256 = createHash("sha256").update(acceptanceRaw, "utf8").digest("hex");
+      } catch (err) {
+        evidenceError = err.message;
+        missingGates.push("release-evidence");
+      }
+    }
+
+    if (!evidenceError && (parsedArgs.priorEvidencePath || parsedArgs.launchDecisionPath)) {
       try {
         if (parsedArgs.priorEvidencePath) {
           const raw = readEvidence(parsedArgs.priorEvidencePath);
           verifiedEvidence = validatePriorInviteEvidence(JSON.parse(raw), expectedLive, { now: deps.now });
         } else {
           const raw = readEvidence(parsedArgs.launchDecisionPath);
-          verifiedEvidence = validateLaunchDecisionEvidence(JSON.parse(raw), plan.commit, { now: deps.now });
+          verifiedEvidence = validateLaunchDecisionEvidence(JSON.parse(raw), plan.commit, {
+            expectedAcceptanceSha256,
+            now: deps.now,
+          });
         }
       } catch (err) {
         evidenceError = err.message;
         missingGates.push("release-evidence");
       }
-    } else {
+    } else if (!evidenceError) {
       missingGates.push("release-evidence");
     }
 
@@ -452,7 +540,22 @@ export async function deployClosedFunctions(args, deps = {}) {
       ciEvidencePath: parsedArgs.ciEvidencePath ? resolve(root, parsedArgs.ciEvidencePath) : undefined,
       readEvidenceFile: path => readEvidence(path),
       runExec,
+      planOnly: parsedArgs.planOnly,
     });
+    if (!plan.baselineConsistent) missingGates.push("inconsistent-live-baseline");
+    if (plan.liveManifest.status !== "verified") {
+      missingGates.push("live-manifest-unreadable");
+    } else if (
+      (plan.liveReleaseCommit && plan.liveManifest.commit !== plan.liveReleaseCommit)
+      || plan.liveManifest.dirty
+      || (parsedArgs.priorEvidencePath && !plan.liveManifest.tabularAnalysisEnabled)
+    ) {
+      missingGates.push("live-manifest-mismatch");
+    }
+    if (verifiedEvidence?.kind === "prior-invite-release" && plan.liveManifest.status === "verified" && verifiedEvidence.commit !== plan.liveManifest.commit) {
+      if (!missingGates.includes("live-manifest-mismatch")) missingGates.push("live-manifest-mismatch");
+      evidenceError = evidenceError ?? "Önceki davetli yayın kanıtı canlı Netlify manifest SHA’sı ile eşleşmiyor.";
+    }
     if (qualityGate.status !== "verified") missingGates.push("github-quality");
     if (plan.diagnosticStatus !== "verified") missingGates.push("diagnostic-checkgemini");
     if (parsedArgs.expectedLiveCommit && plan.liveReleaseCommit !== parsedArgs.expectedLiveCommit) {
@@ -474,8 +577,12 @@ export async function deployClosedFunctions(args, deps = {}) {
 
     assert.equal(env.INCAGEN_INVITE_BETA_DEPLOY, "1", "Davetli beta Functions dağıtımı açık onay gerektirir (INCAGEN_INVITE_BETA_DEPLOY=1).");
     if (missingGates.length > 0) {
+      const driftNames = plan.endpointCommitDrift.map(item => `${item.name}(${item.releaseCommit ?? "eksik"})`).join(", ");
       const reasons = [
         evidenceError ?? (!verifiedEvidence ? "Davetli yayın için önceki yayın kanıtı (--prior-evidence) veya açılış kararı (--launch-decision) zorunludur." : null),
+        !plan.baselineConsistent ? `Canlı beş Function tutarlı baseline oluşturmuyor (${driftNames}); rutin mutasyon engellendi, --rollback-closed veya hedefli toparlanma kullanın.` : null,
+        plan.liveManifest.status !== "verified" ? (plan.liveManifest.error ?? "Canlı Netlify manifesti okunamadı.") : null,
+        missingGates.includes("live-manifest-mismatch") && !evidenceError ? "Canlı Netlify manifesti ile Functions baseline veya bayrak durumu eşleşmiyor." : null,
         qualityGate.status !== "verified" ? qualityGate.reason : null,
         plan.diagnosticStatus !== "verified" ? `checkGemini ön kontrolü doğrulanamadı (${plan.diagnosticStatus}).` : null,
         parsedArgs.expectedLiveCommit && plan.liveReleaseCommit !== parsedArgs.expectedLiveCommit
@@ -483,6 +590,19 @@ export async function deployClosedFunctions(args, deps = {}) {
           : null,
       ].filter(Boolean);
       throw new Error(reasons.join(" "));
+    }
+
+    // Plan ile mutasyon arasında eşzamanlı bir canlı değişiklik oluşmadığını son okumada doğrular (TOCTOU koruması).
+    const preDeploySnapshot = await inspectInviteBetaPreflight(root, planDeps);
+    if (
+      preDeploySnapshot.commit !== plan.commit
+      || preDeploySnapshot.worker.digest !== plan.worker.digest
+      || preDeploySnapshot.liveReleaseCommit !== plan.liveReleaseCommit
+      || preDeploySnapshot.liveManifest?.commit !== plan.liveManifest?.commit
+      || preDeploySnapshot.diagnosticRevisionBefore !== plan.diagnosticRevisionBefore
+      || JSON.stringify(preDeploySnapshot.previousRevisions) !== JSON.stringify(plan.previousRevisions)
+    ) {
+      throw new Error("Plan ile mutasyon arasında eşzamanlı canlı yayın değişikliği algılandı; yeni plan ile yeniden doğrulayın.");
     }
 
     const targets = inviteBetaFunctions;

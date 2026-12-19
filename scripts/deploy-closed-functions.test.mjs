@@ -23,11 +23,33 @@ import {
 
 const origin = "https://worker-example.run.app";
 const digest = "sha256:" + "a".repeat(64);
+const acceptanceDigest = "b".repeat(64);
 const servicePolicy = { bindings: [{ role: "roles/run.invoker", members: [`serviceAccount:${callerIdentity}`] }] };
 const projectPolicy = { bindings: [] };
 const headSha = "f".repeat(40);
 const prevSha = "e".repeat(40);
 const closedEnv = `INCAGEN_TABULAR_ANALYSIS_ENABLED=false\nINCAGEN_PYTHON_WORKER_URL=${origin}\n`;
+
+function makeCanonicalDecision(overrides = {}) {
+  const checks = Object.fromEntries(
+    [
+      "timeout-alert",
+      "model-rejection-alert",
+      "server-error-alert",
+      "retention-deletion",
+      "cohort-approval",
+      "rollback-rehearsal",
+    ].map(key => [key, { decision: "approved", reference: `ref-${key}`, decidedAt: "2026-12-14T07:00:00.000Z" }]),
+  );
+  return {
+    schemaVersion: 1,
+    project,
+    gitCommit: headSha,
+    acceptanceSha256: acceptanceDigest,
+    checks,
+    ...overrides,
+  };
+}
 
 // Sahte Cloud Run worker gövdesi üretir.
 function makeWorker(overrideDigest = digest) {
@@ -356,23 +378,31 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     planOnly: true,
   });
 
-  // 018-024: Önceki canlı yayın SHA'sı aday SHA'dan farklı olabilir; yanlış site, gelecek tarih ve salt status:ready reddedilir.
+  // 016-024: Kanonik açılış kararı (gitCommit, acceptanceSha256, 6 insan onayı) ve önceki yayın SHA’sı ayrı doğrulama dallarındadır.
   const now = Date.parse("2026-12-14T08:00:00Z");
-  assert.throws(() => validateLaunchDecisionEvidence({ commit: prevSha, decision: "approve", project }, headSha, { now }), /SHA/);
-  assert.throws(() => validateLaunchDecisionEvidence({ commit: headSha, status: "ready", project }, headSha, { now }), /decision/);
-  assert.throws(() => validateLaunchDecisionEvidence({ commit: headSha, decision: "approve", project: "other-proj" }, headSha, { now }), /proje/);
+  assert.throws(() => validateLaunchDecisionEvidence(makeCanonicalDecision({ gitCommit: prevSha }), headSha, { now }), /gitCommit/);
+  assert.throws(() => validateLaunchDecisionEvidence({ commit: headSha, status: "ready", project }, headSha, { now }), /şeması/);
+  assert.throws(() => validateLaunchDecisionEvidence(makeCanonicalDecision({ project: "other-proj" }), headSha, { now }), /proje/);
+  assert.throws(() => validateLaunchDecisionEvidence(makeCanonicalDecision({ acceptanceSha256: "c".repeat(64) }), headSha, { expectedAcceptanceSha256: acceptanceDigest, now }), /acceptanceSha256/);
+  const pendingDecision = makeCanonicalDecision();
+  pendingDecision.checks["cohort-approval"] = { decision: "pending", reference: null, decidedAt: null };
+  assert.throws(() => validateLaunchDecisionEvidence(pendingDecision, headSha, { now }), /onaylı olmalıdır/);
   assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", site: "https://evil.example" }, prevSha, { now }), /site/);
   assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", verifiedAt: "2026-12-15T00:00:00Z" }, prevSha, { now }), /gelecekte/);
   assert.equal(validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c5ade", verifiedAt: "2026-12-13T23:30:00Z" }, prevSha, { now }).kind, "prior-invite-release");
-  assert.equal(validateInviteReleaseEvidence({ commit: headSha, decision: "approve" }, headSha).kind, "approved-decision");
+  const canonicalVerified = validateInviteReleaseEvidence(makeCanonicalDecision(), headSha, { expectedAcceptanceSha256: acceptanceDigest, now });
+  assert.equal(canonicalVerified.kind, "approved-decision");
+  assert.equal(canonicalVerified.acceptanceSha256, acceptanceDigest);
 
-  // 020-021: Quality kapısı yalnız main dalındaki candidate commit için completed + success kabul eder.
-  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "furkan", headSha, status: "completed", conclusion: "success" }, headSha), /main/);
-  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha: prevSha, status: "completed", conclusion: "success" }, headSha), /eşleşmiyor/);
-  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "in_progress", conclusion: "" }, headSha), /tamamlanmadı/);
-  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "cancelled" }, headSha), /cancelled/);
-  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "skipped" }, headSha), /skipped/);
-  assert.equal(validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "success", databaseId: 99 }, headSha).status, "verified");
+  // 020-025: Quality kapısı yalnız tarik-taskin/Incagen deposundaki main dalı + candidate commit için completed + success kabul eder.
+  const runUrl = "https://github.com/tarik-taskin/Incagen/actions/runs/99";
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "furkan", headSha, status: "completed", conclusion: "success", url: runUrl }, headSha), /main/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha: prevSha, status: "completed", conclusion: "success", url: runUrl }, headSha), /eşleşmiyor/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "success", url: "https://github.com/other/Incagen/actions/runs/99" }, headSha), /deposuna/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "in_progress", conclusion: "", url: runUrl }, headSha), /tamamlanmadı/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "cancelled", url: runUrl }, headSha), /cancelled/);
+  assert.throws(() => validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "skipped", url: runUrl }, headSha), /skipped/);
+  assert.equal(validateQualityRunEvidence({ workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "success", databaseId: 99, url: runUrl }, headSha).status, "verified");
 
   const makeInviteRecords = states => inviteBetaFunctions.map((name, index) => ({
     name: `${revisionScope}/functions/${name}`,
@@ -417,6 +447,11 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     readEnvFile: () => closedEnv,
     hasSharedEnv: () => false,
     request,
+    fetchLiveManifest: async () => ({
+      revision: { commit: prevSha, dirty: false },
+      mode: "cloud-preview",
+      flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+    }),
     checkQuality: () => ({ status: "verified", workflowName: "Quality", branch: "main", commit: headSha, runId: 49038294479 }),
     readEvidenceFile: () => JSON.stringify({ commit: prevSha, beta: "invite-only", deployId: "6b1dd852930311aa9ce10b1b", project, site: siteUrl }),
   };
@@ -535,6 +570,7 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   assert.deepEqual(partialErr.deploySummary.endpointStates.untouched.map(e => e.name), ["getAnalysisTables"]);
 
   // 028 post-deploy: checkGemini dağıtım sonrası okunamazsa hata verir ve sessizce verified sayılmaz.
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
   await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
     ...commonDeps,
     env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
@@ -657,4 +693,163 @@ test("supports --retention-only --invite-beta updating only deleteAnalysis & cle
       return request(url);
     },
   }), /createAnalysis okunamadı/);
+});
+
+test("enforces consistent live baseline, live Netlify manifest, gh re-verification on --ci-evidence mutation, and TOCTOU re-read", async () => {
+  const now = Date.parse("2026-12-14T08:00:00Z");
+  const mixedSha = "d".repeat(40);
+  let records = inviteBetaFunctions.map((name, idx) => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-14T07:00:00Z",
+    serviceConfig: {
+      revision: `${name}-010`,
+      serviceAccountEmail: callerIdentity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: "true",
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: idx === 2 ? mixedSha : prevSha,
+      },
+    },
+  }));
+  let manifestCommit = prevSha;
+  let preflightCount = 0;
+  let deployCount = 0;
+  const ghCalls = [];
+
+  const request = async url => {
+    if (url.endsWith(":getIamPolicy") && url.includes("cloudresourcemanager")) return projectPolicy;
+    if (url.endsWith(":getIamPolicy")) return servicePolicy;
+    if (url.includes("/services/")) return makeWorker();
+    if (url.endsWith("/functions/checkGemini")) return makeDiagnosticRecord(prevSha, false);
+    const idx = inviteBetaFunctions.findIndex(name => url.endsWith(`/functions/${name}`));
+    if (idx >= 0) {
+      if (idx === 0) preflightCount += 1;
+      return records[idx];
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const ciPayload = JSON.stringify({
+    workflowName: "Quality",
+    headBranch: "main",
+    headSha,
+    status: "completed",
+    conclusion: "success",
+    databaseId: 49241302330,
+    url: "https://github.com/tarik-taskin/Incagen/actions/runs/49241302330",
+  });
+
+  const deps = {
+    now,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    verifyGit: () => ({ commit: headSha }),
+    readEnvFile: () => closedEnv,
+    hasSharedEnv: () => false,
+    request,
+    fetchLiveManifest: async () => ({
+      revision: { commit: manifestCommit, dirty: false },
+      mode: "cloud-preview",
+      flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+    }),
+    readEvidenceFile: file => {
+      if (file.endsWith("ci.json")) return ciPayload;
+      if (file.endsWith("decision.json")) return JSON.stringify(makeCanonicalDecision());
+      return JSON.stringify({ commit: prevSha, beta: "invite-only", deployId: "6b1fa9b6f897479ddc91032a", project, site: siteUrl });
+    },
+    runExec: (cmd, args) => {
+      ghCalls.push([cmd, args]);
+      return ciPayload;
+    },
+    prepareAndDeploy: async () => { deployCount += 1; },
+  };
+
+  // 021-022 & 026: Karışık canlı SHA'da --plan endpointCommitDrift gösterir, --ci-evidence planda gh çağırmaz, mutasyon engellenir.
+  const driftPlan = await deployClosedFunctions(["--invite-beta", "--plan", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], deps);
+  assert.equal(driftPlan.baselineConsistent, false);
+  assert.ok(driftPlan.missingGates.includes("inconsistent-live-baseline"));
+  assert.deepEqual(driftPlan.endpointCommitDrift.map(item => item.name), ["startAnalysis"]);
+  assert.equal(ghCalls.length, 0);
+
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], deps), /tutarlı baseline/);
+  assert.equal(deployCount, 0);
+
+  // Tutarlı baseline'a getir, ancak canlı Netlify manifesti uyuşmasın (020).
+  records = inviteBetaFunctions.map(name => ({
+    name: `${revisionScope}/functions/${name}`,
+    state: "ACTIVE",
+    updateTime: "2026-12-14T07:00:00Z",
+    serviceConfig: {
+      revision: `${name}-010`,
+      serviceAccountEmail: callerIdentity,
+      environmentVariables: {
+        INCAGEN_TABULAR_ANALYSIS_ENABLED: "true",
+        INCAGEN_PYTHON_WORKER_URL: origin,
+        INCAGEN_BACKEND_RELEASE_SHA: prevSha,
+      },
+    },
+  }));
+  manifestCommit = mixedSha;
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], deps), /Netlify manifest/);
+  assert.equal(deployCount, 0);
+
+  // 024-028: Manifest uyumluysa mutasyonda --ci-evidence runId'si gh run view ile doğrulanır; TOCTOU son okumada eşzamanlı değişim yakalanır.
+  manifestCommit = prevSha;
+  preflightCount = 0;
+  ghCalls.length = 0;
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], {
+    ...deps,
+    request: async url => {
+      const res = await request(url);
+      // İkinci preflight okumasında (TOCTOU) revizyon değişmiş olsun.
+      if (preflightCount >= 2 && url.endsWith("/functions/prepareAnalysis")) {
+        return { ...res, serviceConfig: { ...res.serviceConfig, revision: "prepareAnalysis-011" } };
+      }
+      return res;
+    },
+  }), /eşzamanlı canlı yayın değişikliği/);
+  assert.equal(ghCalls.length, 1);
+  assert.equal(ghCalls[0][0], "gh");
+  assert.deepEqual(ghCalls[0][1].slice(0, 5), ["run", "view", "49241302330", "--repo", "tarik-taskin/Incagen"]);
+  assert.equal(deployCount, 0);
+
+  // 027: GitHub Quality yeşilken worker doğrulanamazsa dağıtım başlamaz.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], {
+    ...deps,
+    request: async url => {
+      if (url.includes("/services/")) throw new Error("Google Cloud isteği reddedildi (HTTP 503).");
+      return request(url);
+    },
+  }), /HTTP 503/);
+  assert.equal(deployCount, 0);
+
+  // Kanonik beta-launch-decision.json + --acceptance-evidence ile tam açılış yolu geçer.
+  preflightCount = 0;
+  const acceptanceJson = JSON.stringify({ gitCommit: headSha, mode: "full" });
+  const acceptanceSha = await import("node:crypto").then(m => m.createHash("sha256").update(acceptanceJson, "utf8").digest("hex"));
+  const decisionJson = JSON.stringify(makeCanonicalDecision({ acceptanceSha256: acceptanceSha }));
+  const launched = await deployClosedFunctions(["--invite-beta", "--launch-decision", "decision.json", "--acceptance-evidence", "acc.json", "--ci-evidence", "ci.json"], {
+    ...deps,
+    readEvidenceFile: file => file.endsWith("acc.json") ? acceptanceJson : file.endsWith("decision.json") ? decisionJson : ciPayload,
+    prepareAndDeploy: async () => {
+      deployCount += 1;
+      records = inviteBetaFunctions.map(name => ({
+        name: `${revisionScope}/functions/${name}`,
+        state: "ACTIVE",
+        updateTime: "2026-12-14T08:05:00Z",
+        serviceConfig: {
+          revision: `${name}-011`,
+          serviceAccountEmail: callerIdentity,
+          environmentVariables: {
+            INCAGEN_TABULAR_ANALYSIS_ENABLED: "true",
+            INCAGEN_PYTHON_WORKER_URL: origin,
+            INCAGEN_BACKEND_RELEASE_SHA: headSha,
+          },
+        },
+      }));
+    },
+  });
+  assert.equal(deployCount, 1);
+  assert.equal(launched.evidence.kind, "approved-decision");
+  assert.equal(launched.qualityGate.source, "gh-reverified");
 });

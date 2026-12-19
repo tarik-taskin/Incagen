@@ -99,26 +99,46 @@ type RetentionDoc = {
   };
 };
 
+const validDocPathPattern = /^users\/[^/]+\/analyses\/[^/]+$/;
+
+// Kalıcı imlecin yalnızca geçerli zaman damgası ve tam Firestore analiz belge yolu taşıdığını doğrular.
+export function parseRetentionCursor(raw: unknown, now: number): { cursor: RetentionCursor | null; fallback: boolean } {
+  if (raw === null || raw === undefined) return { cursor: null, fallback: false };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { cursor: null, fallback: true };
+  const record = raw as Partial<RetentionCursor>;
+  const validExpiry = typeof record.lastExpiresAtMs === "number"
+    && Number.isSafeInteger(record.lastExpiresAtMs)
+    && record.lastExpiresAtMs > 0
+    && record.lastExpiresAtMs <= now + 60_000;
+  const validPath = typeof record.lastDocPath === "string" && validDocPathPattern.test(record.lastDocPath);
+  if (!validExpiry || !validPath) return { cursor: null, fallback: true };
+  return {
+    cursor: {
+      lastExpiresAtMs: record.lastExpiresAtMs!,
+      lastDocPath: record.lastDocPath!,
+      updatedAt: typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt) ? record.updatedAt : 0,
+    },
+    fallback: false,
+  };
+}
+
 // Varsayılan Firestore imleç deposu; eşzamanlı çalıştırmalar arası ilerlemeyi saklar ve tur bitince sıfırlar.
 function defaultCursorStore() {
   const ref = getFirestore().doc(cursorDocPath);
   return {
     async read(): Promise<RetentionCursor | null> {
       const snap = await ref.get().catch(() => null);
-      const data = snap?.data();
-      if (snap?.exists && typeof data?.lastExpiresAtMs === "number" && typeof data?.lastDocPath === "string") {
-        return { lastExpiresAtMs: data.lastExpiresAtMs, lastDocPath: data.lastDocPath, updatedAt: Number(data.updatedAt ?? 0) };
-      }
-      return null;
+      if (!snap?.exists) return null;
+      return snap.data() as RetentionCursor;
     },
     async write(cursor: RetentionCursor | null): Promise<void> {
-      if (cursor === null) await ref.delete().catch(() => undefined);
-      else await ref.set(cursor).catch(() => undefined);
+      if (cursor === null) await ref.delete();
+      else await ref.set(cursor);
     },
   };
 }
 
-// Süresi dolan işaretli kayıtları kalıcı imleçle sınırlı sayfalarda tarar; önceki lease veya hatalar sonrakileri kilitlemez.
+// Süresi dolan işaretli kayıtları kalıcı imleçle sınırlı sayfalarda tarar; bütçe dolduğunda işlenmemiş ilk kaydı atlamaz.
 export async function deleteExpiredBetaAnalyses(
   now = Date.now(),
   deps: {
@@ -138,7 +158,13 @@ export async function deleteExpiredBetaAnalyses(
   const logWarn = deps.logWarn ?? warn;
   const logInfo = deps.logInfo ?? info;
   const cursorStore = deps.cursorStore ?? defaultCursorStore();
-  const savedCursor = await cursorStore.read();
+  let cursorReadFailed = false;
+  const rawSavedCursor = await cursorStore.read().catch(error => {
+    cursorReadFailed = true;
+    logWarn("beta-retention-cursor-read-failed", { reason: retentionFailureCode(error) });
+    return null;
+  });
+  const { cursor: savedCursor, fallback: cursorFallback } = parseRetentionCursor(rawSavedCursor, now);
 
   const fetchPage = deps.fetchPage ?? (async (limitDeadline, limit, afterDoc, minExpiresAt) => {
     let query = getFirestore()
@@ -154,13 +180,16 @@ export async function deleteExpiredBetaAnalyses(
   let scanned = 0;
   let deleted = 0;
   let skippedLease = 0;
+  let skippedInvalidOwner = 0;
   let storageFailures = 0;
   let firestoreFailures = 0;
   let otherFailures = 0;
   let pageCursor: unknown = null;
-  let lastScannedDoc: { expiresAtMs: number; path: string } | null = null;
+  let lastProcessedDoc: { expiresAtMs: number; path: string } | null = null;
+  let oldestOverdueMs: number | null = null;
   let wrapped = false;
   let budgetExhausted = false;
+  let brokeForBudget = false;
 
   let page = 0;
   let cursorSkipsRemaining = 10;
@@ -183,16 +212,23 @@ export async function deleteExpiredBetaAnalyses(
         continue;
       }
 
-      processedInBatch += 1;
-      scanned += 1;
-      lastScannedDoc = { expiresAtMs: docExpiresAtMs ?? savedCursor?.lastExpiresAtMs ?? now, path: docPath };
-      if (!owner || owner.parent.path !== "users") {
-        skippedLease += 1;
-        continue;
-      }
+      // Silme bütçesi dolduğunda işlenmemiş sonraki kaydı imlece almadan dur; sonraki tur ilk bu kaydı görsün.
       if (deleted >= pageSize) {
         budgetExhausted = true;
+        brokeForBudget = true;
         break;
+      }
+
+      processedInBatch += 1;
+      scanned += 1;
+      if (docExpiresAtMs !== null && (oldestOverdueMs === null || docExpiresAtMs < oldestOverdueMs)) {
+        oldestOverdueMs = docExpiresAtMs;
+      }
+      lastProcessedDoc = { expiresAtMs: docExpiresAtMs ?? savedCursor?.lastExpiresAtMs ?? now, path: docPath };
+      if (!owner || owner.parent.path !== "users") {
+        skippedLease += 1;
+        skippedInvalidOwner += 1;
+        continue;
       }
       try {
         if (await deleteOne(owner.id, docSnap.id, deadline)) deleted += 1;
@@ -205,9 +241,18 @@ export async function deleteExpiredBetaAnalyses(
         logWarn("beta-retention-cleanup-failed", { reason: category });
       }
     }
-    if (budgetExhausted) break;
+    if (brokeForBudget) break;
     if (batch.docs.length < pageSize) {
-      wrapped = true;
+      if (deleted >= pageSize) {
+        // Tam bu partinin son kaydı silindiğinde bütçe doldu; bir sonraki tur sona ulaştığını doğrular.
+        budgetExhausted = true;
+      } else {
+        wrapped = true;
+      }
+      break;
+    }
+    if (deleted >= pageSize) {
+      budgetExhausted = true;
       break;
     }
     pageCursor = batch.docs[batch.docs.length - 1];
@@ -219,22 +264,33 @@ export async function deleteExpiredBetaAnalyses(
     if (page >= maxPages) budgetExhausted = true;
   }
 
-  const nextCursor: RetentionCursor | null = !wrapped && budgetExhausted && lastScannedDoc
-    ? { lastExpiresAtMs: lastScannedDoc.expiresAtMs, lastDocPath: lastScannedDoc.path, updatedAt: now }
+  const nextCursor: RetentionCursor | null = !wrapped && budgetExhausted && lastProcessedDoc
+    ? { lastExpiresAtMs: lastProcessedDoc.expiresAtMs, lastDocPath: lastProcessedDoc.path, updatedAt: now }
     : null;
-  if (nextCursor !== null || savedCursor !== null) {
-    await cursorStore.write(nextCursor);
+  let cursorWriteFailed = false;
+  if (nextCursor !== null || savedCursor !== null || cursorFallback) {
+    try {
+      await cursorStore.write(nextCursor);
+    } catch (error) {
+      cursorWriteFailed = true;
+      logWarn("beta-retention-cursor-write-failed", { reason: retentionFailureCode(error) });
+    }
   }
 
   logInfo("beta-retention-cleanup-summary", {
     scanned,
     deleted,
     skippedLease,
+    skippedInvalidOwner,
     storageFailures,
     firestoreFailures,
     otherFailures,
     wrapped,
     budgetExhausted,
+    cursorFallback,
+    cursorReadFailed,
+    cursorWriteFailed,
+    oldestOverdueAgeMs: oldestOverdueMs !== null ? Math.max(0, now - oldestOverdueMs) : 0,
   });
 
   const failures = storageFailures + firestoreFailures + otherFailures;
