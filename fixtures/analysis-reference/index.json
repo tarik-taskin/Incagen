@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "policyPath": "evaluation-policy.json",
+  "policySha256": "5c8fd8473f8cac9fac4bbc55f641e1a3971f55467454fe0638989218706f0922",
+  "suites": {
+    "v1": {
+      "tasksPath": "v1/tasks.json",
+      "tasksSha256": "028b0f8a234adc09335549b9b92e597e310c1cb6e8c2792ab1dc6e6134e1beed",
+      "cases": [
+        {
+          "caseId": "sales-net-revenue-v1",
+          "kind": "positive",
+          "formats": ["csv"],
+          "sourcePath": "v1/sales.csv",
+          "sourceSha256": "8e2f42f1c1b5fea077eb14e35b6a78867894de42f81546a7ba42ef2af35baa4d",
+          "expectedPath": "v1/sales.expected.json",
+          "expectedSha256": "80f403887916741368b3a7d44e6d7dff52291368bd1aa29225c204376c315766",
+          "expectedCalculations": { "netSalesTry": 2550, "monthlyChangeTry": 550, "monthlyChangePercent": 55 },
+          "expectedLocator": { "tableRow": { "rowStart": 1, "rowEnd": 12 } }
+        },
+        {
+          "caseId": "feedback-themes-v1",
+          "kind": "positive",
+          "formats": ["csv"],
+          "sourcePath": "v1/customer-feedback.csv",
+          "sourceSha256": "d696f7a74c8912e1d1be0ea4947f418efa5ddcd83b2125eb0aa66da7a0249165",
+          "expectedPath": "v1/customer-feedback.expected.json",
+          "expectedSha256": "bb39c2b8dc8aaa0dae947517bfb8cbdea5278086c5efa7eaeeb3659e1ee399d5",
+          "expectedCalculations": { "comments": 8, "deliveryProblems": 3, "deliveryProblemPercent": 37.5 },
+          "expectedLocator": { "tableRow": { "rowStart": 1, "rowEnd": 8 } }
+        }
+      ]
+    },
+    "ocr-v1": {
+      "expectedPath": "ocr-v1/expected.json",
+      "expectedSha256": "0faec2d1ba20dd7dd3faadabab63dd6d17ad7a8cfd35e4e76d2b62d9ad8ae429",
+      "cases": [
+        {
+          "caseId": "ocr-png-turkish",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v1/screenshot-turkish.png",
+          "sourceSha256": "39ab24831446aa9284de897d5189944033cefac6321eb5c014c3cfeae63dbfc3",
+          "expectedCalculations": { "cloudUsd": 11500, "consultingUsd": 7500.5 },
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-pdf-scanned",
+          "kind": "positive",
+          "formats": ["pdf"],
+          "sourcePath": "ocr-v1/scanned-invoice.pdf",
+          "sourceSha256": "b9e61bb017369ea366a91aca86acac3f995edd0540d64ba2b0ffd2dfe5becbd2",
+          "expectedCalculations": { "invoiceTry": 12400 },
+          "expectedLocator": { "pdfPage": { "page": 1 } }
+        },
+        {
+          "caseId": "text-pdf-selectable",
+          "kind": "positive",
+          "formats": ["pdf"],
+          "sourcePath": "ocr-v1/selectable-report.pdf",
+          "sourceSha256": "d7866ff9915ef3ed2b605b5e7919414a2bf40f5dda4a5ce366d9bf246c43b1ba",
+          "expectedCalculations": { "cloudUsd": 11500 },
+          "expectedLocator": { "pdfPage": { "page": 1 } }
+        },
+        {
+          "caseId": "mixed-pptx-text-and-image",
+          "kind": "positive",
+          "formats": ["pptx"],
+          "sourcePath": "ocr-v1/mixed-deck.pptx",
+          "sourceSha256": "c6b00d99802c9aece2097d91ad8df7404b723c67605e6f56f8802c2711cb8124",
+          "expectedCalculations": { "consultingUsd": 7500.5, "capacityEur": 40 },
+          "expectedLocator": { "slide": 2 }
+        },
+        {
+          "caseId": "ocr-png-blank",
+          "kind": "negative-control",
+          "formats": ["png"],
+          "sourcePath": "ocr-v1/blank-page.png",
+          "sourceSha256": "04cb9fa76cd8e94ea083e72b2ed2cb65698432f7086140f1ba2316dbb1be8b71",
+          "expectedStatus": "empty-ocr",
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-png-corrupt",
+          "kind": "negative-control",
+          "formats": ["png"],
+          "sourcePath": "ocr-v1/corrupt-image.png",
+          "sourceSha256": "ca03654a650b4dc839db4e1b62e4f4ef6fcaaa06909e5ebdd18713a6a661a6a1",
+          "expectedStatus": "corrupt-input",
+          "expectedLocator": { "section": "tam-görsel" }
+        }
+      ]
+    },
+    "ocr-v2": {
+      "expectedPath": "ocr-v2/expected.json",
+      "expectedSha256": "c9df97a53f13b1cd72e8880fb8ce317ba653356731ef98b4652270f06623715e",
+      "cases": [
+        {
+          "caseId": "ocr-v2-low-contrast",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/low-contrast-screenshot.png",
+          "sourceSha256": "dfb70f71ae17125ee305e76db227c2146c46ddc1391b7d4d0db1f26827ee6694",
+          "expectedCalculations": { "collectionTry": 18250.75, "referenceEur": 40 },
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-v2-rotated-90",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/rotated-90-invoice.png",
+          "sourceSha256": "699a791512762e26be2ec1cf3e53c6f84e6db6fec98313df9026b4af8b996294",
+          "expectedCalculations": { "totalEur": 9800 },
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-v2-mixed-multipage-pdf",
+          "kind": "positive",
+          "formats": ["pdf"],
+          "sourcePath": "ocr-v2/mixed-multipage.pdf",
+          "sourceSha256": "6fcd0dad1fc18b8b96016e0c89361f5fb0321f5baa8c27a03dfacdfcdce1271f",
+          "expectedCalculations": { "page1Usd": 11500, "page2Eur": 6200 },
+          "expectedLocator": { "pdfPage": { "page": 2 } }
+        },
+        {
+          "caseId": "ocr-v2-duplicate-a",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/duplicate-a/monthly-report.png",
+          "sourceSha256": "7b4b9832c90f0162abd46e924ed1f81295a0c8d3d628efc8a5eda8aaec6c30e2",
+          "expectedCalculations": { "cloudUsd": 11500 },
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-v2-duplicate-b",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/duplicate-b/monthly-report.png",
+          "sourceSha256": "20c5ccfd268624d9cf201e867904fa5c2b64683eeeee1a1871aa387a1c741870",
+          "expectedCalculations": { "cloudTry": 14200 },
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-v2-blank",
+          "kind": "negative-control",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/blank-scan.png",
+          "sourceSha256": "04cb9fa76cd8e94ea083e72b2ed2cb65698432f7086140f1ba2316dbb1be8b71",
+          "expectedStatus": "empty-ocr",
+          "expectedLocator": { "section": "tam-görsel" }
+        },
+        {
+          "caseId": "ocr-v2-corrupt",
+          "kind": "negative-control",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/corrupt-scan.png",
+          "sourceSha256": "ca03654a650b4dc839db4e1b62e4f4ef6fcaaa06909e5ebdd18713a6a661a6a1",
+          "expectedStatus": "corrupt-input",
+          "expectedLocator": { "section": "tam-görsel" }
+        }
+      ]
+    },
+    "mixed-v1": {
+      "tasksPath": "mixed-v1/tasks.json",
+      "tasksSha256": "06327bd4f9b4ec7debeace73e21fcd89b8f61707c0db12151fe235af1ccdf64b",
+      "expectedPath": "mixed-v1/expected.json",
+      "expectedSha256": "6f6e17f04631e877e70c30300628e246bc7a58b0735794767e9cd5c30570b6ee",
+      "cases": [
+        {
+          "caseId": "mixed-csv-ocr-revenue-v1",
+          "kind": "positive",
+          "formats": ["csv", "png", "pdf"],
+          "sourcePath": "mixed-v1/sales-mixed.csv",
+          "sourceSha256": "7140f460f38e26147530c91f20e7fc8067f95fab0ef788dab24c434e2dae7fd0",
+          "expectedCalculations": { "csvNetTry": 1050, "ocrCloudUsd": 11500, "pdfConsultEur": 6200 },
+          "expectedLocator": {
+            "tableRow": { "rowStart": 1, "rowEnd": 3 },
+            "ocrBbox": { "x": 0.08, "y": 0.12, "width": 0.72, "height": 0.14 },
+            "pdfPage": { "page": 2 }
+          }
+        },
+        {
+          "caseId": "mixed-zero-denom-edge-v1",
+          "kind": "positive",
+          "formats": ["csv", "pdf"],
+          "sourcePath": "mixed-v1/edge-zero.csv",
+          "sourceSha256": "d823925fa27459a316938b720905552497dad7c9ab3a8ed7d0f30b0ca11586d2",
+          "expectedCalculations": { "currentNetTry": -250, "priorRevenueTry": 0, "growthPercentStatus": "not_available" },
+          "expectedLocator": {
+            "tableRow": { "rowStart": 1, "rowEnd": 2 },
+            "pdfPage": { "page": 1 }
+          }
+        },
+        {
+          "caseId": "mixed-currency-period-conflict-v1",
+          "kind": "positive",
+          "formats": ["png"],
+          "sourcePath": "ocr-v2/duplicate-a/monthly-report.png",
+          "sourceSha256": "7b4b9832c90f0162abd46e924ed1f81295a0c8d3d628efc8a5eda8aaec6c30e2",
+          "expectedCalculations": { "2026-10:USD": 11500, "2026-11:TRY": 14200 },
+          "expectedLocator": { "ocrBbox": { "x": 0.1, "y": 0.15, "width": 0.7, "height": 0.15 } }
+        },
+        {
+          "caseId": "mixed-neg-wrong-source-v1",
+          "kind": "negative-control",
+          "formats": ["pdf", "png"],
+          "sourcePath": "ocr-v1/selectable-report.pdf",
+          "sourceSha256": "d7866ff9915ef3ed2b605b5e7919414a2bf40f5dda4a5ce366d9bf246c43b1ba",
+          "expectedCalculations": { "sameValue": 11500 },
+          "expectedLocator": { "pdfPage": { "page": 1 } }
+        },
+        {
+          "caseId": "mixed-neg-invalid-locator-v1",
+          "kind": "negative-control",
+          "formats": ["csv", "png", "pdf"],
+          "sourcePath": "mixed-v1/sales-mixed.csv",
+          "sourceSha256": "7140f460f38e26147530c91f20e7fc8067f95fab0ef788dab24c434e2dae7fd0",
+          "expectedCalculations": { "csvNetTry": 1050 },
+          "expectedLocator": { "tableRow": { "rowStart": 1, "rowEnd": 3 } }
+        }
+      ]
+    }
+  }
+}

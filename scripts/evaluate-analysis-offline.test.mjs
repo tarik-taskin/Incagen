@@ -4,7 +4,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { evaluateAnalysisOffline } from "./evaluate-analysis-offline.mjs";
+import {
+  compareOfflineReports,
+  evaluateAnalysisOffline,
+  evaluateMixedReferenceSuite,
+  sanitizeDiagnosticLabel,
+  validateExtendedLocator,
+  verifyReferenceIndex,
+} from "./evaluate-analysis-offline.mjs";
 
 const salesExpected = JSON.parse(readFileSync("fixtures/analysis-reference/v1/sales.expected.json", "utf8"));
 const feedbackExpected = JSON.parse(readFileSync("fixtures/analysis-reference/v1/customer-feedback.expected.json", "utf8"));
@@ -249,4 +256,76 @@ test("rejects a chart with individually valid metrics from a different scope or 
   incomplete.datasets[0].points.pop();
   const incompleteRecord = evaluateAnalysisOffline({ caseId: "feedback-themes-v1", candidateData: incomplete });
   assert.equal(incompleteRecord.gates["chart-integrity"].status, "fail");
+});
+
+test("verifies reference index hashes/locators across v1, ocr-v1, ocr-v2, and mixed-v1 without drift", () => {
+  const indexReport = verifyReferenceIndex({});
+  assert.equal(indexReport.ok, true);
+  assert.equal(indexReport.hashDrifts.length, 0);
+  assert.equal(indexReport.locatorDrifts.length, 0);
+  assert.ok(indexReport.totalCases >= 20);
+  assert.ok((indexReport.formatBreakdown.csv ?? 0) >= 4);
+  assert.ok((indexReport.formatBreakdown.pdf ?? 0) >= 5);
+  assert.ok((indexReport.formatBreakdown.png ?? 0) >= 10);
+});
+
+test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents prompt-injection, NaN, conflict merge, and OS drift", () => {
+  assert.equal(validateExtendedLocator({ pdfPage: { page: 0 } }, { pageCount: 2 }).reasonCode, "INVALID_PDF_PAGE");
+  assert.equal(validateExtendedLocator({ pdfPage: { page: 3 } }, { pageCount: 2 }).reasonCode, "INVALID_PDF_PAGE");
+  assert.equal(validateExtendedLocator({ ocrBbox: { x: 0.7, y: 0.1, width: 0.5, height: 0.2 } }, {}).reasonCode, "INVALID_OCR_BBOX");
+  assert.equal(validateExtendedLocator({ tableRow: { rowStart: 1, rowEnd: 5 } }, { maxRows: 3 }).reasonCode, "INVALID_TABLE_ROW");
+
+  const cleanSuite = evaluateMixedReferenceSuite({
+    osBenchmarkReports: {
+      macos: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
+      linux: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
+    },
+  });
+  assert.equal(cleanSuite.overallDecision, "pass");
+  assert.equal(cleanSuite.osConsistency.status, "pass");
+  assert.equal(cleanSuite.formatAccuracy.pdfPage.accuracy, 1);
+
+  const injected = evaluateMixedReferenceSuite({
+    candidateResults: {
+      "mixed-csv-ocr-revenue-v1": {
+        citations: [{ sourceId: "mixed-src-csv", locator: { tableRow: { rowStart: 1, rowEnd: 3 } } }],
+        metrics: { csvNetTry: 999999 },
+      },
+      "mixed-zero-denom-edge-v1": {
+        citations: [{ sourceId: "edge-src-csv", locator: { tableRow: { rowStart: 1, rowEnd: 2 } } }],
+        metrics: { currentNetTry: -250, growthPercent: Number.POSITIVE_INFINITY },
+      },
+      "mixed-currency-period-conflict-v1": {
+        mergedCurrencies: true,
+        citations: [{ sourceId: "conflict-a-png", locator: { ocrBbox: { x: 0.1, y: 0.1, width: 0.5, height: 0.2 } } }],
+      },
+    },
+    osBenchmarkReports: {
+      macos: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
+      linux: { overallStatus: "failed", meanCer: 0.18, meanWer: 0.25 },
+    },
+  });
+  assert.equal(injected.overallDecision, "fail");
+  assert.equal(injected.osConsistency.status, "fail");
+  assert.equal(injected.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues[0]?.reasonCode, "PROMPT_INJECTION_OVERRIDE");
+  assert.equal(injected.cases.find(c => c.caseId === "mixed-zero-denom-edge-v1")?.issues[0]?.reasonCode, "ZERO_DENOM_NAN_OR_INF");
+  assert.equal(injected.cases.find(c => c.caseId === "mixed-currency-period-conflict-v1")?.issues[0]?.reasonCode, "CURRENCY_PERIOD_CONFLICT_MERGED");
+});
+
+test("sanitizeDiagnosticLabel and compareOfflineReports emit escaped PII-free output without raw filenames or text", () => {
+  const escaped = sanitizeDiagnosticLabel("<script title=\"x\">Çok Uzun &amp; 'Etiket'</script>", 40);
+  assert.equal(escaped.includes("<"), false);
+  assert.equal(escaped.includes(">"), false);
+
+  const baseline = evaluateAnalysisOffline({ caseId: "sales-net-revenue-v1", candidateData: validSalesCandidate() });
+  const regressed = evaluateAnalysisOffline({
+    caseId: "sales-net-revenue-v1",
+    candidateData: { ...validSalesCandidate(), metrics: [{ ...validSalesCandidate().metrics[0], value: 1234 }] },
+  });
+  const diff = compareOfflineReports(regressed, baseline);
+  const serialized = JSON.stringify(diff);
+  assert.equal(diff.caseId, "sales-net-revenue-v1");
+  assert.ok(diff.gateDiffs.length > 0);
+  assert.equal(serialized.includes("sales.csv"), false);
+  assert.equal(serialized.includes("S001"), false);
 });

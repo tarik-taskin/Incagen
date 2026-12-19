@@ -99,7 +99,7 @@ export function NewAnalysisPage() {
           <div className="surface flex flex-col gap-3 rounded-2xl border border-border/80 bg-card/80 p-4 text-xs sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="font-semibold text-foreground">{t("İlk kez mi deniyorsunuz?")}</p>
-              <p className="mt-1 leading-5 text-muted-foreground">{t("Kendi dosyalarınız hazır değilse sentetik satış CSV’sini indirip bu alana sürükleyebilir veya canlı örnekleri inceleyebilirsiniz.")}</p>
+              <p className="mt-1 leading-5 text-muted-foreground">{t("Kendi CSV/XLSX tablonuzu veya belgelerinizi sürükleyebilir ya da örnek satış CSV’sini indirip hemen ilk analizinizi başlatabilirsiniz.")}</p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <a href={salesCsvUrl} download="atlas-satis-2025.csv" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/[0.04] px-3 py-1.5 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-secondary/25 dark:bg-secondary/[0.06] dark:text-secondary">

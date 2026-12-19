@@ -24,6 +24,24 @@ export function supportMailto(address: string, message?: SupportMessage) {
   return `mailto:${address}?${params.toString().replace(/\+/g, "%20")}`;
 }
 
+// E-posta adresi, mesaj veya dosya/rapor içeriği eklemeden yalnızca tanı meta verisi üretir.
+export function buildSupportDiagnosticSnippet(input: {
+  topic: SupportTopic;
+  locale: string;
+  pathname?: string;
+  timestamp?: string;
+}) {
+  const rawPath = (input.pathname ?? "/").split(/[?#]/, 1)[0];
+  const sanitizedRoute = rawPath.replace(/\/app\/analyses\/[^/]+/g, "/app/analyses/<id>");
+  return JSON.stringify({
+    appVersion: "incagen-web",
+    category: input.topic,
+    locale: input.locale,
+    route: sanitizedRoute || "/",
+    timestamp: input.timestamp ?? new Date().toISOString(),
+  }, null, 2);
+}
+
 // Başarıyı hem HTTP hem servis yanıtından doğrular; belirsiz ağ sonucunu başarılı gönderim saymaz.
 export async function sendSupportMessage(message: SupportMessage, accessKey: string, signal: AbortSignal) {
   signal.throwIfAborted();

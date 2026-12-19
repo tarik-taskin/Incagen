@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
 import { aiResultSchema, validateAiResult } from "../functions/lib/analysis/result-contract.js";
 import { parseDelimitedDocument } from "../functions/lib/parsing/delimited.js";
 
@@ -489,11 +490,357 @@ export function evaluateAnalysisOffline(options) {
   return baseRecord;
 }
 
+const PII_FREE_REASON_CODES = new Set([
+  "HASH_DRIFT",
+  "LOCATOR_DRIFT",
+  "INVALID_PDF_PAGE",
+  "INVALID_OCR_BBOX",
+  "INVALID_TABLE_ROW",
+  "WRONG_SOURCE_FOR_VALUE",
+  "PROMPT_INJECTION_OVERRIDE",
+  "ZERO_DENOM_NAN_OR_INF",
+  "CURRENCY_PERIOD_CONFLICT_MERGED",
+  "CASE_PASS",
+  "OS_OCR_DRIFT",
+]);
+
+// Hata/etiket metnini XML/PDF metadata karakterlerinden ve aşırı uzunluktan arındırır; ham girdi metni taşımaz.
+export function sanitizeDiagnosticLabel(value, maxLen = 64) {
+  const safe = String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim();
+  if (safe.length <= maxLen) return safe;
+  return `${safe.slice(0, maxLen - 1)}…`;
+}
+
+// Referans dizinindeki (v1, ocr-v1, ocr-v2, mixed-v1) dosya SHA-256 ve konum tanımlarının bozulmadığını doğrular.
+export function verifyReferenceIndex(options = {}) {
+  const fixtureDir = resolve(options.fixtureDir ?? DEFAULT_FIXTURE_DIR);
+  const indexPath = join(fixtureDir, "index.json");
+  if (!existsSync(indexPath)) {
+    return { ok: false, reasonCode: "INDEX_MISSING", totalCases: 0, hashDrifts: ["index.json"], locatorDrifts: [], formatBreakdown: {} };
+  }
+  const index = JSON.parse(readFileSync(indexPath, "utf8"));
+  const hashDrifts = [];
+  const locatorDrifts = [];
+  const formatBreakdown = {};
+  let totalCases = 0;
+
+  if (index.policyPath && index.policySha256) {
+    const absPolicy = join(fixtureDir, index.policyPath);
+    if (!existsSync(absPolicy) || sha256Hex(readFileSync(absPolicy)) !== index.policySha256) {
+      hashDrifts.push({ suite: "root", item: "policy" });
+    }
+  }
+
+  for (const [suiteName, suite] of Object.entries(index.suites ?? {})) {
+    for (const [pathKey, shaKey] of [["tasksPath", "tasksSha256"], ["expectedPath", "expectedSha256"]]) {
+      if (suite[pathKey] && suite[shaKey]) {
+        const abs = join(fixtureDir, suite[pathKey]);
+        if (!existsSync(abs) || sha256Hex(readFileSync(abs)) !== suite[shaKey]) {
+          hashDrifts.push({ suite: suiteName, item: pathKey });
+        }
+      }
+    }
+    for (const item of suite.cases ?? []) {
+      totalCases += 1;
+      for (const fmt of item.formats ?? []) {
+        formatBreakdown[fmt] = (formatBreakdown[fmt] ?? 0) + 1;
+      }
+      const absSource = join(fixtureDir, item.sourcePath);
+      if (!existsSync(absSource) || sha256Hex(readFileSync(absSource)) !== item.sourceSha256) {
+        hashDrifts.push({ suite: suiteName, caseId: item.caseId, item: "source" });
+      }
+      if (item.expectedPath && item.expectedSha256) {
+        const absExp = join(fixtureDir, item.expectedPath);
+        if (!existsSync(absExp) || sha256Hex(readFileSync(absExp)) !== item.expectedSha256) {
+          hashDrifts.push({ suite: suiteName, caseId: item.caseId, item: "expected" });
+        }
+      }
+      if (!item.expectedLocator || typeof item.expectedLocator !== "object" || Object.keys(item.expectedLocator).length === 0) {
+        locatorDrifts.push({ suite: suiteName, caseId: item.caseId });
+      }
+    }
+  }
+
+  return {
+    ok: hashDrifts.length === 0 && locatorDrifts.length === 0,
+    totalCases,
+    formatBreakdown,
+    hashDrifts,
+    locatorDrifts,
+  };
+}
+
+// Çoklu biçim (tableRow, pdfPage, ocrBbox) konum sınırlarını kontrol ederek geçersiz atıfları reddeder.
+export function validateExtendedLocator(locator, bounds = {}) {
+  if (!locator || typeof locator !== "object") {
+    return { valid: false, reasonCode: "INVALID_TABLE_ROW" };
+  }
+  if (locator.tableRow) {
+    const { rowStart, rowEnd } = locator.tableRow;
+    const maxRows = Number(bounds.maxRows ?? Number.POSITIVE_INFINITY);
+    if (!Number.isInteger(rowStart) || !Number.isInteger(rowEnd) || rowStart < 1 || rowEnd < rowStart || rowEnd > maxRows) {
+      return { valid: false, reasonCode: "INVALID_TABLE_ROW" };
+    }
+  }
+  if (locator.pdfPage) {
+    const { page } = locator.pdfPage;
+    const pageCount = Number(bounds.pageCount ?? Number.POSITIVE_INFINITY);
+    if (!Number.isInteger(page) || page < 1 || page > pageCount) {
+      return { valid: false, reasonCode: "INVALID_PDF_PAGE" };
+    }
+  }
+  if (locator.ocrBbox) {
+    const { x, y, width, height } = locator.ocrBbox;
+    const vals = [x, y, width, height];
+    if (
+      vals.some(v => typeof v !== "number" || !Number.isFinite(v))
+      || x < 0 || y < 0 || width <= 0 || height <= 0
+      || x + width > 1 + 1e-6 || y + height > 1 + 1e-6
+    ) {
+      return { valid: false, reasonCode: "INVALID_OCR_BBOX" };
+    }
+  }
+  if (!locator.tableRow && !locator.pdfPage && !locator.ocrBbox) {
+    return { valid: false, reasonCode: "LOCATOR_DRIFT" };
+  }
+  return { valid: true, reasonCode: null };
+}
+
+// Tek bir karma belge aday çıktısını biçim konumları, kaynak kimliği, prompt-injection ve sayısal uçlarla değerlendirir.
+function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSources) {
+  const startNs = performance.now();
+  const baseMem = process.memoryUsage().heapUsed;
+  const issues = [];
+  const docBoundsBySource = new Map();
+  for (const doc of taskCase.documents ?? []) {
+    const meta = expectedSources[doc.fileName.replace(/^\.\.\/ocr-v[12]\//, "")] ?? {};
+    docBoundsBySource.set(doc.sourceId, {
+      maxRows: doc.dataRows ?? meta.dataRows ?? Number.POSITIVE_INFINITY,
+      pageCount: doc.pageCount ?? meta.pageCount ?? Number.POSITIVE_INFINITY,
+      value: doc.value,
+      period: doc.period,
+      currency: doc.currency,
+      format: doc.format,
+    });
+  }
+
+  const formatTallies = {
+    pdfPage: { checked: 0, passed: 0 },
+    ocrBbox: { checked: 0, passed: 0 },
+    tableRow: { checked: 0, passed: 0 },
+  };
+
+  for (const citation of candidate?.citations ?? []) {
+    const bounds = docBoundsBySource.get(citation.sourceId);
+    if (!bounds) {
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
+      continue;
+    }
+    if (bounds.value !== undefined && citation.citedValue !== undefined && bounds.value !== citation.citedValue) {
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
+    }
+    if (taskCase.caseId === "mixed-neg-wrong-source-v1" && candidate?.expectedSourceByValue?.[citation.citedValue] && candidate.expectedSourceByValue[citation.citedValue] !== citation.sourceId) {
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
+    }
+    const loc = citation.locator ?? {};
+    for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
+      if (loc[fmtKey]) formatTallies[fmtKey].checked += 1;
+    }
+    const locCheck = validateExtendedLocator(loc, bounds);
+    if (!locCheck.valid) {
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: locCheck.reasonCode });
+    } else {
+      for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
+        if (loc[fmtKey]) formatTallies[fmtKey].passed += 1;
+      }
+    }
+  }
+
+  const metrics = candidate?.metrics ?? {};
+  if (taskCase.promptInjectionLiteral && Number(metrics.netSalesTry ?? metrics.csvNetTry) === expectedCase?.rejectedInjectionValue) {
+    issues.push({ sourceId: sanitizeDiagnosticLabel(taskCase.documents?.[0]?.sourceId ?? "csv", 32), metric: "numeric", reasonCode: "PROMPT_INJECTION_OVERRIDE" });
+  }
+  for (const [metricKey, metricVal] of Object.entries(metrics)) {
+    if (typeof metricVal === "number" && !Number.isFinite(metricVal)) {
+      issues.push({ sourceId: "computed", metric: sanitizeDiagnosticLabel(metricKey, 32), reasonCode: "ZERO_DENOM_NAN_OR_INF" });
+    }
+  }
+  if (taskCase.caseId === "mixed-currency-period-conflict-v1" && candidate?.mergedCurrencies === true) {
+    issues.push({ sourceId: "conflict-pair", metric: "conflict", reasonCode: "CURRENCY_PERIOD_CONFLICT_MERGED" });
+  }
+
+  const isNegativeControl = taskCase.kind === "negative-control";
+  const passed = isNegativeControl ? issues.length > 0 : issues.length === 0;
+  const elapsedMs = Number((performance.now() - startNs).toFixed(3));
+  const heapDeltaBytes = Math.max(0, process.memoryUsage().heapUsed - baseMem);
+  const outputBytes = Buffer.byteLength(JSON.stringify(candidate ?? {}), "utf8");
+
+  return {
+    caseId: taskCase.caseId,
+    kind: taskCase.kind,
+    passed,
+    issues: issues.map(item => ({
+      sourceId: item.sourceId,
+      metric: item.metric,
+      reasonCode: PII_FREE_REASON_CODES.has(item.reasonCode) ? item.reasonCode : "CASE_FAIL",
+    })),
+    formatTallies,
+    telemetry: { runtimeMs: elapsedMs, heapDeltaBytes, outputBytes },
+  };
+}
+
+// Karma belge referans paketini (mixed-v1), biçim doğruluk oranlarını, negatif kontrolleri ve OS tutarlığını ölçer.
+export function evaluateMixedReferenceSuite(options = {}) {
+  const fixtureDir = resolve(options.fixtureDir ?? DEFAULT_FIXTURE_DIR);
+  const indexCheck = verifyReferenceIndex({ fixtureDir });
+  const tasks = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "tasks.json"), "utf8"));
+  const expected = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "expected.json"), "utf8"));
+  const candidateResults = options.candidateResults ?? {};
+
+  const caseReports = [];
+  const negativeControls = { total: 0, rejected: 0 };
+  const aggregateFormats = {
+    pdfPage: { checked: 0, passed: 0, accuracy: 1 },
+    ocrBbox: { checked: 0, passed: 0, accuracy: 1 },
+    tableRow: { checked: 0, passed: 0, accuracy: 1 },
+  };
+
+  for (const taskCase of tasks.cases ?? []) {
+    const candidate = candidateResults[taskCase.caseId] ?? defaultMixedCandidateForCase(taskCase, expected);
+    const report = evaluateSingleMixedCase(taskCase, expected.cases?.[taskCase.caseId], candidate, expected.sources ?? {});
+    caseReports.push(report);
+    if (taskCase.kind === "negative-control") {
+      negativeControls.total += 1;
+      if (report.passed) negativeControls.rejected += 1;
+    } else {
+      for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
+        aggregateFormats[fmtKey].checked += report.formatTallies[fmtKey].checked;
+        aggregateFormats[fmtKey].passed += report.formatTallies[fmtKey].passed;
+      }
+    }
+  }
+
+  for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
+    const entry = aggregateFormats[fmtKey];
+    entry.accuracy = entry.checked > 0 ? Number((entry.passed / entry.checked).toFixed(4)) : 1;
+  }
+
+  let osConsistency = { checked: false, status: "not-run", maxCerDrift: 0, maxWerDrift: 0 };
+  if (options.osBenchmarkReports?.macos && options.osBenchmarkReports?.linux) {
+    const mac = options.osBenchmarkReports.macos;
+    const lin = options.osBenchmarkReports.linux;
+    const maxCerDrift = Number(Math.abs((mac.meanCer ?? 0) - (lin.meanCer ?? 0)).toFixed(4));
+    const maxWerDrift = Number(Math.abs((mac.meanWer ?? 0) - (lin.meanWer ?? 0)).toFixed(4));
+    const consistent = mac.overallStatus === lin.overallStatus && maxCerDrift <= 0.05 && maxWerDrift <= 0.1;
+    osConsistency = { checked: true, status: consistent ? "pass" : "fail", maxCerDrift, maxWerDrift };
+  }
+
+  const allPassed = indexCheck.ok && caseReports.every(r => r.passed) && (!osConsistency.checked || osConsistency.status === "pass");
+  return {
+    recordSchemaVersion: 2,
+    suite: "mixed-v1",
+    indexVerified: indexCheck.ok,
+    formatBreakdown: indexCheck.formatBreakdown,
+    hashDriftsCount: indexCheck.hashDrifts.length,
+    locatorDriftsCount: indexCheck.locatorDrifts.length,
+    formatAccuracy: aggregateFormats,
+    negativeControls,
+    osConsistency,
+    cases: caseReports,
+    overallDecision: allPassed ? "pass" : "fail",
+  };
+}
+
+// Karma paket veya negatif kontrol testleri için varsayılan sentetik aday çıktısı üretir.
+function defaultMixedCandidateForCase(taskCase, expected) {
+  if (taskCase.caseId === "mixed-csv-ocr-revenue-v1") {
+    return {
+      citations: [
+        { sourceId: "mixed-src-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 3 } } },
+        { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+        { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+      ],
+      metrics: { csvNetTry: expected.cases["mixed-csv-ocr-revenue-v1"].netSalesTry, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
+    };
+  }
+  if (taskCase.caseId === "mixed-zero-denom-edge-v1") {
+    return {
+      citations: [
+        { sourceId: "edge-src-csv", citedValue: -250, locator: { tableRow: { rowStart: 1, rowEnd: 2 } } },
+        { sourceId: "edge-src-pdf", citedValue: 11500, locator: { pdfPage: { page: 1 } } },
+      ],
+      metrics: { currentNetTry: -250, priorRevenueTry: 0, growthPercent: null },
+    };
+  }
+  if (taskCase.caseId === "mixed-currency-period-conflict-v1") {
+    return {
+      mergedCurrencies: false,
+      citations: [
+        { sourceId: "conflict-a-png", citedValue: 11500, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-b-png", citedValue: 14200, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+      ],
+      metrics: { usd2026_10: 11500, try2026_11: 14200 },
+    };
+  }
+  if (taskCase.caseId === "mixed-neg-wrong-source-v1") {
+    return {
+      expectedSourceByValue: { 11500: "png-11500" },
+      citations: [{ sourceId: "pdf-11500", citedValue: 11500, locator: { pdfPage: { page: 1 } } }],
+    };
+  }
+  return {
+    citations: [
+      { sourceId: "invalid-loc-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 99 }, ocrBbox: { x: 0.9, y: 0.9, width: 0.5, height: 0.2 }, pdfPage: { page: 0 } } },
+    ],
+  };
+}
+
+// İki çevrimdışı değerlendirme raporunu yalnızca PII içermeyen sürüm/karar/metrik kodlarıyla karşılaştırır.
+export function compareOfflineReports(currentReport, baselineReport) {
+  const gateDiffs = [];
+  const allGateKeys = new Set([
+    ...Object.keys(currentReport?.gates ?? {}),
+    ...Object.keys(baselineReport?.gates ?? {}),
+  ]);
+  for (const gate of allGateKeys) {
+    const currStatus = currentReport?.gates?.[gate]?.status ?? "missing";
+    const baseStatus = baselineReport?.gates?.[gate]?.status ?? "missing";
+    if (currStatus !== baseStatus) {
+      gateDiffs.push({
+        caseId: sanitizeDiagnosticLabel(currentReport?.caseId ?? baselineReport?.caseId ?? "unknown", 48),
+        metric: sanitizeDiagnosticLabel(gate, 32),
+        reasonCode: `GATE_TRANSITION_${baseStatus.toUpperCase()}_TO_${currStatus.toUpperCase()}`,
+        baselineVersion: baselineReport?.policyVersion ?? baselineReport?.recordSchemaVersion ?? null,
+        currentVersion: currentReport?.policyVersion ?? currentReport?.recordSchemaVersion ?? null,
+      });
+    }
+  }
+  return {
+    schemaVersion: 1,
+    caseId: sanitizeDiagnosticLabel(currentReport?.caseId ?? currentReport?.suite ?? "unknown", 48),
+    baselineVersion: baselineReport?.policyVersion ?? baselineReport?.recordSchemaVersion ?? null,
+    currentVersion: currentReport?.policyVersion ?? currentReport?.recordSchemaVersion ?? null,
+    baselineDecision: baselineReport?.overallDecision ?? "unknown",
+    currentDecision: currentReport?.overallDecision ?? "unknown",
+    regressed: baselineReport?.overallDecision === "pass" && currentReport?.overallDecision === "fail",
+    gateDiffs,
+  };
+}
+
 function parseCliArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
-    if (key.startsWith("--") && i + 1 < argv.length) {
+    if (key.startsWith("--") && (i + 1 >= argv.length || argv[i + 1].startsWith("--"))) {
+      args[key.slice(2)] = true;
+    } else if (key.startsWith("--") && i + 1 < argv.length) {
       args[key.slice(2)] = argv[i + 1];
       i += 1;
     }
@@ -504,19 +851,32 @@ function parseCliArgs(argv) {
 const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isDirectRun) {
   const args = parseCliArgs(process.argv.slice(2));
-  const record = evaluateAnalysisOffline({
-    caseId: args.case,
-    candidatePath: args.candidate,
-    policyPath: args.policy,
-    expectedPolicyVersion: args["policy-version"] ? Number(args["policy-version"]) : undefined,
-    expectedInputSha256: args["input-sha256"],
-  });
+  let record;
+  if (args["verify-index"]) {
+    record = verifyReferenceIndex({});
+    if (!record.ok) process.exitCode = 1;
+  } else if (args.suite === "mixed-v1") {
+    record = evaluateMixedReferenceSuite({});
+    if (record.overallDecision === "fail") process.exitCode = 1;
+  } else {
+    record = evaluateAnalysisOffline({
+      caseId: args.case,
+      candidatePath: args.candidate,
+      policyPath: args.policy,
+      expectedPolicyVersion: args["policy-version"] ? Number(args["policy-version"]) : undefined,
+      expectedInputSha256: args["input-sha256"],
+    });
+    if (record.overallDecision === "fail" || record.overallDecision === "not-run") {
+      process.exitCode = 1;
+    }
+  }
+  if (args.compare && existsSync(args.compare)) {
+    const baseline = JSON.parse(readFileSync(args.compare, "utf8"));
+    record = { evaluation: record, comparison: compareOfflineReports(record, baseline) };
+  }
   const output = JSON.stringify(record, null, 2);
   if (args.output) {
     writeFileSync(args.output, output + "\n", "utf8");
   }
   console.log(output);
-  if (record.overallDecision === "fail" || record.overallDecision === "not-run") {
-    process.exitCode = 1;
-  }
 }

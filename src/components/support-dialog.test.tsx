@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { SupportDialog } from "./support-dialog";
 import { languages, setLocale, t } from "../i18n/runtime";
@@ -31,6 +31,40 @@ describe("SupportDialog", () => {
       expect(details?.textContent).toMatch(/TSV/);
       expect(details?.textContent).toMatch(/CSV/);
       unmount();
+    }
+  });
+
+  it("Tanı bilgisini kopyalarken yalnızca PII içermeyen kategori, sürüm ve zaman bilgisini panoya yazar", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    window.history.pushState({}, "", "/app/analyses/secret-analysis-999?tab=private");
+    try {
+      render(
+        <MemoryRouter>
+          <SupportDialog open onClose={() => {}} />
+        </MemoryRouter>,
+      );
+      await user.click(screen.getByRole("button", { name: "Bize yazın" }));
+      await user.type(screen.getByLabelText("E-posta"), "hidden-user@example.com");
+      await user.type(screen.getByLabelText("Mesajınız"), "Gizli rapor satiri 1234 TRY");
+      await user.click(screen.getByRole("button", { name: "Tanı bilgisini kopyala" }));
+
+      expect(writeText).toHaveBeenCalledOnce();
+      const copied = writeText.mock.calls[0][0] as string;
+      const parsed = JSON.parse(copied) as Record<string, string>;
+      expect(parsed.appVersion).toBe("incagen-web");
+      expect(parsed.category).toBe("question");
+      expect(parsed.route).toBe("/app/analyses/<id>");
+      expect(typeof parsed.timestamp).toBe("string");
+      expect(copied).not.toContain("hidden-user@example.com");
+      expect(copied).not.toContain("Gizli rapor satiri");
+      expect(copied).not.toContain("secret-analysis-999");
+      expect(screen.getByRole("button", { name: "Tanı bilgisi kopyalandı" })).toBeVisible();
+    } finally {
+      window.history.pushState({}, "", "/");
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: origClipboard });
     }
   });
 });

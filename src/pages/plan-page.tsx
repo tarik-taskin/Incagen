@@ -40,6 +40,7 @@ function PlanCard({ plan, premium }: { plan: Plan; premium: boolean }) {
     <ul className="mt-6 space-y-3 text-sm">
       <li className="flex gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><span>{t("İki planda da aynı belge formatları")}</span></li>
       <li className="flex gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><span>{t("Dosyalar için ayrı boyut sınırı yok; analiz toplamı geçerli")}</span></li>
+      <li className="flex gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><span>{t("Beta analiz kotası yalnızca CSV/XLSX çalıştırmasında kullanılır; görsel ve taranmış PDF hazırlığı kotadan düşmez.")}</span></li>
     </ul>
     <div className="mt-5 rounded-2xl border border-border/70 p-4"><p className="flex items-center gap-2 text-xs font-semibold"><Link2 className="h-4 w-4 text-primary dark:text-secondary" aria-hidden="true" />{t("Veri bağlantıları")}</p><p className="mt-2 text-xs leading-6 text-muted-foreground">{premium ? t(plan.externalSources) : t("Çalışmalarınız için yüklediğiniz belgeler")}</p></div>
     <div className="mt-auto pt-8">

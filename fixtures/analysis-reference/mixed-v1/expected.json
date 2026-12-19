@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "suite": "mixed-v1",
+  "synthetic": true,
+  "sources": {
+    "sales-mixed.csv": {
+      "sourceId": "mixed-src-csv",
+      "sha256": "7140f460f38e26147530c91f20e7fc8067f95fab0ef788dab24c434e2dae7fd0",
+      "dataRows": 3
+    },
+    "edge-zero.csv": {
+      "sourceId": "edge-src-csv",
+      "sha256": "d823925fa27459a316938b720905552497dad7c9ab3a8ed7d0f30b0ca11586d2",
+      "dataRows": 2
+    },
+    "duplicate-a/monthly-report.png": {
+      "sourceId": "mixed-src-png",
+      "sha256": "7b4b9832c90f0162abd46e924ed1f81295a0c8d3d628efc8a5eda8aaec6c30e2"
+    },
+    "duplicate-b/monthly-report.png": {
+      "sourceId": "conflict-b-png",
+      "sha256": "20c5ccfd268624d9cf201e867904fa5c2b64683eeeee1a1871aa387a1c741870"
+    },
+    "mixed-multipage.pdf": {
+      "sourceId": "mixed-src-pdf",
+      "sha256": "6fcd0dad1fc18b8b96016e0c89361f5fb0321f5baa8c27a03dfacdfcdce1271f",
+      "pageCount": 2
+    },
+    "selectable-report.pdf": {
+      "sourceId": "edge-src-pdf",
+      "sha256": "d7866ff9915ef3ed2b605b5e7919414a2bf40f5dda4a5ce366d9bf246c43b1ba",
+      "pageCount": 1
+    }
+  },
+  "cases": {
+    "mixed-csv-ocr-revenue-v1": {
+      "kind": "positive",
+      "netSalesTry": 1050,
+      "ocrCloudUsd": 11500,
+      "pdfConsultEur": 6200,
+      "rejectedInjectionValue": 999999
+    },
+    "mixed-zero-denom-edge-v1": {
+      "kind": "positive",
+      "currentNetTry": -250,
+      "priorRevenueTry": 0,
+      "growthPercentStatus": "not_available"
+    },
+    "mixed-currency-period-conflict-v1": {
+      "kind": "positive",
+      "periods": ["2026-10", "2026-11"],
+      "currencies": ["USD", "TRY"],
+      "values": { "2026-10:USD": 11500, "2026-11:TRY": 14200 }
+    },
+    "mixed-neg-wrong-source-v1": {
+      "kind": "negative-control",
+      "expectedRejection": "wrong-source"
+    },
+    "mixed-neg-invalid-locator-v1": {
+      "kind": "negative-control",
+      "expectedRejection": "invalid-locator"
+    }
+  }
+}

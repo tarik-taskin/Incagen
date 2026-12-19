@@ -173,6 +173,9 @@ export function FileDropzone({ unavailable, lastAccepted, onFilesSelected }: Fil
           </span>
         ))}
       </div>
+      <p className="relative mt-2 max-w-xl text-xs leading-5 text-muted-foreground">
+        {t("Beta tablo analizi CSV ve XLSX dosyalarını okur; PNG görseller ve taranmış PDF’ler ek kaynak olarak hazırlanır, boş veya okunamayan dosyalar atlanır.")}
+      </p>
       <div role="status" aria-atomic="true" className="sr-only">
         {count > 0 && <span key={batchKey}>{t("Seçime {0} dosya eklendi", count)}</span>}
       </div>

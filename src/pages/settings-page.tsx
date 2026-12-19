@@ -237,6 +237,13 @@ export function SettingsPage() {
           </div>
           <Button type="button" className="h-11 shrink-0 rounded-xl px-5" disabled={loggingOut || deletePending} aria-busy={loggingOut} onClick={logout}>{loggingOut ? t("Oturum kapatılıyor…") : t(tr.auth.logout)}</Button>
         </div>
+        <div className="mt-5 flex items-start gap-3 rounded-2xl border border-border/80 bg-muted/45 p-4">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary dark:text-secondary" aria-hidden="true" />
+          <div className="text-xs leading-5 text-muted-foreground">
+            <p className="font-semibold text-foreground">{t("Veri ve kota durumu")}</p>
+            <p className="mt-1">{t("Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.")}</p>
+          </div>
+        </div>
       </section>
 
       <section className="mt-6 flex flex-col gap-5 rounded-[2rem] border border-red-500/20 bg-red-500/[0.035] p-6 dark:bg-red-500/[0.06] sm:flex-row sm:items-center sm:justify-between sm:p-8" aria-labelledby="delete-account-title">
