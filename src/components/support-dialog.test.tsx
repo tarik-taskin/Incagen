@@ -38,6 +38,7 @@ describe("SupportDialog", () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     const origClipboard = navigator.clipboard;
+    vi.stubEnv("VITE_SUPPORT_EMAIL", "support@example.test");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     window.history.pushState({}, "", "/app/analyses/secret-analysis-999?tab=private");
     try {
@@ -63,6 +64,7 @@ describe("SupportDialog", () => {
       expect(copied).not.toContain("secret-analysis-999");
       expect(screen.getByRole("button", { name: "Tanı bilgisi kopyalandı" })).toBeVisible();
     } finally {
+      vi.unstubAllEnvs();
       window.history.pushState({}, "", "/");
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: origClipboard });
     }
