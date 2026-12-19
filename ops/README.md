@@ -51,3 +51,9 @@ npm run acceptance:ops -- --plan
 # Acil durumda analiz kapısını geri kapatma
 INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed
 ```
+
+## 4. Kota, Kapasite ve Geri Kapatma Değişmezleri
+
+- **Günlük kota sınırları:** Kullanıcı başına `dailyPerUser: 2` (İstanbul takvim günü), proje geneli `dailyGlobal: 12` (Pasifik takvim günü, TTL ve atomik transaction korumalı).
+- **Saklama ve soft-delete:** Davetli beta analiz kayıtları `betaExpiresAt` (+30 gün) ile `cleanupBetaAnalyses` tarafından temizlenir; kalıcı silme sonrası Storage nesneleri 7 günlük (`604.800` sn) soft-delete korumasıyla tutulur.
+- **Geri kapatma değişmezi:** `--rollback-closed`, açık `createAnalysis` ve dört analiz ucunu birlikte kapalı (`INCAGEN_TABULAR_ANALYSIS_ENABLED=false`) duruma çeker; `checkGemini` kapalı kalır ve emülatöre özgü yerel özet/karşılaştırma uçları üretime hiç dağıtılmaz.

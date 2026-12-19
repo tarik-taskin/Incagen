@@ -116,3 +116,10 @@ Kapalı sentetik prova gerçek model kalitesini ölçer. Davetli açılış içi
 Sağlayıcı kararlı yanıt vermeye başladığında, ilk **CSV/XLSX analiz betası için yaklaşık 5–7 odaklı oturum** öngörülür. Bu bir teslim tarihi veya garanti değildir; gerçek kalite kabulündeki hatalara göre değişir. Sağlayıcı kapasitesi, hesap/onay ve ekip kararı beklenen takvim günleri bu sayıya dahil değildir.
 
 Yukarıdaki sonraki kapsam da istenirse, ödeme ve domain hariç **toplam yaklaşık 10–16 oturum** daha gerçekçi bir planlama aralığıdır. OCR ve geniş operasyon/ekip yönetimi ayrıca büyüyebilir. Öncelik ilk beta kabulünü bitirmektir; tüm isteğe bağlı özellikler tamamlanmadan da sınırlı beta değerlendirilebilir.
+
+## PII İçermeyen İlk Davetli Kabul Kontrol Listesi
+
+Yeni tek davetli oturumu doğrulanırken aşağıdaki adımlar gerçek müşteri dosyası veya e-posta eklemeden kaydedilir:
+1. **Erişim kapısı (çağrısız):** Davetsiz hesapta `permission-denied` ve `0` rezervasyon; tek davetli açıldığında CSV/XLSX kabulü; davet iptalinde yeniden `permission-denied` (`verify-invite-admission.mjs`).
+2. **İlk ürün akışı:** İndirilebilir örnek CSV veya iki sayfalı XLSX ile hazırlama, satır/kaynak bağlama doğrulaması, yenileme ve Geçmiş’ten tekrar açmada `0` ek model çağrısı.
+3. **Kota, saklama ve destek:** Tam dolu günlük kota ve davet iptali sonrası geçmiş tamamlanmış raporların okunabilir kalması; yeni beta kayıtlarında 30 gün saklama / 7 gün Storage soft-delete ve PII’siz destek tanı kopyasının yalnızca kategori, sürüm ve rota şablonunu paylaşması.

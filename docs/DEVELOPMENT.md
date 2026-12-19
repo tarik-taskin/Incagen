@@ -129,12 +129,12 @@ Bu kabul yeni Gemini isteği başlatmaz. Sentetik hesap, hazırlık kaydı ve ka
 
 Yerleşik davetli beta sürümünde `createAnalysis` (yeni beta kayıtlarına 30 günlük `betaExpiresAt` işareti ekler) ve dört analiz ucu (`prepareAnalysis`, `startAnalysis`, `getAnalysisTables`, `getAnalysisResult`) aynı temiz Git SHA’sıyla ve `INCAGEN_TABULAR_ANALYSIS_ENABLED=true` bayrağıyla birlikte dağıtılır; `checkGemini` teşhis sınırı, özel Cloud Run worker ve `cleanupBetaAnalyses` zamanlayıcısı bu akışta değiştirilmez.
 
-1. Salt okunur davetli yayın planını (proje, bölge, site, worker kimliği/digest, tam SHA, 5 hedef uç, GitHub `Quality` kapısı ve önceki yayın/açılış kararı kanıtı) denetleyin:
+1. Salt okunur davetli yayın planını (proje, bölge, site, worker kimliği/digest, tam SHA, tutarlı 5 uç baseline, canlı Netlify manifesti, `endpointCommitDrift`, GitHub `Quality` kapısı ve önceki yayın/açılış kararı kanıtı) denetleyin:
    ```bash
    npm run backend:functions:deploy -- --invite-beta --plan --prior-evidence <onceki-davetli-yayin.json>
    ```
-   *(İlk kapalı açılışta `--prior-evidence` yerine `--launch-decision <karar.json>` verilir; eksik kanıtla veya geçmeyen `Quality` ile `--plan` `readyToDeploy: false` döndürür, mutasyon başlamaz.)*
-2. Temiz tam SHA ve yeşil GitHub `Quality` sonrasında 5 Functions ucunu açık onayla dağıtın (`INCAGEN_INVITE_BETA_DEPLOY=1`):
+   *(İlk kapalı açılışta `--prior-evidence` yerine kanonik `--launch-decision <beta-launch-decision.json>` ve isteğe bağlı `--acceptance-evidence <full.json>` verilir. `--ci-evidence <dosya.json>` yalnızca salt okunur `--plan` için çevrimdışı kullanılabilir; gerçek mutasyonda `runId`, `tarik-taskin/Incagen` deposunun `main` dalı için resmî `gh` üzerinden yeniden doğrulanır. Eksik kanıt, karışık canlı baseline, Netlify manifest uyuşmazlığı veya geçmeyen `Quality` durumunda `--plan` `readyToDeploy: false` döndürür, mutasyon başlamaz.)*
+2. Temiz tam SHA ve yeşil GitHub `Quality` sonrasında 5 Functions ucunu açık onayla dağıtın (`INCAGEN_INVITE_BETA_DEPLOY=1`); mutasyon başlamadan hemen önce eşzamanlı yayın kayması yeniden okunur:
    ```bash
    INCAGEN_INVITE_BETA_DEPLOY=1 npm run backend:functions:deploy -- --invite-beta --prior-evidence <onceki-davetli-yayin.json> [--expected-live-commit <mevcut-canli-SHA>]
    ```
@@ -147,6 +147,7 @@ Yerleşik davetli beta sürümünde `createAnalysis` (yeni beta kayıtlarına 30
 5. **Kısmi hata ve acil geri dönüş sırası:**
    - **Netlify hatası / Firebase’e geçilmedi:** Önceki doğrulanmış Netlify deploy kimliğine dönün; backend açık uçları ve `createAnalysis` son sağlıklı sürümde korunur.
    - **Functions kısmi hatası / yayın sonrası sağlık hatası:** `deploySummary` `succeeded`/`mismatched`/`unreadable`/`untouched` uç durumlarını ve geri dönüş komutunu raporlar. Acil kapatmada önce ön yüzü `VITE_TABULAR_ANALYSIS_ENABLED=false` paketiyle kapatıp (veya son sağlıklı kapalı Netlify dağıtımına dönüp) hemen ardından `INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy -- --rollback-closed` ile açık olan `createAnalysis` ve dört analiz ucunu birlikte kapatın; `diagnoseReleaseDrift` ön yüz/backend bayrak ve SHA uyumsuzluğunu tespit eder.
+6. **Kapasite ve yalıtım sınırları:** Günlük kota (`dailyPerUser: 2`, `dailyGlobal: 12` Pasifik günü), 30 günlük `betaExpiresAt` temizliği + 7 günlük Storage soft-delete ve yalnızca emülatörle sınırlı yerel OCR/karşılaştırma kapısı canlı dağıtımda bozulmadan korunur.
 
 ## Değişiklik disiplini
 
