@@ -132,3 +132,49 @@ test("yerel emülatör girişinde gerçek PNG + PDF + boş görselden kaynaklı 
     }, null, 2) + "\n");
   }
 });
+
+test("karma çok sayfalı PDF, aynı adlı iki görsel ve boş görselde kanıt inceleyiciyi, filtreyi ve Markdown aktarımını doğrular", async ({ page }) => {
+  test.skip(!LOCAL_OCR_ENABLED, "Yalnız VITE_LOCAL_OCR_SUMMARY_ENABLED=true yerel geliştirme koşusunda çalışır.");
+  test.setTimeout(120_000);
+
+  const mixedPdf = readFileSync(resolve("fixtures/analysis-reference/ocr-v2/mixed-multipage.pdf"));
+  const dupA = readFileSync(resolve("fixtures/analysis-reference/ocr-v2/duplicate-a/monthly-report.png"));
+  const dupB = readFileSync(resolve("fixtures/analysis-reference/ocr-v2/duplicate-b/monthly-report.png"));
+  const blankPng = readFileSync(resolve("fixtures/analysis-reference/ocr-v2/blank-scan.png"));
+
+  await page.goto("/app/new-analysis");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await page.getByLabel("E-posta", { exact: true }).fill(`multi-ocr-${crypto.randomUUID()}@example.test`);
+  await page.getByLabel("Parola", { exact: true }).fill("Synthetic123!");
+  await page.getByLabel("Parola tekrarı", { exact: true }).fill("Synthetic123!");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın" })).toBeVisible();
+
+  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles([
+    { name: "mixed-multipage.pdf", mimeType: "application/pdf", buffer: mixedPdf },
+    { name: "monthly-report.png", mimeType: "image/png", buffer: dupA },
+    { name: "monthly-report.png", mimeType: "image/png", buffer: dupB },
+    { name: "blank-scan.png", mimeType: "image/png", buffer: blankPng },
+  ]);
+  await page.getByLabel("İşletme adı", { exact: true }).fill("Çoklu Kanıt A.Ş.");
+  await page.getByLabel("Analiz başlığı", { exact: true }).fill("Çoklu Belge Kanıt İnceleme");
+  await page.getByLabel("Analiz hedefi", { exact: true }).fill("Aylık gelir raporu bulut geliri ve karma PDF ek sayfasını kaynaklarıyla karşılaştır.");
+  await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/analyses\//, { timeout: 30000 });
+
+  const panel = page.getByTestId("local-grounded-summary");
+  await panel.getByRole("button", { name: "Yerel özet denemesini çalıştır", exact: true }).click();
+  await expect(panel.getByTestId("local-summary-status")).toHaveText("Kısmi yerel özet", { timeout: 90000 });
+
+  // Kanıt inceleyici ve aynı adlı belgelerin sourceId ayrımı görünür.
+  await expect(panel.getByRole("heading", { name: "Kanıt inceleyici" })).toBeVisible();
+  const filterGroup = panel.getByRole("group", { name: "Dosyaya göre filtrele" });
+  await expect(filterGroup.getByRole("button", { name: /mixed-multipage\.pdf/ })).toBeVisible();
+  await expect(filterGroup.getByRole("button", { name: /monthly-report\.png/ })).toHaveCount(2);
+
+  // Markdown dışa aktarma kaynakları ve çelişkileri indirir.
+  const dlPromise = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Yerel özeti indir (.md)", exact: true }).click();
+  const download = await dlPromise;
+  expect(download.suggestedFilename()).toBe("incagen-local-summary.md");
+});

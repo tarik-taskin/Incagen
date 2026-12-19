@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import type { LocalComparisonTable } from "../../../functions/src/analysis/local-summary";
+import { comparePeriodTables, parseScaledDecimal, type PeriodScopeSelection } from "./local-period-comparison";
+
+function makeTable(overrides: Partial<LocalComparisonTable> = {}): LocalComparisonTable {
+  return {
+    sourceId: "file-0",
+    fileName: "q1.csv",
+    sheet: null,
+    sha256: "a".repeat(64),
+    columns: ["Ekip", "Gelir"],
+    rowNumbering: "file-line",
+    rows: [
+      { row: 2, values: ["Alfa", "100"] },
+    ],
+    ...overrides,
+  };
+}
+
+const baseSelection: PeriodScopeSelection = {
+  sourceId: "file-0",
+  sheet: null,
+  valueColumn: 1,
+  groupColumn: 0,
+  numberFormat: "plain",
+  unit: "TRY",
+};
+
+describe("deterministic two-period tabular comparison", () => {
+  it("verifies exact BigInt arithmetic for 100 -> 120, 50 -> 0, and 0 -> 20 (zero-base) plus decimal precision", () => {
+    expect(parseScaledDecimal("1.234,56", "tr")).toBe(1234560000n);
+    expect(parseScaledDecimal("1,234.56", "en")).toBe(1234560000n);
+
+    // 142: 100 -> 120 (+20, +%20)
+    const up = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Alfa", "100"] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", fileName: "q2.csv", rows: [{ row: 2, values: ["Alfa", "120"] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(up.status).toBe("comparable");
+    expect(up.delta).toBe(20);
+    expect(up.percentChange).toBe(20);
+
+    // 142: 50 -> 0 (-50, -%100)
+    const toZero = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Alfa", "50"] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", fileName: "q2.csv", rows: [{ row: 2, values: ["Alfa", "0"] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(toZero.status).toBe("comparable");
+    expect(toZero.delta).toBe(-50);
+    expect(toZero.percentChange).toBe(-100);
+
+    // 142: 0 -> 20 (+20, zero-base -> percentChange null)
+    const fromZero = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Alfa", "0"] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", fileName: "q2.csv", rows: [{ row: 2, values: ["Alfa", "20"] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(fromZero.status).toBe("zero-base");
+    expect(fromZero.delta).toBe(20);
+    expect(fromZero.percentChange).toBeNull();
+  });
+
+  it("classifies common, addedInSecond, and missingInSecond groups with separate physical row links", () => {
+    const t1 = makeTable({
+      sourceId: "file-0",
+      sheet: "Q1",
+      rows: [
+        { row: 2, values: ["Alfa", "0.10"] },
+        { row: 3, values: ["Beta", "0.20"] },
+      ],
+    });
+    const t2 = makeTable({
+      sourceId: "file-0",
+      sheet: "Q2",
+      rows: [
+        { row: 4, values: ["Alfa", "0.20"] },
+        { row: 5, values: ["Gamma", "0.30"] },
+      ],
+    });
+    const res = comparePeriodTables(
+      t1,
+      { ...baseSelection, sheet: "Q1" },
+      t2,
+      { ...baseSelection, sheet: "Q2" },
+    );
+    expect(res.status).toBe("comparable");
+    expect(res.delta).toBe(0.2); // 0.1 + 0.2 = 0.3; 0.2 + 0.3 = 0.5; delta = 0.2 without IEEE-754 drift!
+    expect(res.groups).toEqual([
+      {
+        group: "Alfa",
+        presence: "common",
+        firstValue: 0.1,
+        secondValue: 0.2,
+        delta: 0.1,
+        percentChange: 100,
+        firstPhysicalRows: [2],
+        secondPhysicalRows: [4],
+      },
+      {
+        group: "Beta",
+        presence: "missingInSecond",
+        firstValue: 0.2,
+        secondValue: null,
+        delta: null,
+        percentChange: null,
+        firstPhysicalRows: [3],
+        secondPhysicalRows: [],
+      },
+      {
+        group: "Gamma",
+        presence: "addedInSecond",
+        firstValue: null,
+        secondValue: 0.3,
+        delta: null,
+        percentChange: null,
+        firstPhysicalRows: [],
+        secondPhysicalRows: [5],
+      },
+    ]);
+  });
+
+  it("handles currency-mismatch, missing-period, duplicate-period, and different measure column warning", () => {
+    const t1 = makeTable({ sourceId: "file-0", columns: ["Ekip", "Gelir"], rows: [{ row: 2, values: ["Alfa", "100"] }] });
+    const t2 = makeTable({ sourceId: "file-1", columns: ["Ekip", "Maliyet"], rows: [{ row: 3, values: ["Alfa", "80"] }] });
+
+    // 143: Aynı kaynak ve sayfa reddedilir.
+    const dup = comparePeriodTables(t1, baseSelection, t1, baseSelection);
+    expect(dup.status).toBe("duplicate-period");
+    expect(dup.delta).toBeNull();
+
+    // 140: Farklı para birimleri birleştirilmez.
+    const mismatch = comparePeriodTables(t1, baseSelection, t2, { ...baseSelection, sourceId: "file-1", unit: "USD" });
+    expect(mismatch.status).toBe("currency-mismatch");
+    expect(mismatch.measureMismatchWarning).toBe(true);
+    expect(mismatch.delta).toBeNull();
+
+    // 146: Eksik dönemde mevcut dönem korunur.
+    const missing = comparePeriodTables(t1, baseSelection, null, { ...baseSelection, sourceId: "file-1" });
+    expect(missing.status).toBe("missing-period");
+    expect(missing.first?.total).toBe(100);
+    expect(missing.first?.physicalRows).toEqual([2]);
+    expect(missing.second).toBeNull();
+  });
+});

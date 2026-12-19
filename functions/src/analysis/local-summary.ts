@@ -8,9 +8,10 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
-import type { LocalSummaryMeta, ParsedDocument, ReportSource, SourceLocator } from "../contracts";
+import type { LocalSummaryMeta, ParsedCell, ParsedDocument, ReportSource, SourceLocator } from "../contracts";
 import { assessDocumentReadiness, selectBudgetedChunks, tokenizeObjective, type OmittedChunkRef } from "./document-readiness";
-import { preparedDocument } from "./tabular-storage";
+import { hasCellValue } from "../parsing/common";
+import { preparedAnalysis, preparedDocument } from "./tabular-storage";
 
 const LOCAL_SUMMARY_LEASE_MS = 120_000;
 const MAX_LOCAL_SUMMARY_ARTIFACT_BYTES = 16 * 1024 * 1024;
@@ -38,6 +39,9 @@ export interface LocalSummaryCitation {
   sha256: string;
   chunkId: string;
   locator: SourceLocator;
+  origin?: "text-layer" | "ocr";
+  textRange?: { start: number; end: number };
+  rotationDegrees?: number;
   bbox?: NormalizedBBox;
 }
 
@@ -46,10 +50,16 @@ export interface LocalSummarySentence extends LocalSummaryCitation {
   sources: LocalSummaryCitation[];
 }
 
+export interface LocalSummaryConflictEntry {
+  value: string;
+  source: LocalSummaryCitation;
+}
+
 export interface LocalSummaryConflict {
   kind: "currency-mismatch" | "period-mismatch";
   values: string[];
   sources: LocalSummaryCitation[];
+  entries?: LocalSummaryConflictEntry[];
   note: string;
 }
 
@@ -59,11 +69,13 @@ export interface LocalOmittedSource {
   sha256: string | null;
   reason: string;
   confidence?: number;
+  page?: number;
 }
 
 export interface LocalSummaryArtifact {
   schemaVersion: 1;
   analysisId: string;
+  preparationAttempt?: string;
   objective: string;
   status: "ready" | "partial" | "empty";
   engine: string;
@@ -76,7 +88,7 @@ export interface LocalSummaryArtifact {
   omittedSources: LocalOmittedSource[];
   omittedChunks: OmittedChunkRef[];
   limitations: string[];
-  extractedTexts: { sourceId: string; fileName: string; sha256: string; chunkId: string; locator: SourceLocator; text: string; regions?: LocalOcrRegion[] }[];
+  extractedTexts: { sourceId: string; fileName: string; sha256: string; chunkId: string; locator: SourceLocator; origin?: "text-layer" | "ocr"; text: string; regions?: LocalOcrRegion[] }[];
   provenance: { valid: boolean; errors: string[] };
   createdAt: number;
 }
@@ -139,16 +151,35 @@ function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConf
   for (const doc of documents) {
     for (const chunk of doc.chunks) {
       const text = chunk.text ?? "";
+      const origin: "text-layer" | "ocr" = chunk.id.includes(":ocr:") ? "ocr" : "text-layer";
       for (const match of text.matchAll(CURRENCY_PATTERN)) {
         const token = match[1].toUpperCase() === "TL" ? "TRY" : match[1].toUpperCase();
         if (!currencies.has(token)) {
-          currencies.set(token, { sourceId: doc.sourceId, fileName: doc.fileName, sha256: doc.sha256, chunkId: chunk.id, locator: chunk.locator });
+          const idx = match.index ?? 0;
+          currencies.set(token, {
+            sourceId: doc.sourceId,
+            fileName: doc.fileName,
+            sha256: doc.sha256,
+            chunkId: chunk.id,
+            locator: chunk.locator,
+            origin,
+            textRange: { start: idx, end: idx + match[0].length },
+          });
         }
       }
       for (const match of text.matchAll(PERIOD_PATTERN)) {
         const token = match[1].trim();
         if (!periods.has(token)) {
-          periods.set(token, { sourceId: doc.sourceId, fileName: doc.fileName, sha256: doc.sha256, chunkId: chunk.id, locator: chunk.locator });
+          const idx = match.index ?? 0;
+          periods.set(token, {
+            sourceId: doc.sourceId,
+            fileName: doc.fileName,
+            sha256: doc.sha256,
+            chunkId: chunk.id,
+            locator: chunk.locator,
+            origin,
+            textRange: { start: idx, end: idx + match[0].length },
+          });
         }
       }
     }
@@ -159,6 +190,7 @@ function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConf
       kind: "currency-mismatch",
       values: [...currencies.keys()],
       sources: [...currencies.values()],
+      entries: [...currencies.entries()].map(([value, source]) => ({ value, source })),
       note: "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.",
     });
   }
@@ -167,6 +199,7 @@ function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConf
       kind: "period-mismatch",
       values: [...periods.keys()],
       sources: [...periods.values()],
+      entries: [...periods.entries()].map(([value, source]) => ({ value, source })),
       note: "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.",
     });
   }
@@ -205,6 +238,7 @@ export function verifyLocalSummaryProvenance(summary: readonly LocalSummarySente
 // OCR ve metin parçalarından yinelenen iddiaları kaynaklarıyla birleştiren kaynaklı yerel özet üretir.
 export function buildLocalGroundedSummaryFromEntries({
   analysisId,
+  preparationAttempt,
   objective,
   engine,
   entries,
@@ -213,6 +247,7 @@ export function buildLocalGroundedSummaryFromEntries({
   maxSentences = 5,
 }: {
   analysisId: string;
+  preparationAttempt?: string;
   objective: string;
   engine: string;
   entries: readonly LocalSummaryInputEntry[];
@@ -248,6 +283,7 @@ export function buildLocalGroundedSummaryFromEntries({
     return {
       schemaVersion: 1,
       analysisId,
+      ...(preparationAttempt ? { preparationAttempt } : {}),
       objective,
       status: "empty",
       engine,
@@ -274,9 +310,16 @@ export function buildLocalGroundedSummaryFromEntries({
 
   for (const doc of budgeted.selectedDocuments) {
     for (const chunk of doc.chunks) {
+      const rawChunkText = chunk.text ?? "";
+      const chunkOrigin: "text-layer" | "ocr" = chunk.id.includes(":ocr:") ? "ocr" : "text-layer";
       const chunkRegions = regionsByChunkKey.get(`${doc.sourceId}::${chunk.id}`) ?? [];
-      const lines = (chunk.text ?? "").split(/\r?\n|(?<=[.!?。！？])\s+/).map(s => s.trim()).filter(s => s.length >= 6);
+      const lines = rawChunkText.split(/\r?\n|(?<=[.!?。！？])\s+/).map(s => s.trim()).filter(s => s.length >= 6);
+      let searchCursor = 0;
       for (const line of lines) {
+        const rangeStart = rawChunkText.indexOf(line, searchCursor);
+        const start = rangeStart >= 0 ? rangeStart : Math.max(0, rawChunkText.indexOf(line));
+        const end = start + line.length;
+        if (rangeStart >= 0) searchCursor = end;
         const folded = normalizeLocalText(line);
         let score = 0;
         for (const term of terms) {
@@ -289,6 +332,8 @@ export function buildLocalGroundedSummaryFromEntries({
           sha256: doc.sha256,
           chunkId: chunk.id,
           locator: chunk.locator,
+          origin: chunkOrigin,
+          textRange: { start, end },
           ...(matchedRegion ? { bbox: matchedRegion.bbox } : {}),
         };
         const prev = merged.get(folded);
@@ -331,6 +376,7 @@ export function buildLocalGroundedSummaryFromEntries({
     sha256: doc.sha256,
     chunkId: chunk.id,
     locator: chunk.locator,
+    origin: (chunk.id.includes(":ocr:") ? "ocr" : "text-layer") as "ocr" | "text-layer",
     text: chunk.text ?? "",
     ...(regionsByChunkKey.has(`${doc.sourceId}::${chunk.id}`) ? { regions: regionsByChunkKey.get(`${doc.sourceId}::${chunk.id}`) } : {}),
   })));
@@ -344,6 +390,7 @@ export function buildLocalGroundedSummaryFromEntries({
   return {
     schemaVersion: 1,
     analysisId,
+    ...(preparationAttempt ? { preparationAttempt } : {}),
     objective,
     status: omittedSources.length > 0 || budgeted.omittedChunks.length > 0 ? "partial" : "ready",
     engine,
@@ -544,10 +591,13 @@ function summaryArtifactPath(uid: string, id: string, attemptId?: string) {
   return attemptId ? `${prefix}/${attemptId}.json.gz` : `${prefix}.json.gz`;
 }
 
-// Tekrar kullanım, geçmiş ve kaynak önizlemesi aynı kayıt ve içerik bütünlüğü denetiminden geçer.
-async function readSavedLocalSummary(uid: string, id: string, meta?: LocalSummaryMeta) {
+// Tekrar kullanım, geçmiş ve kaynak önizlemesi aynı kayıt, hazırlık sürümü ve içerik bütünlüğü denetiminden geçer.
+async function readSavedLocalSummary(uid: string, id: string, meta?: LocalSummaryMeta, currentPreparationAttempt?: string) {
   if (!meta?.artifactPath || !meta.artifactSha256 || meta.status === "running" || meta.status === "failed") {
     throw new HttpsError("not-found", "Kayıtlı yerel özet bulunamadı.");
+  }
+  if (meta.preparationAttempt && currentPreparationAttempt && meta.preparationAttempt !== currentPreparationAttempt) {
+    throw new HttpsError("failed-precondition", "Hazırlık sürümü değiştiği için önceki yerel özet geçersiz.");
   }
   try {
     if (meta.artifactPath !== summaryArtifactPath(uid, id) && meta.artifactPath !== summaryArtifactPath(uid, id, z.uuid().parse(meta.attemptId))) {
@@ -561,11 +611,18 @@ async function readSavedLocalSummary(uid: string, id: string, meta?: LocalSummar
     const raw = gunzipSync(gzip, { maxOutputLength: MAX_LOCAL_SUMMARY_ARTIFACT_BYTES });
     if (createHash("sha256").update(raw).digest("hex") !== meta.artifactSha256) throw new Error("summary-hash-mismatch");
     const artifact = JSON.parse(raw.toString("utf8")) as LocalSummaryArtifact;
-    if (artifact.schemaVersion !== 1 || artifact.analysisId !== id || artifact.status !== meta.status || !artifact.provenance.valid) {
+    if (
+      artifact.schemaVersion !== 1
+      || artifact.analysisId !== id
+      || artifact.status !== meta.status
+      || !artifact.provenance.valid
+      || (artifact.preparationAttempt && currentPreparationAttempt && artifact.preparationAttempt !== currentPreparationAttempt)
+    ) {
       throw new Error("summary-context-mismatch");
     }
     return artifact;
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
     throw new HttpsError("failed-precondition", "Kayıtlı yerel özet bütünlüğü doğrulanamadı.");
   }
 }
@@ -594,8 +651,14 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       throw new HttpsError("failed-precondition", "Özet denemesi için belgelerin hazırlığı tamamlanmış olmalıdır.");
     }
     const existing = data.localSummary as LocalSummaryMeta | undefined;
-    if (existing && (existing.status === "ready" || existing.status === "partial" || existing.status === "empty") && existing.artifactPath && !parsed.data.retry) {
-      return { action: "reuse" as const, meta: existing };
+    if (
+      existing
+      && (existing.status === "ready" || existing.status === "partial" || existing.status === "empty")
+      && existing.artifactPath
+      && (!existing.preparationAttempt || existing.preparationAttempt === preparation.data)
+      && !parsed.data.retry
+    ) {
+      return { action: "reuse" as const, meta: existing, preparationAttempt: preparation.data };
     }
     if (existing?.status === "running" && startedAt - existing.startedAt < LOCAL_SUMMARY_LEASE_MS) {
       return { action: "wait" as const };
@@ -606,6 +669,7 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       attemptId,
       attempts: (existing?.attempts ?? 0) + 1,
       startedAt,
+      preparationAttempt: preparation.data,
       error: null,
     };
     tx.update(ref, { localSummary: nextMeta, updatedAt: startedAt });
@@ -619,7 +683,7 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
   });
 
   if (lock.action === "reuse") {
-    const artifact = await readSavedLocalSummary(uid, parsed.data.id, lock.meta);
+    const artifact = await readSavedLocalSummary(uid, parsed.data.id, lock.meta, lock.preparationAttempt);
     return { id: parsed.data.id, reused: true, artifact };
   }
   if (lock.action === "wait") {
@@ -730,6 +794,7 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
 
     const artifact = buildLocalGroundedSummaryFromEntries({
       analysisId: parsed.data.id,
+      preparationAttempt: lock.preparationAttempt,
       objective: lock.objective,
       engine: engineUsed,
       entries,
@@ -752,7 +817,16 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       const meta = data?.localSummary as LocalSummaryMeta | undefined;
       if (meta?.attemptId !== attemptId || data?.status !== "completed" || data.artifactAttempt !== lock.preparationAttempt) return false;
       tx.update(ref, {
-        localSummary: { ...meta, status: artifact.status, finishedAt, engine: engineUsed, artifactPath, artifactSha256, error: null },
+        localSummary: {
+          ...meta,
+          status: artifact.status,
+          finishedAt,
+          preparationAttempt: lock.preparationAttempt,
+          engine: engineUsed,
+          artifactPath,
+          artifactSha256,
+          error: null,
+        },
         updatedAt: finishedAt,
       });
       return true;
@@ -798,7 +872,11 @@ export const getLocalGroundedSummary = onCall(emulatorCallOptions, async request
 
   const snap = await getFirestore().doc(`users/${uid}/analyses/${parsed.data.id}`).get();
   if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
-  return { id: parsed.data.id, artifact: await readSavedLocalSummary(uid, parsed.data.id, snap.data()?.localSummary as LocalSummaryMeta | undefined) };
+  const data = snap.data()!;
+  return {
+    id: parsed.data.id,
+    artifact: await readSavedLocalSummary(uid, parsed.data.id, data.localSummary as LocalSummaryMeta | undefined, data.artifactAttempt as string | undefined),
+  };
 });
 
 // Özet cümlesinden tıklanan kaynak görsel bölgesini veya belge sayfasını sahiplik ve SHA-256 doğrulamasıyla döner.
@@ -812,7 +890,7 @@ export const getLocalSummarySource = onCall(emulatorCallOptions, async request =
   const snap = await getFirestore().doc(`users/${uid}/analyses/${parsed.data.id}`).get();
   if (!snap.exists) throw new HttpsError("not-found", "Analiz bulunamadı.");
   const data = snap.data()!;
-  const artifact = await readSavedLocalSummary(uid, parsed.data.id, data.localSummary as LocalSummaryMeta | undefined);
+  const artifact = await readSavedLocalSummary(uid, parsed.data.id, data.localSummary as LocalSummaryMeta | undefined, data.artifactAttempt as string | undefined);
   const bucket = getStorage().bucket();
   const sourceMeta = (data.report?.sources as ReportSource[] | undefined)?.find(s => s.id === parsed.data.sourceId);
   let rawBytes: Buffer | undefined;
@@ -821,4 +899,61 @@ export const getLocalSummarySource = onCall(emulatorCallOptions, async request =
     rawBytes = dl;
   }
   return resolveLocalSummarySourceSlice(artifact, sourceMeta, rawBytes, parsed.data);
+});
+
+export interface LocalComparisonTable {
+  sourceId: string;
+  fileName: string;
+  sheet: string | null;
+  sha256: string;
+  columns: string[];
+  rowNumbering: "file-line" | "record";
+  rows: { row: number; values: ParsedCell[] }[];
+}
+
+// Yalnız yerel emülatörde hazırlanmış CSV/XLSX tablolarının satırlarını fiziksel satır numaralarıyla döner; üretimde kapalıdır.
+export const getLocalComparisonTables = onCall(emulatorCallOptions, async request => {
+  assertEmulatorLocalSummaryEnabled();
+  const parsed = getSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Geçersiz analiz kimliği.");
+  const { data } = await preparedAnalysis(request.auth?.uid, parsed.data.id);
+  const uid = request.auth!.uid;
+  const tables: LocalComparisonTable[] = [];
+
+  for (const source of data.report.sources.filter(item => /\.(csv|xlsx)$/i.test(item.name))) {
+    let doc: ParsedDocument;
+    try {
+      doc = await preparedDocument(uid, parsed.data.id, data.artifactAttempt, source);
+    } catch {
+      continue;
+    }
+    const tableChunks = doc.chunks.filter(chunk => chunk.kind === "table" && chunk.table);
+    const hasFileLines = tableChunks.every(chunk => typeof chunk.locator.rowStart === "number");
+    const rowNumbering: "file-line" | "record" = hasFileLines ? "file-line" : "record";
+    for (const chunk of tableChunks) {
+      const sheet = chunk.locator.sheet ?? null;
+      let existing = tables.find(item => item.sourceId === source.id && item.sheet === sheet);
+      if (!existing) {
+        existing = {
+          sourceId: source.id,
+          fileName: source.name,
+          sheet,
+          sha256: source.sha256,
+          columns: chunk.table!.columns,
+          rowNumbering,
+          rows: [],
+        };
+        tables.push(existing);
+      } else if (JSON.stringify(existing.columns) !== JSON.stringify(chunk.table!.columns)) {
+        continue;
+      }
+      const startRow = hasFileLines ? chunk.locator.rowStart! : existing.rows.length + 1;
+      chunk.table!.rows.forEach((values, offset) => {
+        if (values.some(hasCellValue)) {
+          existing!.rows.push({ row: startRow + offset, values });
+        }
+      });
+    }
+  }
+  return { id: parsed.data.id, tables };
 });

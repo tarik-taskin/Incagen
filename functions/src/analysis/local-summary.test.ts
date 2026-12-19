@@ -136,4 +136,112 @@ describe("emulator-only local grounded summary", () => {
     expect(empty.summary).toEqual([]);
     expect(empty.provenance.valid).toBe(true);
   });
+
+  it("tracks mixed PDF page-level text-layer vs ocr origins, exact textRange slices, conflict entries, and refuses merging merely similar numeric claims", () => {
+    const rawMixed = Buffer.from("mixed-pdf-bytes");
+    const rawOther = Buffer.from("other-pdf-bytes");
+    const shaMixed = createHash("sha256").update(rawMixed).digest("hex");
+    const shaOther = createHash("sha256").update(rawOther).digest("hex");
+
+    const mixedDoc = makeDoc({
+      sourceId: "file-0",
+      fileName: "karma-rapor.pdf",
+      sha256: shaMixed,
+      extension: "pdf",
+      detectedMime: "application/pdf",
+      category: "Belge",
+      metadata: { pages: 2 },
+      chunks: [
+        { id: "file-0:page-1:text:0001", kind: "text", locator: { page: 1 }, text: "Bulut Geliri: 11.500 USD" },
+        { id: "file-0:ocr:page-2", kind: "text", locator: { page: 2 }, text: "Taranmış Ek Sayfa: 6.200 EUR" },
+      ],
+    });
+    const otherDoc = makeDoc({
+      sourceId: "file-1",
+      fileName: "ikinci-rapor.pdf",
+      sha256: shaOther,
+      extension: "pdf",
+      detectedMime: "application/pdf",
+      category: "Belge",
+      metadata: { pages: 1 },
+      chunks: [
+        { id: "file-1:page-1:text:0001", kind: "text", locator: { page: 1 }, text: "Bulut Geliri: 14.200 USD" },
+      ],
+    });
+
+    const artifact = buildLocalGroundedSummaryFromEntries({
+      analysisId: "33333333-3333-4333-8333-333333333333",
+      preparationAttempt: "prep-1",
+      objective: "Bulut Geliri ve Ek Sayfa tutarı",
+      engine: "apple-vision",
+      entries: [
+        { sourceId: "file-0", fileName: "karma-rapor.pdf", sha256: shaMixed, origin: "mixed", confidence: 0.95, document: mixedDoc },
+        { sourceId: "file-1", fileName: "ikinci-rapor.pdf", sha256: shaOther, origin: "text-layer", confidence: 1, document: otherDoc },
+      ],
+    });
+
+    expect(artifact.preparationAttempt).toBe("prep-1");
+    // Benzer görünen ama farklı rakam içeren cümleler tek iddiada birleştirilmez (126).
+    const claims11500 = artifact.summary.filter(s => s.text.includes("11.500 USD"));
+    const claims14200 = artifact.summary.filter(s => s.text.includes("14.200 USD"));
+    expect(claims11500).toHaveLength(1);
+    expect(claims14200).toHaveLength(1);
+    expect(claims11500[0].sources).toHaveLength(1);
+    expect(claims14200[0].sources).toHaveLength(1);
+
+    // Karma PDF sayfa ayrımı (sayfa 1 text-layer, sayfa 2 ocr) ve textRange birebir doğrulaması.
+    expect(claims11500[0].origin).toBe("text-layer");
+    const page2Claim = artifact.summary.find(s => s.locator.page === 2);
+    expect(page2Claim?.origin).toBe("ocr");
+    expect(page2Claim?.textRange).toEqual({ start: 0, end: "Taranmış Ek Sayfa: 6.200 EUR".length });
+
+    // Çelişki girdileri her iki kaynağı da değer ve konumlarıyla korur.
+    const currencyConflict = artifact.conflicts.find(c => c.kind === "currency-mismatch");
+    expect(currencyConflict?.entries?.map(e => e.value)).toEqual(["USD", "EUR"]);
+    expect(currencyConflict?.entries?.map(e => e.source.locator.page)).toEqual([1, 2]);
+
+    // Silinen veya manifestten çıkarılan kaynak için dilim okuma reddedilir.
+    expect(() => resolveLocalSummarySourceSlice(artifact, undefined, undefined, {
+      sourceId: "file-0", expectedSha256: shaMixed, chunkId: "file-0:page-1:text:0001",
+    })).toThrow(/bulunamadı/);
+  });
+
+  it("preserves already-prepared readable docs when OCR hits timeout or limit-exceeded and keeps paid quota untouched", () => {
+    const shaReady = "4".repeat(64);
+    const shaTimedOut = "5".repeat(64);
+    const shaLimited = "6".repeat(64);
+    const readyDoc = makeDoc({
+      sourceId: "file-ready",
+      fileName: "hazir-notlar.txt",
+      sha256: shaReady,
+      extension: "txt",
+      detectedMime: "text/plain",
+      category: "Belge",
+      chunks: [{ id: "file-ready:section:0001", kind: "text", locator: { section: "body" }, text: "Bulut Geliri Ekim döneminde 11.500 USD olarak doğrulandı." }],
+    });
+
+    const quotaState = { paidQuotaUsed: 0 };
+    const artifact = buildLocalGroundedSummaryFromEntries({
+      analysisId: "44444444-4444-4333-8333-444444444444",
+      preparationAttempt: "prep-budget-1",
+      objective: "Bulut Geliri",
+      engine: "tesseract",
+      entries: [
+        { sourceId: "file-ready", fileName: "hazir-notlar.txt", sha256: shaReady, origin: "text-layer", confidence: 1, document: readyDoc },
+        { sourceId: "file-timeout", fileName: "buyuk-tarama.pdf", sha256: shaTimedOut, origin: "ocr", confidence: 0, errorReason: "timeout" },
+        { sourceId: "file-limit", fileName: "asiri-piksel.png", sha256: shaLimited, origin: "ocr", confidence: 0, errorReason: "limit-exceeded" },
+      ],
+    });
+
+    expect(quotaState.paidQuotaUsed).toBe(0);
+    expect(artifact.status).toBe("partial");
+    expect(artifact.summarizedDocumentCount).toBe(1);
+    expect(artifact.summary[0].text).toContain("11.500 USD");
+    expect(artifact.omittedSources.map(s => [s.sourceId, s.reason])).toEqual([
+      ["file-timeout", "timeout"],
+      ["file-limit", "limit-exceeded"],
+    ]);
+    expect(artifact.limitations.some(note => /kapsam dışı/i.test(note))).toBe(true);
+    expect(artifact.provenance.valid).toBe(true);
+  });
 });

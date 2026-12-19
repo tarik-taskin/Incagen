@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
-import { FileSearch, RotateCcw, Sparkles, TriangleAlert, X } from "lucide-react";
+import { Download, FileSearch, RotateCcw, Sparkles, TriangleAlert, X } from "lucide-react";
 import type { Analysis, SourceLocator } from "../../../functions/src/contracts";
 import type { LocalSummaryArtifact, LocalSummaryCitation, LocalOcrRegion } from "../../../functions/src/analysis/local-summary";
 import { Button } from "../../components/ui/button";
@@ -8,6 +8,8 @@ import { OperationStatus } from "../../components/operation-status";
 import { getServices } from "../../lib/firebase";
 import { userError } from "../../lib/errors";
 import { t } from "../../i18n/runtime";
+import { downloadBlob } from "./download-blob";
+import { createLocalSummaryMarkdown } from "./local-summary-markdown";
 
 interface SourcePreviewData {
   sourceId: string;
@@ -23,24 +25,39 @@ interface SourcePreviewData {
 
 // Konum bilgisini seçili arayüz dilinde kısa ve anlaşılır metne çevirir.
 function formatLocator(locator: SourceLocator): string {
-  if (typeof locator.page === "number") return t("Sayfa {0}", locator.page);
-  if (typeof locator.slide === "number") return t("Slayt {0}", locator.slide);
-  if (locator.section === "tam-görsel") return t("Tam görsel");
-  return locator.section || t("Belge bölümü");
+  const parts: string[] = [];
+  if (locator.sheet) parts.push(locator.sheet);
+  if (typeof locator.page === "number") parts.push(t("Sayfa {0}", locator.page));
+  if (typeof locator.slide === "number") parts.push(t("Slayt {0}", locator.slide));
+  if (typeof locator.rowStart === "number" && typeof locator.rowEnd === "number") {
+    const range = locator.rowStart === locator.rowEnd ? String(locator.rowStart) : `${locator.rowStart}–${locator.rowEnd}`;
+    parts.push(`${t("Dosya satırı")} ${range}`);
+  }
+  if (locator.section === "tam-görsel") parts.push(t("Tam görsel"));
+  else if (locator.section && parts.length === 0) parts.push(locator.section);
+  return parts.length > 0 ? parts.join(" · ") : t("Belge bölümü");
 }
 
 // Yalnız yerel emülatör geliştirme modunda görsel ve karma belgelerden kaynaklı yerel özet sunar; üretim paketinde yer almaz.
 export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) {
-  const [artifact, setArtifact] = useState<LocalSummaryArtifact | null>(null);
+  const [rawArtifact, setArtifact] = useState<LocalSummaryArtifact | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<{ citation: LocalSummaryCitation; data: SourcePreviewData } | null>(null);
+  const [selectedClaimKey, setSelectedClaimKey] = useState<string | null>(null);
+  const [selectedSourceFilter, setSelectedSourceFilter] = useState<string>("all");
+  const [rawPreview, setPreview] = useState<{ citation: LocalSummaryCitation; data: SourcePreviewData } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const meta = analysis.localSummary;
-  const hasSavedArtifact = Boolean(meta?.artifactPath && meta.status !== "running" && meta.status !== "failed");
+  const preparationAttempt = analysis.artifactAttempt ?? "";
+  const isStaleAttempt = Boolean(meta?.preparationAttempt && preparationAttempt && meta.preparationAttempt !== preparationAttempt);
+  const hasFreshLocalArtifact = Boolean(rawArtifact && (!preparationAttempt || !rawArtifact.preparationAttempt || rawArtifact.preparationAttempt === preparationAttempt));
+  const staleCleared = isStaleAttempt && !hasFreshLocalArtifact;
+  const artifact = staleCleared || (!hasFreshLocalArtifact && isStaleAttempt) ? null : rawArtifact;
+  const preview = staleCleared ? null : rawPreview;
+  const hasSavedArtifact = Boolean(meta?.artifactPath && meta.status !== "running" && meta.status !== "failed" && !isStaleAttempt);
   const loadingSaved = hasSavedArtifact && !artifact && !error;
 
   // Daha önce kaydedilmiş özet varsa yeniden OCR çalıştırmadan okur.
@@ -52,13 +69,17 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
       "getLocalGroundedSummary",
     )({ id: analysis.id })
       .then(res => {
-        if (active) setArtifact(res.data.artifact);
+        if (!active) return;
+        setArtifact(res.data.artifact);
+        setError("");
       })
       .catch(err => {
-        if (active) setError(userError(err));
+        if (!active) return;
+        setArtifact(null);
+        setError(userError(err));
       });
     return () => { active = false; };
-  }, [analysis.id, hasSavedArtifact, meta?.artifactSha256]);
+  }, [analysis.id, hasSavedArtifact, meta?.artifactSha256, preparationAttempt]);
 
   // Kaynak önizleme diyaloğunda odak yönetimi ve Escape ile kapatma.
   useEffect(() => {
@@ -85,7 +106,11 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
         "runLocalGroundedSummary",
         { timeout: 190_000 },
       )({ id: analysis.id, ...(retry ? { retry: true } : {}) });
-      if (res.data.artifact) setArtifact(res.data.artifact);
+      if (res.data.artifact) {
+        setArtifact(res.data.artifact);
+        setSelectedClaimKey(null);
+        setSelectedSourceFilter("all");
+      }
     } catch (err) {
       setError(userError(err));
     } finally {
@@ -93,8 +118,9 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
     }
   }
 
-  async function openCitation(citation: LocalSummaryCitation, button: HTMLButtonElement) {
+  async function openCitation(citation: LocalSummaryCitation, button: HTMLButtonElement, claimKey?: string) {
     openerRef.current = button;
+    if (claimKey) setSelectedClaimKey(claimKey);
     setPreviewLoading(true);
     setPreviewError("");
     try {
@@ -119,6 +145,34 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
     setPreview(null);
     openerRef.current?.focus();
   }
+
+  function exportMarkdown() {
+    if (!artifact) return;
+    const md = createLocalSummaryMarkdown(artifact);
+    downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), "incagen-local-summary.md");
+  }
+
+  const uniqueSources = useMemo(() => {
+    if (!artifact) return [];
+    const byId = new Map<string, { sourceId: string; fileName: string; sha256: string; items: LocalSummaryArtifact["extractedTexts"] }>();
+    for (const item of artifact.extractedTexts) {
+      const group = byId.get(item.sourceId) ?? { sourceId: item.sourceId, fileName: item.fileName, sha256: item.sha256, items: [] };
+      group.items.push(item);
+      byId.set(item.sourceId, group);
+    }
+    return [...byId.values()];
+  }, [artifact]);
+
+  const duplicateNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const src of uniqueSources) counts.set(src.fileName, (counts.get(src.fileName) ?? 0) + 1);
+    return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name));
+  }, [uniqueSources]);
+
+  const filteredSourceGroups = useMemo(
+    () => (selectedSourceFilter === "all" ? uniqueSources : uniqueSources.filter(group => group.sourceId === selectedSourceFilter)),
+    [uniqueSources, selectedSourceFilter],
+  );
 
   const running = busy || loadingSaved || meta?.status === "running";
   const statusKey = running
@@ -152,15 +206,20 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
             {t("Yüklenen görsel ve metin belgelerini yalnızca yerel emülatörde okuyup kaynak konumlarıyla özetler; ücretli model veya tablo kotası kullanmaz.")}
           </p>
         </div>
-        <span role="status" data-testid="local-summary-status" className="rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium">
+        <span role="status" aria-live="polite" data-testid="local-summary-status" className="rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium">
           {t(statusKey)}
         </span>
       </div>
 
       {!artifact && !running && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button type="button" onClick={() => runSummary(meta?.status === "failed")} disabled={running}>
-            {meta?.status === "failed" ? (
+          {staleCleared && (
+            <p className="w-full text-xs text-amber-700 dark:text-amber-300">
+              {t("Hazırlık sürümü güncellendiği için önceki özet kaldırıldı; güncel kaynaklardan yeniden özet üretebilirsiniz.")}
+            </p>
+          )}
+          <Button type="button" onClick={() => runSummary(meta?.status === "failed" || staleCleared)} disabled={running}>
+            {meta?.status === "failed" || staleCleared ? (
               <><RotateCcw className="me-2 h-4 w-4" aria-hidden="true" />{t("Yeniden dene")}</>
             ) : (
               t("Yerel özet denemesini çalıştır")
@@ -191,34 +250,138 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
         <div className="mt-5 space-y-5">
           {artifact.summary.length > 0 ? (
             <ul className="space-y-3" aria-label={t("Özet cümleleri")}>
-              {artifact.summary.map((item, idx) => (
-                <li key={`${item.sourceId}-${item.chunkId}-${idx}`} className="rounded-2xl border border-border bg-background/60 p-4">
-                  <p className="text-sm leading-6 text-foreground">
-                    <bdi dir="auto">{item.text}</bdi>
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {(item.sources.length ? item.sources : [item]).map((src, sIdx) => (
-                      <Button
-                        key={`${src.sourceId}-${src.chunkId}-${sIdx}`}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-start text-xs"
-                        disabled={previewLoading}
-                        onClick={event => openCitation(src, event.currentTarget)}
-                      >
-                        <FileSearch className="me-1.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="break-all"><bdi dir="auto">{src.fileName}</bdi> · {formatLocator(src.locator)}</span>
-                      </Button>
-                    ))}
-                  </div>
-                </li>
-              ))}
+              {artifact.summary.map((item, idx) => {
+                const claimKey = `${item.sourceId}-${item.chunkId}-${idx}`;
+                const isSelectedClaim = selectedClaimKey === claimKey;
+                const citations = item.sources.length ? item.sources : [item];
+                return (
+                  <li
+                    key={claimKey}
+                    data-claim-selected={isSelectedClaim ? "true" : "false"}
+                    className={`rounded-2xl border p-4 transition-colors ${isSelectedClaim ? "border-primary bg-primary/[0.04] dark:border-secondary dark:bg-secondary/[0.04]" : "border-border bg-background/60"}`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <p className="text-sm leading-6 text-foreground">
+                        <bdi dir="auto">{item.text}</bdi>
+                      </p>
+                      {citations.length > 1 && (
+                        <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {t("{0} kaynak", citations.length)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {citations.map((src, sIdx) => {
+                        const isDup = duplicateNames.has(src.fileName);
+                        const originLabel = src.origin === "ocr" ? "OCR" : t("Metin katmanı");
+                        const activeBtn = isSelectedClaim && preview?.citation.sourceId === src.sourceId && preview?.citation.chunkId === src.chunkId;
+                        return (
+                          <Button
+                            key={`${src.sourceId}-${src.chunkId}-${sIdx}`}
+                            type="button"
+                            variant={activeBtn ? "default" : "outline"}
+                            size="sm"
+                            aria-pressed={activeBtn}
+                            className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-start text-xs"
+                            disabled={previewLoading}
+                            onClick={event => openCitation(src, event.currentTarget, claimKey)}
+                          >
+                            <FileSearch className="me-1.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="break-all">
+                              <bdi dir="auto">{src.fileName}</bdi>
+                              {isDup ? ` (${src.sourceId} · ${src.sha256.slice(0, 8)})` : ""} · {formatLocator(src.locator)} · {originLabel}
+                            </span>
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="rounded-2xl border border-border bg-background/60 p-4 text-sm text-muted-foreground">
               {t("Yüklenen belgelerden doğrulanabilir metin çıkarılamadı.")}
             </p>
+          )}
+
+          {uniqueSources.length > 0 && (
+            <section className="rounded-2xl border border-border bg-background/40 p-4" aria-labelledby="local-evidence-inspector-title">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="local-evidence-inspector-title" className="text-sm font-semibold">
+                  {t("Kanıt inceleyici")}
+                </h3>
+                {uniqueSources.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Dosyaya göre filtrele")}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={selectedSourceFilter === "all" ? "default" : "outline"}
+                      aria-pressed={selectedSourceFilter === "all"}
+                      onClick={() => setSelectedSourceFilter("all")}
+                    >
+                      {t("Tümü")} ({uniqueSources.length})
+                    </Button>
+                    {uniqueSources.map(group => {
+                      const isDup = duplicateNames.has(group.fileName);
+                      const label = isDup ? `${group.fileName} (${group.sourceId} · ${group.sha256.slice(0, 8)})` : group.fileName;
+                      return (
+                        <Button
+                          key={group.sourceId}
+                          type="button"
+                          size="sm"
+                          variant={selectedSourceFilter === group.sourceId ? "default" : "outline"}
+                          aria-pressed={selectedSourceFilter === group.sourceId}
+                          className="max-w-full whitespace-normal text-start"
+                          onClick={() => setSelectedSourceFilter(group.sourceId)}
+                        >
+                          <bdi dir="auto">{label}</bdi>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <ul className="mt-3 space-y-2.5" aria-label={t("Dosyaya göre kanıt konumları")}>
+                {filteredSourceGroups.map(group => (
+                  <li key={group.sourceId} className="rounded-xl border border-border/70 bg-card p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-foreground break-all">
+                        <bdi dir="auto">{group.fileName}</bdi>
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {group.sourceId} · {group.sha256.slice(0, 8)}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {group.items.map(slice => (
+                        <Button
+                          key={slice.chunkId}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-auto min-h-8 whitespace-normal py-1 text-start text-xs"
+                          disabled={previewLoading}
+                          onClick={event => openCitation(
+                            {
+                              sourceId: slice.sourceId,
+                              fileName: slice.fileName,
+                              sha256: slice.sha256,
+                              chunkId: slice.chunkId,
+                              locator: slice.locator,
+                              origin: slice.origin,
+                            },
+                            event.currentTarget,
+                          )}
+                        >
+                          {formatLocator(slice.locator)} · {slice.origin === "ocr" ? "OCR" : t("Metin katmanı")}
+                        </Button>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {artifact.conflicts.length > 0 && (
@@ -227,31 +390,48 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
                 <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t("Kaynaklar arası çelişkiler")}
               </h3>
-              <ul className="mt-2.5 space-y-2.5 text-xs leading-5">
-                {artifact.conflicts.map(conflict => (
-                  <li key={conflict.kind} className="space-y-1.5">
-                    <p className="font-medium text-foreground">
-                      {conflict.kind === "currency-mismatch" ? t("Farklı para birimleri") : t("Farklı dönem veya tarihler")}:{" "}
-                      <bdi dir="auto">{conflict.values.join(" · ")}</bdi>
-                    </p>
-                    <p className="text-muted-foreground">{t(conflict.note)}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {conflict.sources.map((src, sIdx) => (
-                        <Button
-                          key={`${conflict.kind}-${src.sourceId}-${sIdx}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-start text-xs"
-                          disabled={previewLoading}
-                          onClick={event => openCitation(src, event.currentTarget)}
-                        >
-                          <bdi dir="auto">{src.fileName}</bdi> · {formatLocator(src.locator)}
-                        </Button>
-                      ))}
-                    </div>
-                  </li>
-                ))}
+              <ul className="mt-3 space-y-3 text-xs leading-5">
+                {artifact.conflicts.map(conflict => {
+                  const entries = conflict.entries?.length
+                    ? conflict.entries
+                    : conflict.sources.map((source, idx) => ({ value: conflict.values[idx] ?? "", source }));
+                  return (
+                    <li key={conflict.kind} className="space-y-2">
+                      <p className="font-medium text-foreground">
+                        {conflict.kind === "currency-mismatch" ? t("Farklı para birimleri") : t("Farklı dönem veya tarihler")}:{" "}
+                        <bdi dir="auto">{conflict.values.join(" · ")}</bdi>
+                      </p>
+                      <p className="text-muted-foreground">{t(conflict.note)}</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {entries.map((entry, sIdx) => {
+                          const src = entry.source;
+                          const isDup = duplicateNames.has(src.fileName);
+                          return (
+                            <div key={`${conflict.kind}-${src.sourceId}-${sIdx}`} className="flex flex-col justify-between gap-2 rounded-xl border border-border/70 bg-background/80 p-3">
+                              <div>
+                                {entry.value && <p className="font-semibold text-foreground"><bdi dir="auto">{entry.value}</bdi></p>}
+                                <p className="mt-0.5 text-[11px] text-muted-foreground break-all">
+                                  <bdi dir="auto">{src.fileName}</bdi>{isDup ? ` (${src.sourceId} · ${src.sha256.slice(0, 8)})` : ""} · {formatLocator(src.locator)}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-auto min-h-8 w-fit max-w-full whitespace-normal py-1 text-start text-xs"
+                                disabled={previewLoading}
+                                onClick={event => openCitation(src, event.currentTarget)}
+                              >
+                                <FileSearch className="me-1.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                {t("Kaynağı incele")}
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -264,7 +444,7 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
               <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground">
                 {artifact.omittedSources.map(item => (
                   <li key={item.sourceId}>
-                    <span className="font-medium text-foreground"><bdi dir="auto">{item.fileName}</bdi></span> — {t(item.reason)}
+                    <span className="font-medium text-foreground"><bdi dir="auto">{item.fileName}</bdi></span> ({item.sourceId}) — {t(item.reason)}
                   </li>
                 ))}
               </ul>
@@ -273,10 +453,16 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{t("Motor: {0}", artifact.engine)}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => runSummary(true)} disabled={running}>
-              <RotateCcw className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              {t("Özeti yenile")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={exportMarkdown}>
+                <Download className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {t("Yerel özeti indir (.md)")}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => runSummary(true)} disabled={running}>
+                <RotateCcw className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {t("Özeti yenile")}
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -295,7 +481,7 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
                   <bdi dir="auto">{preview.data.fileName}</bdi> — {formatLocator(preview.data.locator)}
                 </h3>
                 <p className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
-                  SHA-256: {preview.data.sha256.slice(0, 16)}…
+                  {preview.data.sourceId} · SHA-256: {preview.data.sha256.slice(0, 16)}…
                 </p>
               </div>
               <Button ref={closeButtonRef} type="button" variant="outline" size="sm" onClick={closePreview} aria-label={t("Kapat")}>
