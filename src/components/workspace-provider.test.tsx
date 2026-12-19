@@ -43,7 +43,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-let create: ReturnType<typeof deferred<{ data: { id: string; paths: string[] } }>>;
+let create: ReturnType<typeof deferred<{ data: { id: string; paths: string[]; uploadedKeys?: string[] } }>>;
 let prepare: ReturnType<typeof deferred<{ data: { ready: boolean; needsReview?: boolean } }>>;
 let uploads: { progress: (snapshot: { bytesTransferred: number }) => void; reject: (error: unknown) => void; finish: () => void }[];
 
@@ -60,6 +60,37 @@ function Probe({ compact = false }: { compact?: boolean }) {
     <button onClick={workspace.cancel}>Cancel</button>
     <button onClick={() => workspace.completeDraft(workspace.activeId)}>Complete</button>
     <button onClick={() => workspace.completeDraft("review-a")}>CompleteA</button>
+    <button onClick={() => workspace.reuseSetup?.({ business: "Yeni İşletme A.Ş.", objective: "Yeni dönem gelirini özetle" })}>ReuseSetup</button>
+    <button onClick={() => {
+      void workspace.resumeUpload?.({
+        analysisId: "11111111-1111-4111-8111-111111111111",
+        title: "Kesilen Analiz",
+        business: "Sentetik işletme",
+        objective: "Eksik dosyayı tamamla",
+        manifest: {
+          "file-0": { name: "birinci.txt", size: 5, contentType: "text/plain" },
+          "file-1": { name: "ikinci.txt", size: 6, contentType: "text/plain" },
+        },
+        filesByKey: {
+          "file-1": new File(["123456"], "ikinci.txt", { type: "text/plain" }),
+        },
+      });
+    }}>ResumeValid</button>
+    <button onClick={() => {
+      void workspace.resumeUpload?.({
+        analysisId: "11111111-1111-4111-8111-111111111111",
+        title: "Kesilen Analiz",
+        business: "Sentetik işletme",
+        objective: "Eksik dosyayı tamamla",
+        manifest: {
+          "file-0": { name: "birinci.txt", size: 5, contentType: "text/plain" },
+          "file-1": { name: "ikinci.txt", size: 6, contentType: "text/plain" },
+        },
+        filesByKey: {
+          "file-1": new File(["wrong-size"], "ikinci.txt", { type: "text/plain" }),
+        },
+      });
+    }}>ResumeMismatch</button>
     <p data-testid="phase">{workspace.phase}</p>
     <p data-testid="count">{workspace.selection.files.length}</p>
     <p data-testid="title">{workspace.draft.title}</p>
@@ -541,5 +572,40 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     });
     expect(screen.getByText("Belgeler hazırlanamadı")).toBeVisible();
     expect(screen.queryByText("Belgeleriniz hazır")).not.toBeInTheDocument();
+  });
+
+  it("reuseSetup transfers only business and objective without clearing local files or carrying over old analysis IDs", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><WorkspaceProvider><Probe /></WorkspaceProvider></MemoryRouter>);
+    await user.upload(screen.getByLabelText("files"), new File(["x".repeat(40)], "yeni-dosya.csv", { type: "text/csv" }));
+    await user.click(screen.getByText("ReuseSetup"));
+    expect(screen.getByTestId("business")).toHaveTextContent("Yeni İşletme A.Ş.");
+    expect(screen.getByTestId("objective")).toHaveTextContent("Yeni dönem gelirini özetle");
+    expect(screen.getByTestId("title")).toHaveTextContent("");
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+    expect(screen.getByTestId("draft-analysis-id")).toHaveTextContent("");
+  });
+
+  it("resumes interrupted upload skipping server-verified uploadedKeys and rejecting manifest size/type mismatches", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><WorkspaceProvider><Probe /></WorkspaceProvider></MemoryRouter>);
+
+    // 156: Manifest boyutu uyuşmuyorsa upload başlatmadan reddeder.
+    await user.click(screen.getByText("ResumeMismatch"));
+    await act(async () => create.resolve({ data: { id: "11111111-1111-4111-8111-111111111111", paths: ["p0", "p1"], uploadedKeys: ["file-0"] } }));
+    expect(uploads).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent(/eşleşmiyor/);
+
+    // 154 & 158: Sunucudaki file-0 korunur ve yalnız file-1 yüklenip hazırlanır; iptal sonrası geç callback prepare çağırmaz.
+    create = deferred();
+    prepare = deferred();
+    await user.click(screen.getByText("ResumeValid"));
+    await act(async () => create.resolve({ data: { id: "11111111-1111-4111-8111-111111111111", paths: ["p0", "p1"], uploadedKeys: ["file-0"] } }));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(api.upload).toHaveBeenCalledTimes(1);
+    await act(async () => uploads[0].finish());
+    await act(async () => prepare.resolve({ data: { ready: true } }));
+    expect(api.prepare).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Belgeleriniz hazır")).toBeVisible();
   });
 });

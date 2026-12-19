@@ -32,6 +32,14 @@ export interface WorkspaceState {
   dismissOutcome: () => void;
   closeOutcome?: () => void;
   start: () => Promise<{ id: string; ready: boolean } | undefined>;
+  resumeUpload?: (input: {
+    analysisId: string;
+    title: string;
+    business: string;
+    objective: string;
+    manifest: Record<string, { name: string; size: number; contentType: string }>;
+    filesByKey: Record<string, File>;
+  }) => Promise<{ id: string; ready: boolean; skippedKeys: string[]; uploadedBytes: number } | undefined>;
   completeDraft: (analysisId: string) => void;
   cancel: () => void;
 }

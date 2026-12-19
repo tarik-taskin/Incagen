@@ -581,4 +581,60 @@ describe("report metric export", () => {
       printSpy.mockRestore();
     }
   });
+
+  it("embeds preparationAttempt and aiAttemptId in Markdown, rejects stale artifact exports, and never shows false success on clipboard/download error", async () => {
+    const user = userEvent.setup();
+    const artifact = createTestArtifact(source);
+    artifact.meta = { attemptId: "att-old", artifactSha256: "f".repeat(64), preparationAttempt: "prep-9" };
+
+    // 092: Markdown çıktısı hazırlık ve AI denemesi kimliklerini bağlar.
+    const md = createReportMarkdown(artifact, { preparationAttempt: "prep-9", aiAttemptId: "att-old" });
+    expect(md).toContain("Hazırlık sürümü · ` prep-9 `");
+    expect(md).toContain("Analiz denemesi · ` att-old `");
+
+    // 097: Artefakt denemesi güncel iş denemesiyle uyuşmuyorsa eski çıktı indirilemez.
+    const view = render(<AuthContext.Provider value={{ user: { uid: "user-123" } as User, loading: false, error: "" }}>
+      <LiveAnalysisReport artifact={artifact} job={{ ...createJob(source.sourceId), attemptId: "att-new" }} analysisId="analysis-1" preparationAttempt="prep-9" />
+    </AuthContext.Provider>);
+    await user.click(screen.getByRole("button", { name: "Raporu indir (.md)" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Rapor verisi güncel denemeyle eşleşmediği için dışa aktarılamadı");
+    expect(mocks.anchorClickMock).not.toHaveBeenCalled();
+
+    // 099: Pano hatasında yanlış başarı ("Kopyalandı") gösterilmez.
+    view.rerender(<AuthContext.Provider value={{ user: { uid: "user-123" } as User, loading: false, error: "" }}>
+      <LiveAnalysisReport artifact={artifact} job={{ ...createJob(source.sourceId), attemptId: "att-old" }} analysisId="analysis-1" preparationAttempt="prep-9" />
+    </AuthContext.Provider>);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    try {
+      await user.click(screen.getByRole("button", { name: "Özeti kopyala" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Rapor özeti panoya kopyalanamadı");
+      expect(screen.queryByRole("button", { name: "Kopyalandı" })).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: origClipboard });
+    }
+  });
+
+  it("aborts in-flight source download cleanly without triggering blob download when switched or closed rapidly", async () => {
+    const user = userEvent.setup();
+    let resolveBytes!: (bytes: ArrayBuffer) => void;
+    mocks.getBytesMock.mockImplementation(() => new Promise<ArrayBuffer>(resolve => {
+      resolveBytes = resolve;
+    }));
+
+    const view = render(<AuthContext.Provider value={{ user: { uid: "user-123" } as User, loading: false, error: "" }}>
+      <LiveAnalysisReport artifact={createTestArtifact(source)} job={createJob(source.sourceId)} analysisId="analysis-1" />
+    </AuthContext.Provider>);
+
+    await user.click(screen.getByRole("button", { name: "Kapsam kaynağını incele" }));
+    await user.click(await screen.findByRole("button", { name: "Özgün belgeyi indir" }));
+
+    // İndirme Storage yanıtı gelmeden panel kapatılır/unmount edilir.
+    view.unmount();
+    await act(async () => {
+      resolveBytes(new TextEncoder().encode("late-bytes").buffer);
+    });
+
+    expect(mocks.anchorClickMock).not.toHaveBeenCalled();
+  });
 });

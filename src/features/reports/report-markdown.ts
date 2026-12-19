@@ -5,7 +5,10 @@ import type { Evidence } from "./source-dialog";
 import { matchesEvidence } from "./source-view";
 
 // Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
-export function createReportMarkdown({ result, sources, scope, locale }: AiArtifact) {
+export function createReportMarkdown(
+  { result, sources, scope, locale, meta }: AiArtifact,
+  options: { preparationAttempt?: string; aiAttemptId?: string } = {},
+) {
   const label = (key: string, ...values: unknown[]) => translateForLocale(locale ?? "tr", key, ...values);
   const sourceById = new Map(sources.map(source => [source.sourceId, source]));
   const references = new Map<string, { number: number; description: string }>();
@@ -61,6 +64,8 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     : label("0 boş satır; tüm satırlar kapsama dahil edildi");
   const primarySource = sources[0];
   const sourceScope = primarySource ? `${primarySource.fileName}${scope.sheet ? ` · ${scope.sheet}` : ""}` : null;
+  const preparationAttempt = options.preparationAttempt ?? meta?.preparationAttempt;
+  const aiAttemptId = options.aiAttemptId ?? meta?.attemptId;
 
   const lines = [
     "# " + label("Analiz raporu"),
@@ -78,6 +83,8 @@ export function createReportMarkdown({ result, sources, scope, locale }: AiArtif
     ...(scope.group ? ["- " + label("Gruplama") + " · " + literal(scope.group)] : []),
     "- " + label("Boş satır etkisi") + " · " + emptyRowsLine,
     ...(languageName ? ["- " + label("Kayıtlı rapor dili") + " · " + label(languageName)] : []),
+    ...(preparationAttempt ? ["- " + label("Hazırlık sürümü") + " · " + literal(preparationAttempt)] : []),
+    ...(aiAttemptId ? ["- " + label("Analiz denemesi") + " · " + literal(aiAttemptId)] : []),
     "",
     "## " + label("Özet"),
     "",

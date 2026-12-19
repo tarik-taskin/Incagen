@@ -373,3 +373,39 @@ test("aynı rapor iki sekmede ve yenilemede ek analiz başlatmaz; diğer sekmede
   await expect(page.getByRole("link", { name: "Geçmişe dön", exact: true })).toBeVisible();
   await secondTab.close();
 });
+
+test("sürüm geçişinde eski statik chunk hatasından ve Geçmiş dönüşünden sıfır ek startAnalysis ile toparlanır", async ({ page }) => {
+  let startCalls = 0;
+  page.on("request", req => {
+    if (new URL(req.url()).pathname.endsWith("/startAnalysis")) startCalls += 1;
+  });
+  await prepare(page, "Channel,Revenue\nWeb,0.10\n\nStore,0.20\n");
+  await select(page, "Ölçüm alanı", "Revenue");
+  await select(page, "Gruplama", "Channel");
+  await select(page, "Birim", "USD · $");
+  await page.getByRole("button", { name: "Analizi oluştur", exact: true }).click();
+  const report = page.getByRole("region", { name: "Analiz raporu", exact: true });
+  await expect(report).toBeVisible({ timeout: 30_000 });
+  await expect(report).toContainText("0,30 USD");
+  expect(startCalls).toBe(1);
+
+  const reportUrl = page.url();
+  // Geçmiş → tekil rota → eski chunk 500 simülasyonu → çağrısız toparlanma.
+  await page.goto("/app/history");
+  let failChunkOnce = true;
+  await page.route("**/*live-analysis-report*", async route => {
+    if (failChunkOnce) {
+      failChunkOnce = false;
+      await route.fulfill({ status: 500, contentType: "text/plain", body: "stale chunk" });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(reportUrl);
+  const chunkError = page.locator("[data-chunk-error='true']");
+  await expect(chunkError).toBeVisible({ timeout: 15_000 });
+  await expect(chunkError.getByRole("button", { name: "Rapor görünümünü yeniden aç", exact: true })).toBeVisible();
+  await chunkError.getByRole("button", { name: "Rapor görünümünü yeniden aç", exact: true }).click();
+  await expect(report).toContainText("0,30 USD", { timeout: 15_000 });
+  expect(startCalls).toBe(1);
+});

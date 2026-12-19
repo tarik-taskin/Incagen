@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Report } from "../../functions/src/contracts";
 import { setLocale } from "../i18n/runtime";
 import { PreparedDocuments } from "./prepared-documents";
+import { getFailureGuidance, TABULAR_PREPARATION_HINTS } from "../features/reports/preparation-status";
 
 const MULTI_REPORT: Report = {
   version: 3,
@@ -208,5 +209,12 @@ describe("PreparedDocuments", () => {
     } finally {
       act(() => setLocale("tr"));
     }
+  });
+
+  it("actionable tabular preparation hints guide delimiter, worksheet, and missing measure issues", () => {
+    expect(TABULAR_PREPARATION_HINTS).toHaveLength(3);
+    expect(getFailureGuidance({ reason: "CSV ayıracı algılanamadı" }).label).toBe("Ayraç uyumsuzluğu");
+    expect(getFailureGuidance({ reason: "Seçili çalışma sayfası boş" }).label).toBe("Çalışma sayfası uygun değil");
+    expect(getFailureGuidance({ reason: "Sayısal ölçüm sütunu yok" }).label).toBe("Ölçüm sütunu eksik");
   });
 });

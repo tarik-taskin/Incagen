@@ -152,11 +152,32 @@ export interface Report {
   excludedSources?: PreparationFailure[];
 }
 
-export interface PreparationFailure { id: string; name: string; reason: string }
+export type PreparationFailureCode =
+  | "empty-text-layer"
+  | "corrupt-or-unsupported"
+  | "manifest-mismatch"
+  | "limit-exceeded"
+  | "transient-error";
+
+export interface PreparationFailure {
+  id: string;
+  name: string;
+  reason: string;
+  code?: PreparationFailureCode;
+}
+
+export interface PreparationSourceState {
+  sha256: string;
+  status: "ready" | "partial";
+  category: DocumentCategory;
+  warnings: string[];
+}
+
 export interface PreparationReview {
   token: string;
   ready: { id: string; name: string }[];
   rejected: PreparationFailure[];
+  sourceStates?: Record<string, PreparationSourceState>;
 }
 
 export interface LocalSummaryMeta {
@@ -166,6 +187,7 @@ export interface LocalSummaryMeta {
   attempts: number;
   startedAt: number;
   finishedAt?: number;
+  preparationAttempt?: string;
   engine?: string;
   artifactPath?: string;
   artifactSha256?: string;
@@ -177,6 +199,7 @@ export interface Analysis {
   title: string;
   business: string;
   objective?: string;
+  manifest?: Record<string, CreateAnalysis["files"][number]>;
   status: AnalysisStatus;
   createdAt: number;
   updatedAt: number;

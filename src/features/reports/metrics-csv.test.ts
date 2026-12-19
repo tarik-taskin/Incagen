@@ -77,4 +77,34 @@ describe("metrics CSV", () => {
     expect(csv).not.toContain(example.sources[0].chunks[0].table!.rows[0][4]);
     expect(csv).not.toContain(result.summary[0].text);
   });
+
+  it("round-trips Turkish and Arabic labels with units and excludes out-of-scope sheets", () => {
+    const scopedSource: ReportSource = {
+      sourceId: "file-0",
+      fileName: "gelir-gider.xlsx",
+      sha256: "a".repeat(64),
+      chunks: [{ id: "sheet-hizmetler", locator: { sheet: "Hizmetler", rowStart: 2, rowEnd: 5 } }],
+    };
+    const scopedMetrics: AiResult["metrics"] = [
+      {
+        id: "aggregate",
+        label: "Hizmetler · Toplam Tutar (الشهر)",
+        value: 2501.25,
+        unit: "EUR",
+        status: "available",
+        method: "Satır ağırlıklı ortalama",
+        evidence: [{ sourceId: "file-0", sha256: "a".repeat(64), chunkId: "sheet-hizmetler", locator: { sheet: "Hizmetler", rowStart: 2, rowEnd: 5 } }],
+      },
+    ];
+    const csv = createMetricsCsv(scopedMetrics, [scopedSource]);
+    const rows = parse(csv, { bom: true, columns: true });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      metric_id: "aggregate",
+      label: "Hizmetler · Toplam Tutar (الشهر)",
+      value: "2501.25",
+      unit: "EUR",
+    });
+    expect(csv).not.toContain("KapsamDisiSayfa");
+  });
 });

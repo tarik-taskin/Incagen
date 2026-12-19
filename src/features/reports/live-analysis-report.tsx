@@ -15,12 +15,23 @@ import { DownloadError, verifySourceIntegrity } from "./source-integrity";
 import { createReportMarkdown } from "./report-markdown";
 
 // Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı indirme ve pano kopyalama eylemleriyle sunar.
-function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: string }) {
+function ReportMarkdownActions({
+  artifact,
+  uid,
+  preparationAttempt,
+  aiAttemptId,
+}: {
+  artifact: AiArtifact;
+  uid: string;
+  preparationAttempt?: string;
+  aiAttemptId?: string;
+}) {
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  const isStaleArtifact = Boolean(artifact.meta?.attemptId && aiAttemptId && artifact.meta.attemptId !== aiAttemptId);
 
   useEffect(() => {
     mounted.current = true;
@@ -30,16 +41,21 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
     };
   }, []);
 
-  // Yalnız eldeki doğrulanmış raporu kullanır. Storage veya model çağrısı açmaz.
+  // Yalnız eldeki doğrulanmış ve güncel raporu kullanır. Storage veya model çağrısı açmaz.
   function downloadReport() {
     if (getServices().auth.currentUser?.uid !== uid) {
       setStatusMessage("");
       setError("Kullanıcı oturumu bulunamadı.");
       return;
     }
+    if (isStaleArtifact) {
+      setStatusMessage("");
+      setError("Rapor verisi güncel denemeyle eşleşmediği için dışa aktarılamadı; raporu yeniden yükleyin.");
+      return;
+    }
     setError("");
     try {
-      const markdown = createReportMarkdown(artifact);
+      const markdown = createReportMarkdown(artifact, { preparationAttempt, aiAttemptId });
       downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), "incagen-analysis-report.md");
       setStatusMessage("Rapor dosyası indirildi.");
     } catch {
@@ -56,10 +72,16 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
       setError("Kullanıcı oturumu bulunamadı.");
       return;
     }
+    if (isStaleArtifact) {
+      setStatusMessage("");
+      setCopied(false);
+      setError("Rapor verisi güncel denemeyle eşleşmediği için dışa aktarılamadı; raporu yeniden yükleyin.");
+      return;
+    }
     setError("");
     let markdown: string;
     try {
-      markdown = createReportMarkdown(artifact);
+      markdown = createReportMarkdown(artifact, { preparationAttempt, aiAttemptId });
     } catch {
       setStatusMessage("");
       setCopied(false);
@@ -91,6 +113,11 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
       setError("Kullanıcı oturumu bulunamadı.");
       return;
     }
+    if (isStaleArtifact) {
+      setStatusMessage("");
+      setError("Rapor verisi güncel denemeyle eşleşmediği için dışa aktarılamadı; raporu yeniden yükleyin.");
+      return;
+    }
     setError("");
     window.print();
   }
@@ -114,7 +141,19 @@ function ReportMarkdownActions({ artifact, uid }: { artifact: AiArtifact; uid: s
 }
 
 // Gerçek raporun hesap kapsamını kısa tutar; yöntem ve performans ayrıntıları açılır bölümde kalır.
-export default function LiveAnalysisReport({ artifact, job, analysisId }: { artifact: AiArtifact; job: AiJob; analysisId: string }) {
+export default function LiveAnalysisReport({
+  artifact,
+  job,
+  analysisId,
+  preparationAttempt,
+  snapshotPending = false,
+}: {
+  artifact: AiArtifact;
+  job: AiJob;
+  analysisId: string;
+  preparationAttempt?: string;
+  snapshotPending?: boolean;
+}) {
   useLocale();
   const { user } = useAuth();
   const scope = artifact.scope;
@@ -196,7 +235,13 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
       sources={artifact.sources}
       featuredMetricIds={["aggregate", "rows"]}
       headerActions={user && artifact.result.analysisId === analysisId
-        ? <ReportMarkdownActions key={JSON.stringify([user.uid, analysisId])} artifact={artifact} uid={user.uid} />
+        ? <ReportMarkdownActions
+            key={JSON.stringify([user.uid, analysisId, job.attemptId, preparationAttempt])}
+            artifact={artifact}
+            uid={user.uid}
+            preparationAttempt={preparationAttempt ?? artifact.meta?.preparationAttempt}
+            aiAttemptId={job.attemptId}
+          />
         : undefined}
       metricsCsv={user && artifact.result.analysisId === analysisId ? {
         fileName: "incagen-analysis-metrics.csv",
@@ -218,7 +263,7 @@ export default function LiveAnalysisReport({ artifact, job, analysisId }: { arti
             ...(scope.selection.aggregation !== "count" ? [[t("Sayı biçimi"), scope.selection.numberFormat === "tr" ? "1.234,56" : scope.selection.numberFormat === "en" ? "1,234.56" : "1234.56"]] : []),
             [t("Boş satır etkisi"), emptyRowsLabel],
             ...(language ? [[t("Kayıtlı rapor dili"), t(language)]] : []),
-            [t("İşlem süresi"), reportDuration(job.durationMs)],
+            ...(!snapshotPending || job.durationMs !== undefined ? [[t("İşlem süresi"), reportDuration(job.durationMs)]] : []),
             ...(job.pythonMs !== undefined ? [[t("Hesaplama süresi"), reportDuration(job.pythonMs)]] : []),
             ...(job.modelMs !== undefined ? [[t("Özet süresi"), reportDuration(job.modelMs)]] : []),
             ...(job.usage ? [[t("Model kullanımı"), t("{0} token", job.usage.totalTokens)]] : []),

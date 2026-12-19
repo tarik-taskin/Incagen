@@ -3,6 +3,7 @@ import { AnalysisDeleteDialog } from "../components/analysis-delete-dialog";
 import { useWorkspaceDeletion, type DeleteItem } from "../lib/workspace-deletion-context";
 import { OperationStatus } from "../components/operation-status";
 import { analysisDisplayStatus } from "../features/reports/analysis-status";
+import { getFailureGuidance } from "../features/reports/preparation-status";
 import { hasActivePreparationLease, preparationLeaseDeadline } from "../../functions/src/preparation-lease";
 import { PageLoading } from "../components/page-loading";
 import { t, useLocale } from "../i18n/runtime";
@@ -13,6 +14,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { httpsCallable } from "firebase/functions";
 import { Button } from "../components/ui/button";
 import { PreparedDocuments } from "../components/prepared-documents";
+import { ResumeUploadSection } from "../components/upload/resume-upload-section";
 import { buildHistoryReturnTarget, parseHistoryView } from "../features/history/history-view";
 import { useAnalysis } from "../hooks/use-analyses";
 import { useDeadlineReached } from "../hooks/use-deadline-reached";
@@ -25,6 +27,9 @@ import { tr } from "../i18n/tr";
 const TabularAnalysisPanel = lazy(() => import("../features/reports/tabular-analysis-panel").then(module => ({ default: module.TabularAnalysisPanel })));
 const LocalGroundedSummaryPanel = localOcrSummaryEnabled
   ? lazy(() => import("../features/reports/local-summary-panel").then(module => ({ default: module.LocalGroundedSummaryPanel })))
+  : null;
+const LocalPeriodComparisonPanel = localOcrSummaryEnabled
+  ? lazy(() => import("../features/reports/local-period-comparison-panel").then(module => ({ default: module.LocalPeriodComparisonPanel })))
   : null;
 
 // Yerel işlem ve dialog durumunu hem oturum hem kayıt değişiminde yeni bir ekrana ayırır.
@@ -130,31 +135,80 @@ function AnalysisScreen({ id }: { id: string }) {
       {visibleAnalysis.status === "completed" && !report && <p className="mt-4 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{t("Bu kayıt için hazırlık özeti bulunmuyor.")}</p>}
       {(visibleAnalysis.error || actionError) && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">{t(actionError || visibleAnalysis.error)}</p>}
       {visibleAnalysis.status === "draft" && <p className="mt-5 text-sm text-muted-foreground">{t("Hazırlık henüz başlatılmadı. Yeni analiz sayfasından belgelerinizi seçebilirsiniz.")}</p>}
-      {visibleAnalysis.status === "uploading" && <p className="mt-5 text-sm">{t("Yükleme tamamlanmadıysa Yeni analiz sayfasından aynı belgelerle devam edin.")}</p>}
+      {visibleAnalysis.status === "uploading" && <>
+        <p className="mt-5 text-sm">{t("Yükleme tamamlanmadıysa Yeni analiz sayfasından aynı belgelerle devam edin.")}</p>
+        {visibleAnalysis.manifest
+          && !(workspace.activeId === id && workspace.outcome?.kind !== "failed" && workspace.outcome?.kind !== "cancelled")
+          && <ResumeUploadSection analysis={visibleAnalysis} />}
+      </>}
       {(busy || preparing) && <div className="mt-5"><OperationStatus>{t("Belgelerin içeriği ayrıştırılıyor. İşlem sürerken sayfadan ayrılabilirsiniz.")}</OperationStatus></div>}
       {canRetry && visibleAnalysis.status === "processing" && !busy && <p className="mt-5 rounded-xl border border-border bg-card p-4 text-sm">{t("Belge hazırlığı zamanında tamamlanamadı. Bu kayıttan yeniden deneyebilirsiniz.")}</p>}
       {visibleAnalysis.status === "deleting" && !deleting && !deleteTarget && <div className="mt-5"><OperationStatus>{t("Analiz siliniyor…")}</OperationStatus></div>}
-      {visibleAnalysis.status === "review" && visibleAnalysis.preparationReview && <section className="surface mt-6 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7" aria-labelledby="preparation-review-title">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><TriangleAlert className="h-5 w-5" aria-hidden="true" /></span>
-        <h2 id="preparation-review-title" className="mt-4 text-xl font-semibold tracking-tight">{t("Belgeleri gözden geçirin")}</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{t("Bazı belgeler hazırlanamadı. Hazır belgelerle devam edebilir veya dosyalarınızı düzenleyebilirsiniz. Henüz analiz hakkınız kullanılmadı.")}</p>
-        <ul className="mt-5 divide-y divide-border rounded-2xl border border-border" aria-label={t("Belge kontrolü")}>
-          {visibleAnalysis.preparationReview.ready.map(source => <li key={source.id} className="flex min-w-0 items-center gap-3 px-4 py-3 text-sm"><Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /><span className="min-w-0 break-all">{source.name}</span><span className="ms-auto shrink-0 text-xs text-muted-foreground">{t("Hazır")}</span></li>)}
-          {visibleAnalysis.preparationReview.rejected.map(source => <li key={source.id} className="flex min-w-0 gap-3 px-4 py-3 text-sm"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" /><div className="min-w-0"><p className="break-all font-medium">{source.name}</p><p className="mt-1 break-words text-xs leading-5 text-muted-foreground">{t(source.reason)}</p></div></li>)}
-        </ul>
-        <div className="mt-5 flex flex-wrap gap-3">
-          {readyCount > 0 && <Button disabled={busy || deleting} className="h-auto min-h-11 whitespace-normal text-start" onClick={() => prepare(visibleAnalysis.preparationReview!.token)}>{busy ? t("Belgeler hazırlanıyor…") : t("Yalnız {0} belgeyle devam et", readyCount)}</Button>}
-          {hasOwnedDraft
-            ? <Button asChild variant="outline"><Link to="/app/new-analysis">{t("Dosyaları düzenle")}</Link></Button>
-            : <Button asChild variant={readyCount > 0 ? "outline" : "default"}><Link to="/app/new-analysis">{t("Belgeleri yeniden seç")}</Link></Button>}
-        </div>
-        {!hasOwnedDraft && <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Özgün yerel dosyalar bu tarayıcı oturumunda artık bulunmuyor. Düzenlemek veya dosyaları değiştirmek için yeni seçim yapabilirsiniz.")}</p>}
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Devam ettiğinizde hazırlanabilen belgeler kullanılır; dışarıda kalanlar sonuçta belirtilir.")}</p>
-      </section>}
+      {visibleAnalysis.status === "review" && visibleAnalysis.preparationReview && (() => {
+        const review = visibleAnalysis.preparationReview;
+        const allNames = [...review.ready.map(s => s.name), ...review.rejected.map(s => s.name)];
+        const nameCounts = new Map<string, number>();
+        for (const name of allNames) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+        const hasTransientFailure = review.rejected.some(item => getFailureGuidance(item).code === "transient-error");
+        return (
+          <section className="surface mt-6 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7" aria-labelledby="preparation-review-title">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><TriangleAlert className="h-5 w-5" aria-hidden="true" /></span>
+            <h2 id="preparation-review-title" className="mt-4 text-xl font-semibold tracking-tight">{t("Belgeleri gözden geçirin")}</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{t("Bazı belgeler hazırlanamadı. Hazır belgelerle devam edebilir veya dosyalarınızı düzenleyebilirsiniz. Henüz analiz hakkınız kullanılmadı.")}</p>
+            <ul className="mt-5 divide-y divide-border rounded-2xl border border-border" aria-label={t("Belge kontrolü")}>
+              {review.ready.map(source => {
+                const state = review.sourceStates?.[source.id];
+                const duplicate = (nameCounts.get(source.name) ?? 0) > 1;
+                const badgeLabel = state?.status === "partial" ? "Kısmi" : "Hazır";
+                return (
+                  <li key={source.id} className="flex min-w-0 flex-col gap-1.5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+                      <span className="min-w-0 break-all"><bdi dir="auto">{source.name}</bdi>{duplicate ? <span className="ms-1.5 font-mono text-[11px] text-muted-foreground">({source.id}{state?.sha256 ? ` · ${state.sha256.slice(0, 8)}` : ""})</span> : null}</span>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground sm:ms-auto">{t(badgeLabel)}</span>
+                  </li>
+                );
+              })}
+              {review.rejected.map(source => {
+                const guidance = getFailureGuidance(source);
+                const duplicate = (nameCounts.get(source.name) ?? 0) > 1;
+                return (
+                  <li key={source.id} className="flex min-w-0 flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-start sm:gap-3">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="break-all font-medium"><bdi dir="auto">{source.name}</bdi>{duplicate ? <span className="ms-1.5 font-mono text-[11px] text-muted-foreground">({source.id})</span> : null}</p>
+                        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">{t(guidance.label)}</span>
+                      </div>
+                      <p className="mt-1 break-words text-xs leading-5 text-muted-foreground">{t(source.reason)}</p>
+                      <p className="mt-1 break-words text-xs leading-5 text-foreground/80">{t(guidance.actionHint)}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-5 flex flex-wrap gap-3">
+              {readyCount > 0 && <Button disabled={busy || deleting} className="h-auto min-h-11 whitespace-normal text-start" onClick={() => prepare(review.token)}>{busy ? t("Belgeler hazırlanıyor…") : t("Yalnız {0} belgeyle devam et", readyCount)}</Button>}
+              {hasTransientFailure && <Button variant="outline" disabled={busy || deleting} className="h-auto min-h-11 whitespace-normal text-start" onClick={() => prepare()}>{t("Yeniden hazırla")}</Button>}
+              {hasOwnedDraft
+                ? <Button asChild variant="outline"><Link to="/app/new-analysis">{t("Dosyaları düzenle")}</Link></Button>
+                : <Button asChild variant={readyCount > 0 ? "outline" : "default"}><Link to="/app/new-analysis">{t("Belgeleri yeniden seç")}</Link></Button>}
+            </div>
+            {!hasOwnedDraft && <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Özgün yerel dosyalar bu tarayıcı oturumunda artık bulunmuyor. Düzenlemek veya dosyaları değiştirmek için yeni seçim yapabilirsiniz.")}</p>}
+            <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Devam ettiğinizde hazırlanabilen belgeler kullanılır; dışarıda kalanlar sonuçta belirtilir.")}</p>
+          </section>
+        );
+      })()}
       {visibleAnalysis.status === "failed" && !!visibleAnalysis.preparationFailures?.length && <ul className="mt-5 space-y-3 rounded-2xl border border-border bg-card p-5 text-sm" aria-label={t("Hazırlanamayan belgeler")}>{visibleAnalysis.preparationFailures.map(source => <li key={source.id}><p className="break-all font-medium">{source.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t(source.reason)}</p></li>)}</ul>}
       {visibleAnalysis.status === "completed" && report && <>
-        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense><details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <>
+        {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense>{LocalPeriodComparisonPanel && <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LocalPeriodComparisonPanel key={`${id}-cmp`} analysis={visibleAnalysis} /></Suspense>}<details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <>
           {LocalGroundedSummaryPanel && <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LocalGroundedSummaryPanel key={id} analysis={visibleAnalysis} /></Suspense>}
+          {LocalPeriodComparisonPanel && report.sources.some(source => /\.(csv|xlsx)$/i.test(source.name)) && (
+            <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}>
+              <LocalPeriodComparisonPanel key={id} analysis={visibleAnalysis} />
+            </Suspense>
+          )}
           <PreparedDocuments key={id} report={report} tabularClosed={tabularClosed} />
         </>}
         {!!report.excludedSources?.length && <details className="mt-5 rounded-2xl border border-border bg-card p-5"><summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Kapsam dışında kalan {0} belge", report.excludedSources.length)}</summary><ul className="mt-4 space-y-3 text-xs leading-6 text-muted-foreground">{report.excludedSources.map(source => <li key={source.id}><span className="break-all font-medium text-foreground">{source.name}</span> — {t(source.reason)}</li>)}</ul></details>}

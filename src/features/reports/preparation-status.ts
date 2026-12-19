@@ -1,6 +1,82 @@
-import type { Report, ReportSource } from "../../../functions/src/contracts";
+import type { PreparationFailure, Report, ReportSource } from "../../../functions/src/contracts";
 
 export type SourceReadingKind = "image" | "no-text" | "partial" | "readable";
+
+export interface FailureGuidance {
+  code: NonNullable<PreparationFailure["code"]>;
+  label: string;
+  actionHint: string;
+}
+
+export const TABULAR_PREPARATION_HINTS = [
+  "CSV ayıracı virgül veya noktalı virgül değilse dosyayı UTF-8 CSV olarak yeniden kaydedin.",
+  "XLSX dosyasında verilerin bulunduğu çalışma sayfasının boş veya yalnızca not içermediğinden emin olun.",
+  "Tablo analizinde en az bir sayısal ölçüm sütunu ve açıklayıcı satır başlığı bulunmalıdır.",
+] as const;
+
+// Sunucunun bildirdiği hazırlık hata kodunu kullanıcı eylemine dönüştürür.
+export function getFailureGuidance(failure: Pick<PreparationFailure, "code" | "reason">): FailureGuidance {
+  const code = failure.code ?? (
+    /sınır|boyut|limit|aşamaz|aşıyor/i.test(failure.reason) ? "limit-exceeded"
+      : /metin katmanı|metin bulunamadı|boş|empty/i.test(failure.reason) ? "empty-text-layer"
+      : /manifest|eşleşmiyor/i.test(failure.reason) ? "manifest-mismatch"
+      : /geçici|zaman aşımı|unavailable|tekrar/i.test(failure.reason) ? "transient-error"
+      : "corrupt-or-unsupported"
+  );
+  if (/ayraç|ayırac|ayırıcı|delimiter|virgül|noktalı virgül/i.test(failure.reason)) {
+    return {
+      code,
+      label: "Ayraç uyumsuzluğu",
+      actionHint: "CSV sütunları tek sütun gibi okunduysa dosyayı virgül veya noktalı virgül ayıracıyla UTF-8 olarak kaydedin.",
+    };
+  }
+  if (/çalışma sayfası|sayfa bulunamadı|sheet|sekme/i.test(failure.reason)) {
+    return {
+      code,
+      label: "Çalışma sayfası uygun değil",
+      actionHint: "Doğru çalışma sayfasını seçin veya yalnızca boş/not içeren sayfaları çalışma kitabından ayırın.",
+    };
+  }
+  if (/sayısal|ölçüm|numeric/i.test(failure.reason)) {
+    return {
+      code,
+      label: "Ölçüm sütunu eksik",
+      actionHint: "Seçili tabloda toplanabilecek en az bir sayısal değer sütunu bulunduğunu doğrulayın.",
+    };
+  }
+  switch (code) {
+    case "empty-text-layer":
+      return {
+        code,
+        label: "Metin katmanı yok",
+        actionHint: "Taranmış PDF veya boş belge metin katmanı içermiyor; metin katmanlı PDF ya da başka bir belge seçebilirsiniz.",
+      };
+    case "limit-exceeded":
+      return {
+        code,
+        label: "Sınır dışı",
+        actionHint: "Belge boyut veya tablo sınırını aşıyor; kapsamı küçültüp dosyayı yeniden seçin.",
+      };
+    case "manifest-mismatch":
+      return {
+        code,
+        label: "Dosya eşleşmedi",
+        actionHint: "Yüklenen dosya boyutu veya türü başlangıç seçimiyle uyuşmuyor; dosyayı yeniden seçin.",
+      };
+    case "transient-error":
+      return {
+        code,
+        label: "Geçici hata",
+        actionHint: "Geçici okuma hatası oluştu; sağlam dosyalar korunur, yeniden hazırlamayı deneyebilirsiniz.",
+      };
+    default:
+      return {
+        code: "corrupt-or-unsupported",
+        label: "Okunamadı",
+        actionHint: "Belge bozuk veya desteklenmeyen biçimde; sağlam bir dosya ile değiştirip devam edebilirsiniz.",
+      };
+  }
+}
 
 export interface SourceReadingStatus {
   kind: SourceReadingKind;

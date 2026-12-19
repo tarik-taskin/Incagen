@@ -7,7 +7,7 @@ import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { z } from "zod";
-import { createSchema, getQuotaDay, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationReview } from "./contracts";
+import { createSchema, getQuotaDay, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationFailureCode, type PreparationReview, type PreparationSourceState } from "./contracts";
 import { countDocumentCharacters, DocumentParseError, parseDocument } from "./parsing";
 import { AI_JOB_LIMITS } from "./analysis/tabular-contract";
 import { betaAnalysisExpiry, deleteExpiredBetaAnalyses, deleteOwnedAnalysis } from "./analysis/analysis-deletion";
@@ -22,7 +22,21 @@ const idSchema = z.object({ id: z.string().uuid() }).strict();
 const prepareSchema = z.object({ id: z.string().uuid(), reviewToken: z.string().uuid().optional() }).strict();
 const deleteAccountSchema = z.object({ confirmation: z.literal("HESABIMI SİL") }).strict();
 
-class FileValidationError extends Error {}
+class FileValidationError extends Error {
+  code: PreparationFailureCode;
+  constructor(message: string, code: PreparationFailureCode = "corrupt-or-unsupported") {
+    super(message);
+    this.code = code;
+  }
+}
+
+// Dosya ayrıştırma hatasını kullanıcıya farklı eylem sunacak sınırlı neden koduna eşler.
+function classifyPreparationFailure(reason: string): PreparationFailureCode {
+  if (/sınır|boyut|limit|aşamaz|aşıyor/i.test(reason)) return "limit-exceeded";
+  if (/metin katmanı|metin bulunamadı|boş|empty/i.test(reason)) return "empty-text-layer";
+  if (/geçici|zaman aşımı|unavailable|tekrar/i.test(reason)) return "transient-error";
+  return "corrupt-or-unsupported";
+}
 
 // Callable isteğin Firebase Auth tarafından doğrulanmış bir kullanıcıya ait olmasını zorunlu kılar.
 function requireUser(uid: string | undefined) {
@@ -41,6 +55,7 @@ export const createAnalysis = onCall(options, async request => {
   const manifest = Object.fromEntries(input.files.map((file, i) => [`file-${i}`, file]));
   const retainForBeta = request.auth?.token.incagenTabularBeta === true && tabularAnalysisAccess(true) === "available"
     && input.files.every(file => /\.(csv|xlsx)$/i.test(file.name));
+  let existed = false;
   await db.runTransaction(async tx => {
     const account = await tx.get(db.doc(`users/${uid}`));
     if (account.data()?.deletingAccount) throw new HttpsError("failed-precondition", "Hesap siliniyor.");
@@ -48,13 +63,27 @@ export const createAnalysis = onCall(options, async request => {
     if (existing.exists) {
       if (existing.data()?.fingerprint !== fingerprint) throw new HttpsError("already-exists", "Bu istek kimliği farklı bir analiz için kullanıldı.");
       if (existing.data()?.status === "deleting") throw new HttpsError("failed-precondition", "Analiz siliniyor.");
+      existed = true;
       return;
     }
     const now = Date.now();
     tx.create(ref, { title: input.title, business: input.business, objective: input.objective, manifest, fingerprint,
       status: "uploading", attempts: 0, createdAt: now, updatedAt: now, ...(retainForBeta ? { betaExpiresAt: betaAnalysisExpiry(now) } : {}) });
   });
-  return { id: input.requestId, paths: Object.keys(manifest).map(key => `users/${uid}/analyses/${input.requestId}/${key}`) };
+  const uploadedKeys: string[] = [];
+  if (existed) {
+    for (const [key, entry] of Object.entries(manifest)) {
+      const [meta] = await bucket.file(`users/${uid}/analyses/${input.requestId}/${key}`).getMetadata().catch(() => [null]);
+      if (meta && Number(meta.size) === entry.size && meta.contentType === entry.contentType) {
+        uploadedKeys.push(key);
+      }
+    }
+  }
+  return {
+    id: input.requestId,
+    paths: Object.keys(manifest).map(key => `users/${uid}/analyses/${input.requestId}/${key}`),
+    uploadedKeys,
+  };
 });
 
 // Yüklenmiş belgeleri kilitleyip doğrular; aynı hazırlığın eşzamanlı çağrıları tek kota ve tek sonuç kullanır.
@@ -104,14 +133,19 @@ export const prepareAnalysis = onCall(options, async request => {
         const [metadata] = await file.getMetadata();
         const size = Number(metadata.size);
         if (size !== entry.size || totalBytes + size > LIMITS.totalBytes || metadata.contentType !== entry.contentType) {
-          throw new FileValidationError(`${entry.name}: Dosya boyutu veya içerik türü manifest ile eşleşmiyor.`);
+          const code: PreparationFailureCode = totalBytes + size > LIMITS.totalBytes ? "limit-exceeded" : "manifest-mismatch";
+          throw new FileValidationError(`${entry.name}: Dosya boyutu veya içerik türü manifest ile eşleşmiyor.`, code);
         }
         const [data] = await file.download();
         let parsed;
         try {
           parsed = await parseDocument({ sourceId: key, fileName: entry.name, contentType: entry.contentType, data });
         } catch (error) {
-          if (error instanceof DocumentParseError) throw new FileValidationError(`${entry.name}: ${error.message}`);
+          if (error instanceof DocumentParseError) {
+            const prefix = `${entry.name}: `;
+            const rawReason = error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message;
+            throw new FileValidationError(`${entry.name}: ${rawReason}`, classifyPreparationFailure(rawReason));
+          }
           throw error;
         }
         const characterCount = countDocumentCharacters(parsed);
@@ -139,18 +173,39 @@ export const prepareAnalysis = onCall(options, async request => {
       } catch (error) {
         if (!(error instanceof FileValidationError)) throw error;
         const prefix = `${entry.name}: `;
-        failures.push({ id: key, name: entry.name, reason: error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message });
+        failures.push({
+          id: key,
+          name: entry.name,
+          reason: error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message,
+          code: error.code,
+        });
       }
     }
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
     if (failures.length) {
       // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder, yalnız sunucunun reddettiği kapsamı onaylanabilir yapar.
+      const sourceStates: Record<string, PreparationSourceState> = Object.fromEntries(
+        sources.map(source => [
+          source.id,
+          {
+            sha256: source.sha256,
+            status: source.warnings.length > 0 ? "partial" : "ready",
+            category: source.category,
+            warnings: source.warnings,
+          },
+        ]),
+      );
       const committed = await db.runTransaction(async tx => {
         const current = await tx.get(ref);
         const quota = await tx.get(quotaRef);
         if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
         const rejected = [...work.excludedSources, ...failures];
-        tx.update(ref, { status: "review", preparationReview: { token: attempt, ready: sources.map(({ id, name }) => ({ id, name })), rejected }, preparationFailures: rejected, updatedAt: Date.now() });
+        tx.update(ref, {
+          status: "review",
+          preparationReview: { token: attempt, ready: sources.map(({ id, name }) => ({ id, name })), sourceStates, rejected },
+          preparationFailures: rejected,
+          updatedAt: Date.now(),
+        });
         tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
         return true;
       });
@@ -231,4 +286,4 @@ export { checkGemini } from "./analysis/gemini-diagnostic";
 export { startAnalysis } from "./analysis/tabular-jobs";
 export { getAnalysisTables, getAnalysisResult } from "./analysis/tabular-storage";
 // Yerel OCR kaynaklı özet çağrıları yalnızca FUNCTIONS_EMULATOR=true ortamında çalışır; üretim dağıtımına dahil edilmez.
-export { runLocalGroundedSummary, getLocalGroundedSummary, getLocalSummarySource } from "./analysis/local-summary";
+export { runLocalGroundedSummary, getLocalGroundedSummary, getLocalSummarySource, getLocalComparisonTables } from "./analysis/local-summary";

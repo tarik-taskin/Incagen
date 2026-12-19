@@ -289,3 +289,115 @@ it("clears visible report immediately on permission-denied and starts a fresh re
   expect(screen.getByText("Fresh login content")).toBeVisible();
   expect(screen.queryByText("Old session content")).not.toBeInTheDocument();
 });
+
+it("prevents delayed recheckResult recovery from overwriting a newer normal snapshot result or displaying stale recovered artifact while normal load runs", async () => {
+  let resolveRecovery!: (value: unknown) => void;
+  let resolveNormal!: (value: unknown) => void;
+  mocks.start.mockResolvedValue({ data: { id: analysis.id, status: "completed", reused: false } });
+  mocks.result
+    .mockReturnValueOnce(new Promise(resolve => { resolveRecovery = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { resolveNormal = resolve; }));
+
+  const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={20} />);
+  await choose("Analiz tablosu", "revenue.xlsx · Q1");
+  await choose("Hesaplama", "Kayıt sayısı");
+  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+
+  // 1. Toparlanma isteği başlatılır ve havada beklerken normal Firestore completed snapshot'ı gelir.
+  const recoverBtn = await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" });
+  await userEvent.click(recoverBtn);
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
+
+  const readySnapshot = {
+    ...analysis,
+    ai: { ...failed, status: "completed" as const, attemptId: "att-fresh", artifactSha256: "sha-fresh" },
+  };
+  view.rerender(<TabularAnalysisPanel analysis={readySnapshot} snapshotTimeoutMs={20} />);
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(2));
+
+  // Normal snapshot sonucu yüklenir.
+  await act(async () => {
+    resolveNormal({
+      data: {
+        sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+        scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+        locale: "tr",
+        meta: { attemptId: "att-fresh", artifactSha256: "sha-fresh", preparationAttempt: "prep-1" },
+        result: { objective: "Fresh normal snapshot artifact" },
+      },
+    });
+  });
+  expect(await screen.findByText("Fresh normal snapshot artifact")).toBeVisible();
+
+  // Geciken eski recovery yanıtı gelirse normal sonucu ezemez.
+  await act(async () => {
+    resolveRecovery({
+      data: {
+        sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+        scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+        locale: "tr",
+        meta: { attemptId: "att-old", artifactSha256: "sha-old", preparationAttempt: "prep-1" },
+        result: { objective: "Stale delayed recovery artifact" },
+      },
+    });
+  });
+  expect(screen.getByText("Fresh normal snapshot artifact")).toBeVisible();
+  expect(screen.queryByText("Stale delayed recovery artifact")).not.toBeInTheDocument();
+
+  // Yeni bir deneme (att-2) başlatılıp normal yükleme sürerken eski recovered artifact görünmez.
+  const readyNewer = {
+    ...analysis,
+    ai: { ...failed, status: "completed" as const, attemptId: "att-2", artifactSha256: "sha-2" },
+  };
+  mocks.result.mockReturnValueOnce(new Promise(() => {}));
+  view.rerender(<TabularAnalysisPanel analysis={readyNewer} />);
+  expect(screen.queryByText("Fresh normal snapshot artifact")).not.toBeInTheDocument();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+});
+
+it("clears both recovered and normal artifacts on permission-denied without invoking startAnalysis", async () => {
+  mocks.start.mockResolvedValue({ data: { id: analysis.id, status: "completed", reused: false } });
+  mocks.result.mockResolvedValueOnce({
+    data: {
+      sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+      scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+      locale: "tr",
+      meta: { attemptId: "att-rec", artifactSha256: "sha-rec", preparationAttempt: "prep-1" },
+      result: { objective: "Recovered report visible before auth loss" },
+    },
+  });
+
+  const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={20} />);
+  await choose("Analiz tablosu", "revenue.xlsx · Q1");
+  await choose("Hesaplama", "Kayıt sayısı");
+  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" }));
+  expect(await screen.findByText("Recovered report visible before auth loss")).toBeVisible();
+
+  // Yetki kaybında toparlanmış görünüm de temizlenir ve yeni startAnalysis çağrılmaz.
+  mocks.result.mockRejectedValueOnce(Object.assign(new Error("Yetki kalktı"), { code: "functions/permission-denied" }));
+  view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, attemptId: "att-next", artifactSha256: "sha-next" } }} />);
+  expect(screen.queryByText("Recovered report visible before auth loss")).not.toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+});
+
+it("keeps already-completed reports readable when invite access or quota blocks starting a new run", async () => {
+  const completedAnalysis = {
+    ...analysis,
+    ai: { ...failed, status: "completed" as const, attemptId: "att-completed", artifactSha256: "sha-completed" },
+  };
+  mocks.result.mockResolvedValue({
+    data: {
+      sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+      scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+      locale: "tr",
+      meta: { attemptId: "att-completed", artifactSha256: "sha-completed", preparationAttempt: "prep-1" },
+      result: { objective: "Previously completed report remains readable under quota exhaustion" },
+    },
+  });
+  mocks.start.mockRejectedValue(Object.assign(new Error("Davet veya günlük kota sınırında."), { code: "functions/permission-denied" }));
+
+  render(<TabularAnalysisPanel analysis={completedAnalysis} />);
+  expect(await screen.findByText("Previously completed report remains readable under quota exhaustion")).toBeVisible();
+});

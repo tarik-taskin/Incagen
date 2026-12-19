@@ -27,7 +27,13 @@ const ANALYSIS_TABLE_LIMITS = { rows: ANALYSIS_ROW_LIMIT, groups: 12, attempts: 
 const RAW_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
 export const ANALYSIS_TABLES_MAX_BYTES = 512 * 1024;
 const artifactLimits = { json: 4 * 1024 * 1024, gzip: 2 * 1024 * 1024 } as const;
-export interface AiArtifact { version: 1; result: AiResult; sources: ParsedDocument[]; scope: WorkerResult["scope"]; locale: ResultLocale | null }
+export interface AiArtifactMeta {
+  attemptId: string;
+  artifactSha256: string;
+  preparationAttempt: string;
+  completedAt?: number;
+}
+export interface AiArtifact { version: 1; result: AiResult; sources: ParsedDocument[]; scope: WorkerResult["scope"]; locale: ResultLocale | null; meta?: AiArtifactMeta }
 
 // Rapor sonucu için yer ayırır ve tek başına sığmayan kaynakları model çağrısından önce durdurur.
 export function assertAiArtifactSourceBudget(source: Omit<AiArtifact, "result">) {
@@ -431,7 +437,7 @@ export const getAnalysisResult = onCall({ region: "europe-west1", timeoutSeconds
   const parsed = idRequest.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Geçersiz analiz kimliği.");
   const { data } = await preparedAnalysis(request.auth?.uid, parsed.data.id);
-  const ai = data.ai as (AiJob & { fingerprint?: string }) | undefined;
+  const ai = data.ai as (AiJob & { fingerprint?: string; completedAt?: number }) | undefined;
   if (ai?.status !== "completed" || !ai.artifactPath || !ai.artifactSha256 || ai.artifactPath !== `derived/${request.auth!.uid}/analyses/${parsed.data.id}/ai/${ai.attemptId}.json.gz`) throw new HttpsError("failed-precondition", "Analiz sonucu henüz hazır değil.");
   const reportSource = data.report.sources.find(source => source.id === ai.sourceId);
   try {
@@ -440,11 +446,20 @@ export const getAnalysisResult = onCall({ region: "europe-west1", timeoutSeconds
     const size = Number(metadata.size);
     if (!Number.isSafeInteger(size) || size <= 0 || size > artifactLimits.gzip) throw new Error();
     const [encoded] = await file.download();
-    return validateStoredArtifact(decodeAiArtifact(encoded, ai.artifactSha256), {
+    const validated = validateStoredArtifact(decodeAiArtifact(encoded, ai.artifactSha256), {
       analysisId: parsed.data.id,
       objective: data.objective,
       job: ai,
       reportSource,
     });
+    return {
+      ...validated,
+      meta: {
+        attemptId: ai.attemptId,
+        artifactSha256: ai.artifactSha256,
+        preparationAttempt: data.artifactAttempt,
+        ...(typeof ai.completedAt === "number" ? { completedAt: ai.completedAt } : {}),
+      },
+    };
   } catch { throw new HttpsError("failed-precondition", "Analiz sonucu doğrulanamadı. Yeniden yükleyin."); }
 });

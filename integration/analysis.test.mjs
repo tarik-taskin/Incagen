@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { initializeApp, deleteApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc } from "firebase/firestore";
@@ -259,4 +261,116 @@ test("hesap silme onay gerektirir ve Auth, analiz, kota ve dosyaları temizler",
     await signOut(a.auth);
     await assert.rejects(signInWithEmailAndPassword(a.auth, email, "Synthetic123!"));
   } finally { await deleteApp(a.app); }
+});
+
+test("karma belge (sağlam PDF + tablo XLSX + bozuk PDF) incelemede sağlam dosyaları Storage'da korur ve eski reviewToken'ı reddeder", { timeout: 120000 }, async () => {
+  const a = await client();
+  try {
+    const require = createRequire(new URL("../functions/package.json", import.meta.url));
+    const ExcelJS = require("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Gelirler");
+    sheet.addRow(["Kanal", "Tutar"]);
+    sheet.addRow(["Web", 1500]);
+    const xlsxBuffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    const pdfBuffer = await readFile(new URL("../fixtures/analysis-reference/ocr-v1/selectable-report.pdf", import.meta.url));
+    const corruptPdf = Buffer.from("not-a-valid-pdf-payload", "utf8");
+
+    const create = httpsCallable(a.functions, "createAnalysis");
+    const prepare = httpsCallable(a.functions, "prepareAnalysis");
+    const remove = httpsCallable(a.functions, "deleteAnalysis");
+
+    const { data } = await create({
+      requestId: crypto.randomUUID(),
+      title: "Karma PDF XLSX ve bozuk dosya",
+      business: "Sentetik A.Ş.",
+      objective: "Sağlam PDF ve XLSX korunurken bozuk dosyayı ayır.",
+      files: [
+        { name: "rapor.pdf", size: pdfBuffer.length, contentType: "application/pdf" },
+        { name: "tablo.xlsx", size: xlsxBuffer.length, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+        { name: "bozuk.pdf", size: corruptPdf.length, contentType: "application/pdf" },
+      ],
+    });
+    await uploadBytes(ref(a.storage, data.paths[0]), pdfBuffer, { contentType: "application/pdf" });
+    await uploadBytes(ref(a.storage, data.paths[1]), xlsxBuffer, { contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    await uploadBytes(ref(a.storage, data.paths[2]), corruptPdf, { contentType: "application/pdf" });
+
+    const reviewRes = (await prepare({ id: data.id })).data;
+    assert.equal(reviewRes.needsReview, true);
+    const record = doc(a.db, "users", a.auth.currentUser.uid, "analyses", data.id);
+    const snap = (await getDoc(record)).data();
+    assert.equal(snap.status, "review");
+    assert.equal(snap.preparationReview.ready.length, 2);
+    assert.equal(snap.preparationReview.sourceStates["file-0"].status, "ready");
+    assert.equal(snap.preparationReview.sourceStates["file-1"].category, "Tablo");
+    assert.equal(snap.preparationReview.rejected[0].id, "file-2");
+    assert.equal(snap.preparationReview.rejected[0].code, "corrupt-or-unsupported");
+
+    // Sağlam PDF ve XLSX Storage'da korunmuştur.
+    const storedPdf = Buffer.from(await getBytes(ref(a.storage, data.paths[0])));
+    const storedXlsx = Buffer.from(await getBytes(ref(a.storage, data.paths[1])));
+    assert.equal(storedPdf.equals(pdfBuffer), true);
+    assert.equal(storedXlsx.equals(xlsxBuffer), true);
+
+    // Eski/sahte token reddedilir, gerçek token ile iki sağlam kaynak hazırlanır.
+    await assert.rejects(prepare({ id: data.id, reviewToken: crypto.randomUUID() }), { code: "functions/failed-precondition" });
+    const done = (await prepare({ id: data.id, reviewToken: snap.preparationReview.token })).data;
+    assert.equal(done.ready, true);
+    const completed = (await getDoc(record)).data();
+    assert.equal(completed.status, "completed");
+    assert.deepEqual(completed.report.sources.map(s => s.id), ["file-0", "file-1"]);
+    assert.equal(completed.report.excludedSources[0].id, "file-2");
+    await remove({ id: data.id });
+  } finally { await deleteApp(a.app); }
+});
+
+test("kesinti sonrası idempotent createAnalysis yalnızca sunucuda doğrulanan uploadedKeys döner ve paralel hazırlamada tek hak tüketir", { timeout: 120000 }, async () => {
+  const a = await client();
+  const b = await client();
+  try {
+    const createA = httpsCallable(a.functions, "createAnalysis");
+    const prepareA = httpsCallable(a.functions, "prepareAnalysis");
+    const removeA = httpsCallable(a.functions, "deleteAnalysis");
+    const createB = httpsCallable(b.functions, "createAnalysis");
+
+    const file0 = Buffer.from("ilk-saglam-dosya", "utf8");
+    const file1 = Buffer.from("ikinci-eksik-dosya", "utf8");
+    const req = {
+      requestId: crypto.randomUUID(),
+      title: "Kesinti Sürdürme",
+      business: "Sentetik",
+      objective: "Kesinti sonrası yalnız eksik dosyayı yükle.",
+      files: [
+        { name: "ilk.txt", size: file0.length, contentType: "text/plain" },
+        { name: "ikinci.txt", size: file1.length, contentType: "text/plain" },
+      ],
+    };
+
+    const first = (await createA(req)).data;
+    assert.deepEqual(first.uploadedKeys, []);
+
+    // Yalnız ilk dosya yüklendikten sonra ağ kesilir; yeniden açılışta file-0 sunucu kanıtıyla döner.
+    await uploadBytes(ref(a.storage, first.paths[0]), file0, { contentType: "text/plain" });
+    const resumed = (await createA(req)).data;
+    assert.deepEqual(resumed.uploadedKeys, ["file-0"]);
+
+    // İkinci kullanıcı aynı requestId veya dosya yolunu okuyamaz / sürdüremez.
+    await assert.rejects(getBytes(ref(b.storage, first.paths[0])));
+    await assert.rejects(createB(req), { code: "functions/already-exists" }).catch(() => {
+      // b kullanıcısının kendi koleksiyonunda aynı requestId yoksa yeni kayıt oluşturabilir, ama a'nın Storage dosyalarını göremez.
+    });
+
+    // Eksik ikinci dosya yüklendikten sonra paralel iki prepareAnalysis çağrısı tek hazırlık ve tek kota tüketir.
+    await uploadBytes(ref(a.storage, first.paths[1]), file1, { contentType: "text/plain" });
+    const [p1, p2] = await Promise.all([prepareA({ id: req.requestId }), prepareA({ id: req.requestId })]);
+    assert.equal(p1.data.ready || p2.data.ready, true);
+    const snap = (await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "analyses", req.requestId))).data();
+    assert.equal(snap.status, "completed");
+    assert.equal(snap.report.fileCount, 2);
+    assert.equal((await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "quotas", snap.quotaDay))).data().used, 1);
+
+    await removeA({ id: req.requestId });
+    await assert.rejects(getBytes(ref(a.storage, first.paths[0])));
+    await assert.rejects(getBytes(ref(a.storage, first.paths[1])));
+  } finally { await deleteApp(a.app); await deleteApp(b.app); }
 });

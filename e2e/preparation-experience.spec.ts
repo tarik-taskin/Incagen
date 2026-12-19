@@ -176,3 +176,114 @@ test("yerel dosyalar sekme kapatmada native onay ister; temizlenince yenileme on
   await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın", exact: true })).toBeVisible();
   expect(prompts).toBe(0);
 });
+
+test("karma belge hazırlığında bozuk dosya ayrılır, sağlam kaynaklar yenilemede ve onayda korunur", async ({ page }) => {
+  await page.goto("/app/new-analysis");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await page.getByLabel("E-posta", { exact: true }).fill(`mixed-${crypto.randomUUID()}@example.test`);
+  await page.getByLabel("Parola", { exact: true }).fill("Synthetic123!");
+  await page.getByLabel("Parola tekrarı", { exact: true }).fill("Synthetic123!");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın" })).toBeVisible();
+  await page.getByLabel("İşletme adı", { exact: true }).fill("Karma Teknoloji");
+  await page.getByLabel("Analiz başlığı", { exact: true }).fill("Karma Belge Testi");
+  await page.getByLabel("Analiz hedefi", { exact: true }).fill("Sağlam belgeleri koruyup bozuk dosyayı ayır");
+  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles([
+    { name: "saglam.txt", mimeType: "text/plain", buffer: Buffer.from("Sağlam belge metni ve özet verisi.") },
+    { name: "gelir.csv", mimeType: "text/csv", buffer: Buffer.from("Kanal,Tutar\nWeb,1200\n") },
+    { name: "bozuk.pdf", mimeType: "application/pdf", buffer: Buffer.from("corrupt-pdf-bytes") },
+  ]);
+  await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/analyses\//, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Belgeleri gözden geçirin" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("list", { name: "Belge kontrolü" })).toContainText("saglam.txt");
+  await expect(page.getByRole("list", { name: "Belge kontrolü" })).toContainText("gelir.csv");
+  await expect(page.getByRole("list", { name: "Belge kontrolü" })).toContainText("Okunamadı");
+
+  // Tarayıcı yenilense bile inceleme durumu ve sağlam kaynak listesi korunur.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Belgeleri gözden geçirin" })).toBeVisible({ timeout: 20_000 });
+  await checkLayout(page);
+
+  await page.getByRole("button", { name: "Yalnız 2 belgeyle devam et", exact: true }).click();
+  await expect(page.getByText("Analize hazır", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByText("Hazırlanan belgeler", { exact: true }).click();
+  const preparedList = page.getByLabel("Hazırlanan belgeler", { exact: true });
+  await expect(preparedList.getByText("saglam.txt").first()).toBeVisible();
+  await expect(preparedList.getByText("gelir.csv").first()).toBeVisible();
+  await expect(page.getByText("Kapsam dışında kalan 1 belge")).toBeVisible();
+});
+
+test("iki dosyadan biri yüklendikten sonra kesilen yükleme Geçmişten açılır, yalnız eksik dosya yüklenip rapor tamamlanır", async ({ page }) => {
+  await page.goto("/app/new-analysis");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await page.getByLabel("E-posta", { exact: true }).fill(`resume-${crypto.randomUUID()}@example.test`);
+  await page.getByLabel("Parola", { exact: true }).fill("Synthetic123!");
+  await page.getByLabel("Parola tekrarı", { exact: true }).fill("Synthetic123!");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın" })).toBeVisible();
+
+  const file0Bytes = Buffer.from("Birinci saglam belge icerigi.", "utf8");
+  const file1Bytes = Buffer.from("Ikinci eksik belge icerigi.", "utf8");
+  await page.getByLabel("İşletme adı", { exact: true }).fill("Kesinti A.Ş.");
+  await page.getByLabel("Analiz başlığı", { exact: true }).fill("Kesinti Sonrası Yükleme");
+  await page.getByLabel("Analiz hedefi", { exact: true }).fill("İlk dosya korunurken eksik ikinci dosyayı yükle.");
+  await page.getByLabel("Analiz edilecek dosyaları seç").setInputFiles([
+    { name: "birinci.txt", mimeType: "text/plain", buffer: file0Bytes },
+    { name: "ikinci.txt", mimeType: "text/plain", buffer: file1Bytes },
+  ]);
+
+  let abortedSecond = false;
+  await page.route(new RegExp(`http://127\\.0\\.0\\.1:${ports.storage}/v0/b/.+/o`), async route => {
+    const req = route.request();
+    if (["POST", "PUT"].includes(req.method()) && req.url().includes("file-1") && !abortedSecond) {
+      abortedSecond = true;
+      await route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: 403, message: "Permission denied" } }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole("button", { name: "Belgeleri ayrıştır", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("İşlem tamamlanamadı", { timeout: 30_000 });
+  const resumeUrl = await page.getByRole("link", { name: "Son işlemi aç", exact: true }).getAttribute("href");
+  expect(resumeUrl).toMatch(/\/app\/analyses\//);
+
+  // Sayfayı Geçmiş üzerinden yeniden aç; birinci dosya sunucuda korunur, yalnız ikinci.txt yeniden seçilip yüklenir.
+  await page.unrouteAll();
+  await page.goto("/app/history");
+  await page.getByRole("link", { name: "Kesinti Sonrası Yükleme" }).click();
+  const resumeSection = page.getByTestId("resume-upload-section");
+  await expect(resumeSection).toBeVisible({ timeout: 20_000 });
+  await expect(resumeSection).toContainText("Sunucuda korundu", { timeout: 15_000 });
+  await expect(resumeSection).toContainText("Eksik · yeniden seçin");
+
+  // Yanlış boyutlu dosya reddedilir.
+  await resumeSection.getByLabel("Eksik dosyaları seç").setInputFiles({
+    name: "ikinci.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("kisa"),
+  });
+  await expect(resumeSection.getByRole("alert")).toContainText("eşleşmiyor");
+
+  // Doğru eksik dosya seçilir ve yalnız file-1 yüklenerek analiz hazırlanır.
+  const uploadedUrls: string[] = [];
+  page.on("request", req => {
+    if (["POST", "PUT"].includes(req.method()) && req.url().includes("/v0/b/")) {
+      uploadedUrls.push(req.url());
+    }
+  });
+  await resumeSection.getByLabel("Eksik dosyaları seç").setInputFiles({
+    name: "ikinci.txt",
+    mimeType: "text/plain",
+    buffer: file1Bytes,
+  });
+  await resumeSection.getByRole("button", { name: "Yüklemeyi sürdür", exact: true }).click();
+  await expect(page.getByText("Analize hazır", { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(uploadedUrls.some(u => u.includes("file-0"))).toBe(false);
+  expect(uploadedUrls.some(u => u.includes("file-1"))).toBe(true);
+});

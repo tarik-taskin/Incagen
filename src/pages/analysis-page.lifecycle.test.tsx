@@ -406,6 +406,43 @@ it("geçmiş arama ve filtre sorgusunu geri dönüşte, eksik kayıtta ve silme 
     .toHaveTextContent("/app/history?q=Sat%C4%B1%C5%9F&status=completed&period=30d&sort=title");
 });
 
+it("disambiguates duplicate filenames, renders partial/ready badges and error-specific guidance in review", () => {
+  state.analyses.a = {
+    id: "a",
+    title: "Karma Belge Kontrolü",
+    business: "Sentetik",
+    status: "review",
+    createdAt: 1,
+    updatedAt: 2,
+    preparationReview: {
+      token: "tok-mix",
+      ready: [
+        { id: "file-0", name: "rapor.pdf" },
+        { id: "file-1", name: "gelir.xlsx" },
+      ],
+      sourceStates: {
+        "file-0": { sha256: "1234567890abcdef".repeat(4), status: "partial", category: "Belge", warnings: ["Sayfa 2 boş"] },
+        "file-1": { sha256: "fedcba0987654321".repeat(4), status: "ready", category: "Tablo", warnings: [] },
+      },
+      rejected: [
+        { id: "file-2", name: "rapor.pdf", reason: "PDF bozuk.", code: "corrupt-or-unsupported" },
+        { id: "file-3", name: "taranmis.pdf", reason: "PDF metin katmanı içermiyor.", code: "empty-text-layer" },
+        { id: "file-4", name: "ag.csv", reason: "Geçici okuma hatası.", code: "transient-error" },
+      ],
+    },
+  };
+
+  render(<MemoryRouter initialEntries={["/app/analyses/a"]}><App /></MemoryRouter>);
+  expect(screen.getByText(/file-0 · 12345678/)).toBeVisible();
+  expect(screen.getByText("Kısmi")).toBeVisible();
+  expect(screen.getByText("Hazır")).toBeVisible();
+  expect(screen.getByText("Okunamadı")).toBeVisible();
+  expect(screen.getByText("Metin katmanı yok")).toBeVisible();
+  expect(screen.getByText("Geçici hata")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yeniden hazırla" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yalnız 2 belgeyle devam et" })).toBeVisible();
+});
+
 it("kayıtlı gerçek AI raporunu, taslak/eski eksik kayıtları ve bekleyen durumları tutarlı gösterir", async () => {
   // 37: Kayıtlı gerçek AI raporu açıldığında "Analiz hazır" durumu görünür ve hazırlık uyarısı gizlenir.
   state.analyses.a = {

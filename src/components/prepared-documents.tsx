@@ -85,6 +85,7 @@ export function PreparedDocuments({ report, tabularClosed = false }: PreparedDoc
 
     <ul className="divide-y divide-border/60 border-t border-border/60" aria-label={t("Hazırlanan belgeler")}>
       {visibleSources.length > 0 ? visibleSources.map(source => {
+        const duplicateName = sources.filter(item => item.name === source.name).length > 1;
         const metadata = source.metadata ?? {};
         const warnings = getSourceWarnings(source);
         const readingStatus = getSourceReadingStatus(source);
@@ -100,7 +101,7 @@ export function PreparedDocuments({ report, tabularClosed = false }: PreparedDoc
           metadata.width && metadata.height ? t("{0}×{1}px", metadata.width, metadata.height) : "",
         ].filter(Boolean).join(" · ");
         return <li key={source.id} className="px-5 py-4 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-2"><p className="min-w-0 break-all text-sm font-medium"><bdi dir="auto">{source.name}</bdi></p><span className="text-xs text-muted-foreground">{t(source.category)} · {formatFileSize(source.size ?? 0)}</span></div>
+          <div className="flex flex-wrap items-start justify-between gap-2"><p className="min-w-0 break-all text-sm font-medium"><bdi dir="auto">{source.name}</bdi>{duplicateName ? <span className="ms-1.5 font-mono text-[11px] text-muted-foreground">({source.id}{source.sha256 ? ` · ${source.sha256.slice(0, 8)}` : ""})</span> : null}</p><span className="text-xs text-muted-foreground">{t(source.category)} · {formatFileSize(source.size ?? 0)}</span></div>
           <p className={`mt-1 text-xs leading-5 ${statusTone}`}>{t(readingStatus.label)}</p>
           {detailsText ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{detailsText}</p> : null}
           {warnings.length > 0 && <ul className="mt-2 list-disc space-y-1 ps-4 text-xs leading-6 text-amber-800 dark:text-amber-300" aria-label={t("Okuma notları")}>{warnings.map((warning, index) => <li key={index}>{t(warning)}</li>)}</ul>}

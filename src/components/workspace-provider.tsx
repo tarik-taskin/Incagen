@@ -273,7 +273,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     selection.dismissAcceptance();
     try {
       const services = getServices();
-      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[] }>(services.functions, "createAnalysis");
+      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[] }>(services.functions, "createAnalysis");
       const { data } = await create(parsed.data);
       if (!isSameSession()) return;
       if (cancelled.current) throw new Error("Yükleme iptal edildi.");
@@ -299,19 +299,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return { id: createdId, ready };
       }
+      const uploadedSet = new Set(data.uploadedKeys ?? []);
       const total = selection.files.reduce((n, f) => n + f.file.size, 0);
       let completed = 0;
       for (const [i, item] of selection.files.entries()) {
         if (!isSameSession()) return;
         if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+        const key = `file-${i}`;
+        if (uploadedSet.has(key)) {
+          completed += item.file.size;
+          setProgress(Math.round(completed / total * 100));
+          continue;
+        }
         setPhase("uploading");
         setUploadingFile({ name: item.file.name, index: i + 1, total: selection.files.length });
         await new Promise<void>((resolve, reject) => {
           const upload = uploadBytesResumable(ref(services.storage, data.paths[i]), item.file, { contentType: item.file.type || "application/octet-stream" });
           task.current = upload;
           upload.on("state_changed", snapshot => {
-            if (isSameSession()) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
-          }, reject, resolve);
+            if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
+          }, reject, () => {
+            if (cancelled.current || !isSameSession()) reject(Object.assign(new Error("Yükleme iptal edildi."), { code: "storage/canceled" }));
+            else resolve();
+          });
         });
         completed += item.file.size;
       }
@@ -356,6 +366,131 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     }
   }
+  // Kesintiye uğrayan bir yüklemeyi sunucu manifesti ve mevcut dosyaları koruyarak yalnız eksik dosyalar için sürdürür.
+  async function resumeUpload({
+    analysisId,
+    title,
+    business,
+    objective,
+    manifest,
+    filesByKey,
+  }: {
+    analysisId: string;
+    title: string;
+    business: string;
+    objective: string;
+    manifest: Record<string, { name: string; size: number; contentType: string }>;
+    filesByKey: Record<string, File>;
+  }) {
+    if (lock.current) return;
+    setError("");
+    setOutcome(null);
+    const entries = Object.entries(manifest).sort(([a], [b]) => Number(a.replace("file-", "")) - Number(b.replace("file-", "")));
+    const parsed = createSchema.safeParse({
+      requestId: analysisId,
+      title,
+      business,
+      objective,
+      files: entries.map(([, entry]) => entry),
+    });
+    if (!parsed.success) {
+      setError("Kayıtlı yükleme manifesti doğrulanamadı.");
+      return;
+    }
+
+    const expectedUid = getServices().auth.currentUser?.uid;
+    const isSameSession = () => active.current && getServices().auth.currentUser?.uid === expectedUid;
+    if (!expectedUid) {
+      setError("Kullanıcı oturumu bulunamadı.");
+      return;
+    }
+
+    const submittedSeq = (jobSeqRef.current += 1);
+    setPendingJob(null);
+    lock.current = true;
+    cancelled.current = false;
+    setActiveId(analysisId);
+    setPhase("creating");
+    setUploadingFile(null);
+    setProgress(0);
+    try {
+      const services = getServices();
+      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[] }>(services.functions, "createAnalysis");
+      const { data } = await create(parsed.data);
+      if (!isSameSession()) return;
+      if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+
+      const uploadedSet = new Set(data.uploadedKeys ?? []);
+      const missingEntries = entries.filter(([key]) => !uploadedSet.has(key));
+      for (const [key, entry] of missingEntries) {
+        const candidate = filesByKey[key];
+        if (!candidate) {
+          throw new Error(`${entry.name}: Eksik dosya henüz seçilmedi.`);
+        }
+        const candidateType = candidate.type || "application/octet-stream";
+        if (candidate.name !== entry.name || candidate.size !== entry.size || candidateType !== entry.contentType) {
+          throw new Error(`${entry.name}: Seçilen dosya boyutu veya türü orijinal manifest ile eşleşmiyor.`);
+        }
+      }
+
+      const total = entries.reduce((sum, [, entry]) => sum + entry.size, 0);
+      let completed = entries.reduce((sum, [key, entry]) => sum + (uploadedSet.has(key) ? entry.size : 0), 0);
+      let uploadedBytes = 0;
+      if (total > 0) setProgress(Math.round((completed / total) * 100));
+
+      for (const [idx, [key, entry]] of entries.entries()) {
+        if (!isSameSession()) return;
+        if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+        if (uploadedSet.has(key)) continue;
+        const file = filesByKey[key];
+        setPhase("uploading");
+        setUploadingFile({ name: entry.name, index: idx + 1, total: entries.length });
+        await new Promise<void>((resolve, reject) => {
+          const upload = uploadBytesResumable(ref(services.storage, data.paths[idx]), file, { contentType: entry.contentType });
+          task.current = upload;
+          upload.on("state_changed", snapshot => {
+            if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
+          }, reject, () => {
+            if (cancelled.current || !isSameSession()) reject(Object.assign(new Error("Yükleme iptal edildi."), { code: "storage/canceled" }));
+            else resolve();
+          });
+        });
+        completed += entry.size;
+        uploadedBytes += entry.size;
+      }
+
+      task.current = null;
+      if (!isSameSession()) return;
+      if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+      setPhase("preparing");
+      setUploadingFile(null);
+      const result = await httpsCallable<{ id: string }, { needsReview?: boolean; ready: boolean }>(services.functions, "prepareAnalysis", { timeout: 310_000 })({ id: analysisId });
+      if (!isSameSession()) return;
+      if (result.data.ready === true) {
+        setOutcome({ kind: "ready", id: analysisId });
+        return { id: analysisId, ready: true, skippedKeys: [...uploadedSet], uploadedBytes };
+      }
+      if (result.data.needsReview === true) {
+        setOutcome({ kind: "review", id: analysisId });
+        return { id: analysisId, ready: false, skippedKeys: [...uploadedSet], uploadedBytes };
+      }
+      setOutcome({ kind: "processing", id: analysisId });
+      setPendingJob({ id: analysisId, seq: submittedSeq });
+      return { id: analysisId, ready: false, skippedKeys: [...uploadedSet], uploadedBytes };
+    } catch (e) {
+      if (!isSameSession()) return;
+      const message = cancelled.current ? "Yükleme iptal edildi; dosyalarınız korundu." : userError(e);
+      setError(message);
+      setOutcome({ kind: cancelled.current ? "cancelled" : "failed", id: analysisId, message });
+    } finally {
+      task.current = null;
+      lock.current = false;
+      if (active.current) {
+        setPhase("idle");
+        setUploadingFile(null);
+      }
+    }
+  }
   // Yalnız onaylanan kaydın aynı taslak örneği ve imzası hâlâ eşleşiyorsa bir kez temizler; işletme ve yeni seçilen taslaklar korunur.
   function completeDraft(analysisId: string) {
     if (!analysisId) return;
@@ -366,5 +501,5 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
   function cancel() { cancelled.current = true; task.current?.cancel(); }
   const ownedDraftAnalysisId = selection.files.length > 0 ? draftAnalysisId : "";
-  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, resumeUpload, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
 }
