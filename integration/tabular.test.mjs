@@ -1016,3 +1016,51 @@ test("351 eşit vadeli beta kaydı, ortak kimlik, eşzamanlı imleç ve işarets
     await futureRef.delete().catch(() => {});
   }
 });
+
+test("061-062, 070: getAnalysisTables auditSelection 6. satırdaki hatayı kotasız ve model çağrısız bulur", { timeout: 120000 }, async () => {
+  if (!getApps().length) initializeAdmin({ projectId: "demo-incagen", storageBucket: "demo-incagen.appspot.com" });
+  const own = await client();
+  const db = getFirestore();
+  const body = Buffer.from("Kanal,Tutar\nWeb,100\nWeb,200\nStore,300\nStore,400\nDealer,500\nDealer,BOZUK\n", "utf8");
+  let id = "";
+  try {
+    const { data } = await own.call("createAnalysis", {
+      requestId: crypto.randomUUID(),
+      title: "Tam tablo denetim testi",
+      business: "Sentetik",
+      objective: "İlk 5 doğru 6. hatalı satırı kotasız denetle.",
+      files: [{ name: "six-rows.csv", size: body.length, contentType: "text/csv" }],
+    });
+    id = data.id;
+    await uploadBytes(ref(own.storage, data.paths[0]), body, { contentType: "text/csv" });
+    await own.call("prepareAnalysis", { id });
+
+    const { data: auditRes } = await own.call("getAnalysisTables", {
+      id,
+      auditSelection: {
+        sourceId: "file-0",
+        sheet: null,
+        valueColumn: 1,
+        groupColumn: 0,
+        aggregation: "sum",
+        numberFormat: "tr",
+        unit: "TRY",
+      },
+    });
+    assert.equal(auditRes.audit.mode, "full");
+    assert.equal(auditRes.audit.totalRows, 6);
+    assert.equal(auditRes.audit.scannedRows, 6);
+    assert.equal(auditRes.audit.unscannedRows, 0);
+    assert.equal(auditRes.audit.invalidMeasureCount, 1);
+    assert.equal(auditRes.audit.firstErrorRow, 7);
+    assert.equal(auditRes.audit.uniqueGroupCount, 3);
+    assert.equal(JSON.stringify(auditRes.audit).includes("BOZUK"), false);
+
+    // 070: Hiçbir AI işi veya ücretli kota rezervasyonu oluşturulmaz.
+    const record = (await db.doc(`users/${own.auth.currentUser.uid}/analyses/${id}`).get()).data();
+    assert.equal(record.ai, undefined);
+  } finally {
+    if (id) await own.call("deleteAnalysis", { id }).catch(() => {});
+    await deleteApp(own.app);
+  }
+});

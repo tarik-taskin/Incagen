@@ -10,7 +10,7 @@ import { aiResultSchema, validateAiResult, type AiResult } from "./result-contra
 import { PARSING_LIMITS, type ParsedDocument, type Report } from "../contracts";
 import { decodeUtf8, hasCellValue, normalizeColumns } from "../parsing/common";
 import { detectCsvDelimiter, isBlankDelimitedRecord, MAX_DELIMITED_RECORD_SIZE } from "../parsing/delimited";
-import { AI_JOB_LIMITS, resultLocaleSchema, workerResultSchema, type AiJob, type AnalysisAccess, type AnalysisTable, type ResultLocale, type TableSelection, type WorkerResult } from "./tabular-contract";
+import { AI_JOB_LIMITS, resultLocaleSchema, tableAuditSelectionSchema, workerResultSchema, type AiJob, type AnalysisAccess, type AnalysisTable, type FullTableAuditIssue, type FullTableAuditResult, type ResultLocale, type TableAuditSelection, type TableSelection, type WorkerResult } from "./tabular-contract";
 import { tabularAnalysisAccess } from "./tabular-rollout";
 
 // Tekilleştirme anahtarı kaynak/ayar/dile bağlıdır; aynı istek yeni ücretli çağrı başlatmaz.
@@ -18,7 +18,9 @@ export function analysisFingerprint(sourceHash: string, sourceId: string, select
   return createHash("sha256").update(JSON.stringify([sourceHash, sourceId, selection.sheet, selection.valueColumn, selection.groupColumn, selection.aggregation, selection.numberFormat, selection.unit, locale])).digest("hex");
 }
 
-const idRequest = z.object({ id: z.string().uuid() }).strict();
+const idRequest = z.object({ id: z.string().uuid(), auditSelection: tableAuditSelectionSchema.optional() }).strict();
+const FULL_AUDIT_ISSUE_LIMIT = 50;
+const FULL_AUDIT_MAX_MS = 5_000;
 const SAMPLE_ROW_LIMIT = 5;
 const SAMPLE_CELL_MAX_LENGTH = 120;
 const SAMPLE_CELL_MAX_BYTES = 180;
@@ -321,12 +323,185 @@ async function verifiedRawCsv(uid: string, id: string, source: Report["sources"]
   }
 }
 
-// Katalog yalnız başlık/konum/adet ve bütçeye sığan en fazla 5 örnek satır döndürür; model veya Python çağrısı başlatmaz.
+// Sayı hücresini seçilen biçimde (plain, tr, en) sıkı doğrular; belirsiz çift biçimli sayıyı işaretler.
+function inspectNumericCell(raw: string, format: TableSelection["numberFormat"]): { status: "ok" | "invalid" | "format-mismatch" | "ambiguous"; decimals: number; interpretations?: { tr: string; en: string } } {
+  const value = raw.trim().replace(/\s+/g, "");
+  const isPlain = /^-?\d+(?:\.\d+)?$/.test(value);
+  const isTr = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/.test(value);
+  const isEn = /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(value);
+  const ambiguousThousand = /^-?\d{1,3}\.\d{3}$/.test(value) || /^-?\d{1,3},\d{3}$/.test(value);
+  if (ambiguousThousand && format !== "plain") {
+    const asDotDecimal = value.replace(",", ".");
+    const asThousands = value.replace(/[.,]/g, "");
+    return {
+      status: "ambiguous",
+      decimals: 0,
+      interpretations: value.includes(".")
+        ? { tr: asThousands, en: asDotDecimal }
+        : { tr: asDotDecimal, en: asThousands },
+    };
+  }
+  const ok = format === "plain" ? isPlain : format === "tr" ? isTr : isEn;
+  if (!ok) {
+    if (isPlain || isTr || isEn) return { status: "format-mismatch", decimals: 0 };
+    return { status: "invalid", decimals: 0 };
+  }
+  const decSep = format === "tr" ? "," : ".";
+  const decIdx = value.indexOf(decSep);
+  return { status: "ok", decimals: decIdx >= 0 ? value.length - decIdx - 1 : 0 };
+}
+
+// 061-070: Hazırlanmış tablonun tamamını ücretli çağrı ve kota tüketimi olmadan sınırlı bütçeyle denetler.
+export function auditPreparedTable(
+  doc: ParsedDocument,
+  selection: TableAuditSelection,
+  preparationAttempt: string,
+  options: { maxRows?: number; maxMs?: number; rowNumbers?: number[]; rowNumbering?: "file-line" | "record" } = {},
+): FullTableAuditResult {
+  const maxRows = options.maxRows ?? ANALYSIS_ROW_LIMIT;
+  const maxMs = options.maxMs ?? FULL_AUDIT_MAX_MS;
+  const startMs = Date.now();
+  const isCurrency = selection.unit === "TRY" || selection.unit === "USD" || selection.unit === "EUR";
+  const allRows: { values: (string | number | boolean | null)[]; physicalRow: number }[] = [];
+  const rowNumbering = options.rowNumbering ?? (doc.extension === "xlsx" && doc.chunks.every(c => !c.table || c.locator.rowStart !== undefined) ? "file-line" : "record");
+  let recordIdx = 0;
+  for (const chunk of doc.chunks) {
+    if (!chunk.table) continue;
+    if ((chunk.locator.sheet ?? null) !== selection.sheet) continue;
+    for (let offset = 0; offset < chunk.table.rows.length; offset += 1) {
+      const row = chunk.table.rows[offset];
+      recordIdx += 1;
+      const physicalRow = options.rowNumbers?.[recordIdx - 1]
+        ?? (rowNumbering === "file-line" && typeof chunk.locator.rowStart === "number" ? chunk.locator.rowStart + offset : recordIdx);
+      allRows.push({ values: row, physicalRow });
+    }
+  }
+  const totalRows = allRows.length;
+  const groups = new Set<string>();
+  const issues: FullTableAuditIssue[] = [];
+  let scannedRows = 0;
+  let invalidMeasureCount = 0;
+  let blankMeasureCount = 0;
+  let formatMismatchCount = 0;
+  let precisionErrorCount = 0;
+  let blankGroupCount = 0;
+  let ambiguousFormatCount = 0;
+  let truncatedIssues = 0;
+  let firstErrorRow: number | null = null;
+
+  const pushIssue = (issue: FullTableAuditIssue, isError: boolean) => {
+    if (isError && firstErrorRow === null) firstErrorRow = issue.row;
+    if (issues.length < FULL_AUDIT_ISSUE_LIMIT) issues.push(issue);
+    else truncatedIssues += 1;
+  };
+
+  for (const item of allRows) {
+    if (scannedRows >= maxRows || (scannedRows > 0 && scannedRows % 250 === 0 && Date.now() - startMs >= maxMs)) break;
+    scannedRows += 1;
+    if (!item.values.some(hasCellValue)) continue;
+
+    if (selection.aggregation !== "count" && selection.valueColumn !== null) {
+      const cell = item.values[selection.valueColumn];
+      if (!hasCellValue(cell)) {
+        blankMeasureCount += 1;
+        pushIssue({ row: item.physicalRow, code: "blank-measure", sheet: selection.sheet, rowNumbering }, true);
+      } else {
+        const numeric = inspectNumericCell(String(cell), selection.numberFormat);
+        if (numeric.status === "ambiguous") {
+          ambiguousFormatCount += 1;
+          pushIssue({
+            row: item.physicalRow,
+            code: "ambiguous-format",
+            sheet: selection.sheet,
+            rowNumbering,
+            interpretations: numeric.interpretations,
+          }, false);
+        } else if (numeric.status === "format-mismatch") {
+          formatMismatchCount += 1;
+          pushIssue({ row: item.physicalRow, code: "format-mismatch", sheet: selection.sheet, rowNumbering }, true);
+        } else if (numeric.status === "invalid") {
+          invalidMeasureCount += 1;
+          pushIssue({ row: item.physicalRow, code: "invalid-measure", sheet: selection.sheet, rowNumbering }, true);
+        } else if (isCurrency && numeric.decimals > 2) {
+          precisionErrorCount += 1;
+          pushIssue({ row: item.physicalRow, code: "precision-error", sheet: selection.sheet, rowNumbering }, true);
+        }
+      }
+    }
+
+    if (selection.groupColumn !== null) {
+      const groupCell = item.values[selection.groupColumn];
+      if (!hasCellValue(groupCell)) {
+        blankGroupCount += 1;
+        pushIssue({ row: item.physicalRow, code: "blank-group", sheet: selection.sheet, rowNumbering }, true);
+      } else {
+        groups.add(String(groupCell).trim());
+      }
+    }
+  }
+
+  return {
+    mode: "full",
+    preparationAttempt,
+    sourceId: selection.sourceId,
+    sheet: selection.sheet,
+    totalRows,
+    scannedRows,
+    unscannedRows: Math.max(0, totalRows - scannedRows),
+    invalidMeasureCount,
+    blankMeasureCount,
+    formatMismatchCount,
+    precisionErrorCount,
+    blankGroupCount,
+    uniqueGroupCount: groups.size,
+    ambiguousFormatCount,
+    firstErrorRow,
+    issues,
+    truncatedIssues,
+  };
+}
+
+// Katalog yalnız başlık/konum/adet ve bütçeye sığan en fazla 5 örnek satır döndürür; auditSelection verildiğinde kotasız tam tablo denetimi yapar.
 export const getAnalysisTables = onCall({ region: "europe-west1", timeoutSeconds: 60, memory: "512MiB", maxInstances: 2, concurrency: 4 }, async request => {
   const parsed = idRequest.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Geçersiz analiz kimliği.");
   const { data } = await preparedAnalysis(request.auth?.uid, parsed.data.id);
   try {
+    if (parsed.data.auditSelection) {
+      const auditSel = parsed.data.auditSelection;
+      const source = (data.report.sources as Report["sources"]).find(item => item.id === auditSel.sourceId);
+      if (!source) throw new HttpsError("not-found", "Kaynak tablo bulunamadı.");
+      const doc = await preparedDocument(request.auth!.uid, parsed.data.id, data.artifactAttempt, source);
+      let rowNumbers: number[] | undefined;
+      let rowNumbering: "file-line" | "record" = "record";
+      if (/\.csv$/i.test(source.name)) {
+        const raw = await verifiedRawCsv(request.auth!.uid, parsed.data.id, source);
+        if (raw) {
+          const text = decodeUtf8(raw);
+          const delimiter = detectCsvDelimiter(text);
+          const parsedLines: number[] = [];
+          parse(text, {
+            bom: true,
+            delimiter,
+            raw: true,
+            relax_column_count: true,
+            max_record_size: MAX_DELIMITED_RECORD_SIZE,
+            info: true,
+            on_record(val: unknown) {
+              const { record, raw: rawRec, info } = val as { record: string[]; raw: string; info: { lines: number } };
+              if (isBlankDelimitedRecord(record, rawRec)) return null;
+              parsedLines.push(info.lines);
+              return record;
+            },
+          });
+          if (parsedLines.length > 1) {
+            rowNumbers = parsedLines.slice(1);
+            rowNumbering = "file-line";
+          }
+        }
+      }
+      return { audit: auditPreparedTable(doc, auditSel, data.artifactAttempt ?? "", { rowNumbers, rowNumbering }) };
+    }
     const tables = await buildAnalysisTables(
       data.report.sources,
       source => preparedDocument(request.auth!.uid, parsed.data.id, data.artifactAttempt, source),

@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode 
 import { httpsCallable } from "firebase/functions";
 import { ArrowRight, Check, Database, Eye, Layers, LoaderCircle, PieChart, RotateCcw, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
 import type { Analysis } from "../../../functions/src/contracts";
-import type { AiJob, AnalysisAccess, AnalysisFailure, AnalysisLimit, AnalysisTable, TableSelection } from "../../../functions/src/analysis/tabular-contract";
+import type { AiJob, AnalysisAccess, AnalysisFailure, AnalysisLimit, AnalysisTable, FullTableAuditResult, TableSelection } from "../../../functions/src/analysis/tabular-contract";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import { getLocale, localeTag, t, useLocale } from "../../i18n/runtime";
 import { getServices } from "../../lib/firebase";
@@ -14,6 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
 import { auditTableSample, inspectTableSample } from "./tabular-sample";
+import { createAuditFixListCsv, diffAuditFixLists, groupAuditFixIssues, type AuditFixIssue } from "./audit-fix-list";
+import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
   classifyResultLoadError,
@@ -311,6 +313,13 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
   const [refresh, setRefresh] = useState(0);
   const [chunkRetry, setChunkRetry] = useState(0);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [fullAudit, setFullAudit] = useState<FullTableAuditResult | null>(null);
+  const [fullAuditKey, setFullAuditKey] = useState("");
+  const [fullAuditPending, setFullAuditPending] = useState(false);
+  const [fullAuditError, setFullAuditError] = useState("");
+  const [auditBlankOnly, setAuditBlankOnly] = useState(false);
+  const [prevAuditIssues, setPrevAuditIssues] = useState<AuditFixIssue[] | null>(null);
+  const fullAuditInFlightRef = useRef<string>("");
   const [artifactState, setArtifactState] = useState<{
     mode: "normal" | "recovered";
     uid: string;
@@ -507,6 +516,59 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     if (activeServerField === field) return { invalid: true, describedBy: "ai-job-status" };
     return { invalid: false, describedBy: undefined };
   };
+
+  const currentAuditKey = selected
+    ? JSON.stringify([analysis.id, preparationAttempt, selected.sourceId, selected.sheet, normalizedSelection.valueColumn, normalizedSelection.groupColumn, normalizedSelection.aggregation, normalizedSelection.numberFormat, normalizedSelection.unit])
+    : "";
+  const activeFullAudit = fullAudit && fullAuditKey === currentAuditKey && fullAudit.preparationAttempt === preparationAttempt
+    ? fullAudit
+    : null;
+
+  // 062, 068: Kotasız tam tablo denetimini aynı istek anahtarı için tekilleştirerek çalıştırır.
+  async function runFullTableAudit() {
+    if (!selected || !currentAuditKey || fullAuditInFlightRef.current === currentAuditKey) return;
+    setAuditOpen(true);
+    setFullAuditPending(true);
+    setFullAuditError("");
+    fullAuditInFlightRef.current = currentAuditKey;
+    const reqKey = currentAuditKey;
+    const previous = fullAudit && fullAudit.sourceId === selected.sourceId && fullAudit.sheet === selected.sheet
+      ? fullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet }))
+      : prevAuditIssues;
+    try {
+      const response = await httpsCallable<{ id: string; auditSelection: Record<string, unknown> }, { audit?: FullTableAuditResult }>(
+        getServices().functions,
+        "getAnalysisTables",
+      )({
+        id: analysis.id,
+        auditSelection: {
+          sourceId: selected.sourceId,
+          sheet: selected.sheet,
+          valueColumn: normalizedSelection.valueColumn,
+          groupColumn: normalizedSelection.groupColumn,
+          aggregation: normalizedSelection.aggregation,
+          numberFormat: normalizedSelection.numberFormat,
+          unit: normalizedSelection.unit,
+        },
+      });
+      if (!lifetime.current.active || fullAuditInFlightRef.current !== reqKey) return;
+      if (response.data?.audit) {
+        if (fullAudit && fullAudit.preparationAttempt !== response.data.audit.preparationAttempt) {
+          setPrevAuditIssues(fullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet })));
+        } else if (previous) {
+          setPrevAuditIssues(previous);
+        }
+        setFullAudit(response.data.audit);
+        setFullAuditKey(reqKey);
+      }
+    } catch (failure) {
+      if (!lifetime.current.active) return;
+      setFullAuditError(userError(failure));
+    } finally {
+      if (fullAuditInFlightRef.current === reqKey) fullAuditInFlightRef.current = "";
+      if (lifetime.current.active) setFullAuditPending(false);
+    }
+  }
 
   // Kullanıcının açık seçimi gönderilir; başlık, kaynak yolu, metrik veya prompt istemciden üretilmez.
   async function start() {
@@ -774,13 +836,24 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       {selected && valid && <SampleIssues table={selected} selection={normalizedSelection} />}
       {selected && (selected.sampleRows?.length ?? 0) > 0 && (() => {
         const audit = auditOpen ? auditTableSample(selected, normalizedSelection) : null;
+        const fixIssues: AuditFixIssue[] = activeFullAudit
+          ? activeFullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet }))
+          : [];
+        const fixGroups = activeFullAudit ? groupAuditFixIssues(fixIssues, auditBlankOnly) : [];
+        const fixDiff = activeFullAudit && prevAuditIssues ? diffAuditFixLists(prevAuditIssues, fixIssues) : null;
         return (
-          <div className="mt-4">
-            <Button type="button" variant="outline" size="sm" onClick={() => setAuditOpen(v => !v)}>
-              {t("Tabloyu kontrol et")}
-            </Button>
-            {audit && (
-              <div role="status" className="mt-3 rounded-xl border border-border bg-muted/40 p-3 text-xs leading-6">
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setAuditOpen(v => !v)}>
+                {t("Örnek kontrolü")}
+              </Button>
+              <Button type="button" variant="outline" size="sm" disabled={fullAuditPending} onClick={() => { void runFullTableAudit(); }}>
+                {fullAuditPending ? t("Denetleniyor…") : t("Tabloyu tam kontrol et")}
+              </Button>
+            </div>
+            {fullAuditError && <p role="alert" className="text-xs text-destructive">{fullAuditError}</p>}
+            {audit && !activeFullAudit && (
+              <div role="status" className="rounded-xl border border-border bg-muted/40 p-3 text-xs leading-6">
                 <p className="font-medium text-foreground">
                   {t("Örnek kontrolü: {0} / {1} satır incelendi", audit.checkedRows, audit.totalRows)}
                   {audit.emptyMeasureCount > 0 ? ` · ${t("Boş ölçüm: {0}", audit.emptyMeasureCount)}` : ""}
@@ -794,6 +867,67 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                     {t("Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).", item.row, item.raw, item.trValue, item.enValue)}
                   </p>
                 ))}
+              </div>
+            )}
+            {activeFullAudit && (
+              <div role="status" data-testid="full-table-audit" className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs leading-6">
+                <p className="font-medium text-foreground">
+                  {t("Tam tablo denetimi: {0} / {1} satır incelendi", activeFullAudit.scannedRows, activeFullAudit.totalRows)}
+                  {activeFullAudit.unscannedRows > 0 ? ` · ${t("Taranmayan: {0}", activeFullAudit.unscannedRows)}` : ""}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  {t("Geçersiz ölçüm: {0}", activeFullAudit.invalidMeasureCount)}
+                  {` · ${t("Boş ölçüm: {0}", activeFullAudit.blankMeasureCount)}`}
+                  {` · ${t("Biçim hatası: {0}", activeFullAudit.formatMismatchCount)}`}
+                  {` · ${t("Benzersiz grup: {0}", activeFullAudit.uniqueGroupCount)}`}
+                  {activeFullAudit.firstErrorRow !== null ? ` · ${t("İlk hata satırı: {0}", activeFullAudit.firstErrorRow)}` : ""}
+                </p>
+                {fixDiff && (
+                  <p className="mt-1 text-emerald-800 dark:text-emerald-300">
+                    {t("Önceki denetime göre: {0} çözüldü, {1} açık, {2} yeni.", fixDiff.resolvedCount, fixDiff.openCount, fixDiff.newCount)}
+                  </p>
+                )}
+                {activeFullAudit.issues.filter(item => item.code === "ambiguous-format" && item.interpretations).slice(0, 3).map((item, idx) => (
+                  <p key={`ambig-${item.row}-${idx}`} className="mt-1 text-amber-800 dark:text-amber-200">
+                    {t("Satır {0}: iki farklı biçimde okunabilir ({1} / {2}).", item.row, item.interpretations!.tr, item.interpretations!.en)}
+                  </p>
+                ))}
+                {fixIssues.length > 0 && (
+                  <div className="mt-2 border-t border-border/60 pt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px]">
+                        <input type="checkbox" checked={auditBlankOnly} onChange={e => setAuditBlankOnly(e.target.checked)} />
+                        <span>{t("Yalnız boş ölçümleri göster")}</span>
+                      </label>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-[11px]"
+                        onClick={() => downloadBlob(new Blob([createAuditFixListCsv(fixIssues)], { type: "text/csv;charset=utf-8" }), "incagen-audit-fix-list.csv")}
+                      >
+                        {t("Düzeltme listesini indir (.csv)")}
+                      </Button>
+                    </div>
+                    <ul className="mt-2 space-y-1 text-[11px]">
+                      {fixGroups.map(group => (
+                        <li key={group.code} className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-foreground">{group.code} ({group.count})</span>
+                          <span className="text-muted-foreground">{t("Örnek satırlar:")} {group.sampleRows.join(", ")}</span>
+                          {group.code === "blank-group" && (
+                            <button
+                              type="button"
+                              className="underline hover:text-primary"
+                              onClick={() => document.getElementById("ai-group")?.focus()}
+                            >
+                              {t("Gruplama seçimine git")}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
           </div>

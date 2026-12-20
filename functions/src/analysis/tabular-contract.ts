@@ -50,6 +50,49 @@ export interface AnalysisTable {
   sampleRowNumbering?: SampleRowNumbering;
   unavailableReason?: TableUnavailableReason;
 }
+export type FullTableAuditIssueCode =
+  | "blank-measure"
+  | "invalid-measure"
+  | "format-mismatch"
+  | "precision-error"
+  | "blank-group"
+  | "ambiguous-format";
+export interface FullTableAuditIssue {
+  row: number;
+  code: FullTableAuditIssueCode;
+  sheet: string | null;
+  rowNumbering: SampleRowNumbering;
+  interpretations?: { tr: string; en: string };
+}
+export interface FullTableAuditResult {
+  mode: "full";
+  preparationAttempt: string;
+  sourceId: string;
+  sheet: string | null;
+  totalRows: number;
+  scannedRows: number;
+  unscannedRows: number;
+  invalidMeasureCount: number;
+  blankMeasureCount: number;
+  formatMismatchCount: number;
+  precisionErrorCount: number;
+  blankGroupCount: number;
+  uniqueGroupCount: number;
+  ambiguousFormatCount: number;
+  firstErrorRow: number | null;
+  issues: FullTableAuditIssue[];
+  truncatedIssues: number;
+}
+export const tableAuditSelectionSchema = z.object({
+  sourceId: z.string().regex(/^file-\d+$/),
+  sheet: z.string().trim().min(1).max(200).nullable(),
+  valueColumn: z.number().int().min(0).max(199).nullable(),
+  groupColumn: z.number().int().min(0).max(199).nullable(),
+  aggregation: z.enum(["sum", "mean", "count"]),
+  numberFormat: z.enum(["plain", "tr", "en"]),
+  unit: z.enum(["number", "count", "TRY", "USD", "EUR", "percent"]),
+}).strict();
+export type TableAuditSelection = z.infer<typeof tableAuditSelectionSchema>;
 export type AnalysisAccess = "available" | "closed" | "invite-required";
 
 export type AnalysisFailure =

@@ -18,7 +18,9 @@ export interface AuditFixDiff {
 
 // Tam tablo denetimindeki hataları türlerine göre gruplar; kişisel hücre metni tutmaz.
 export function groupAuditFixIssues(issues: readonly AuditFixIssue[], blankOnly = false): AuditFixGroup[] {
-  const filtered = blankOnly ? issues.filter(item => item.code === "measure" || item.code === "empty") : issues;
+  const filtered = blankOnly
+    ? issues.filter(item => item.code === "measure" || item.code === "empty" || item.code === "blank-measure")
+    : issues;
   const map = new Map<string, number[]>();
   for (const item of filtered) {
     const list = map.get(item.code) ?? [];
