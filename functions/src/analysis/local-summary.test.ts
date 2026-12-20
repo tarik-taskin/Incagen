@@ -5,6 +5,7 @@ import {
   assertEmulatorLocalSummaryEnabled,
   buildLocalGroundedSummaryFromEntries,
   resolveLocalSummarySourceSlice,
+  verifyLocalSummaryProvenance,
   verifySourceHashIntegrity,
 } from "./local-summary";
 
@@ -195,10 +196,14 @@ describe("emulator-only local grounded summary", () => {
     expect(page2Claim?.origin).toBe("ocr");
     expect(page2Claim?.textRange).toEqual({ start: 0, end: "Taranmış Ek Sayfa: 6.200 EUR".length });
 
-    // Çelişki girdileri her iki kaynağı da değer ve konumlarıyla korur.
+    // 077: Çelişki girdileri aynı para birimini destekleyen tüm kaynakları değer ve konumlarıyla korur.
     const currencyConflict = artifact.conflicts.find(c => c.kind === "currency-mismatch");
-    expect(currencyConflict?.entries?.map(e => e.value)).toEqual(["USD", "EUR"]);
-    expect(currencyConflict?.entries?.map(e => e.source.locator.page)).toEqual([1, 2]);
+    expect(currencyConflict?.entries?.map(e => e.value)).toEqual(["USD", "USD", "EUR"]);
+    expect(currencyConflict?.entries?.map(e => [e.source.sourceId, e.source.locator.page])).toEqual([
+      ["file-0", 1],
+      ["file-1", 1],
+      ["file-0", 2],
+    ]);
 
     // Silinen veya manifestten çıkarılan kaynak için dilim okuma reddedilir.
     expect(() => resolveLocalSummarySourceSlice(artifact, undefined, undefined, {
@@ -243,5 +248,37 @@ describe("emulator-only local grounded summary", () => {
     ]);
     expect(artifact.limitations.some(note => /kapsam dışı/i.test(note))).toBe(true);
     expect(artifact.provenance.valid).toBe(true);
+  });
+
+  it("strictly rejects out-of-bounds textRange, wrong origin, and invalid OCR bbox in verifyLocalSummaryProvenance", () => {
+    const doc = makeDoc({
+      chunks: [{ id: "file-0:page-1:text:0001", kind: "text", locator: { page: 1 }, text: "Bulut Geliri: 11.500 USD\nDönem: Ekim 2026" }],
+    });
+    const baseCitation = {
+      sourceId: "file-0",
+      fileName: doc.fileName,
+      sha256: doc.sha256,
+      chunkId: "file-0:page-1:text:0001",
+      locator: { page: 1 },
+      origin: "text-layer" as const,
+      textRange: { start: 0, end: 24 },
+    };
+
+    // Geçerli aralık geçer.
+    expect(verifyLocalSummaryProvenance([{ ...baseCitation, text: "Bulut Geliri: 11.500 USD", sources: [baseCitation] }], [doc]).valid).toBe(true);
+
+    // 071: 901..999, negatif, ters ve kesirli aralıklar reddedilir.
+    for (const badRange of [{ start: 901, end: 999 }, { start: -1, end: 5 }, { start: 10, end: 5 }, { start: 0.5, end: 10 }]) {
+      const bad = { ...baseCitation, textRange: badRange };
+      expect(verifyLocalSummaryProvenance([{ ...bad, text: "Bulut Geliri: 11.500 USD", sources: [bad] }], [doc]).valid).toBe(false);
+    }
+
+    // 073: text-layer parça ocr olarak işaretlenemez.
+    const wrongOrigin = { ...baseCitation, origin: "ocr" as const };
+    expect(verifyLocalSummaryProvenance([{ ...wrongOrigin, text: "Bulut Geliri: 11.500 USD", sources: [wrongOrigin] }], [doc]).valid).toBe(false);
+
+    // 074: Sayfa dışına taşan bbox reddedilir.
+    const badBbox = { ...baseCitation, bbox: { x: 0.8, y: 0.1, width: 0.5, height: 0.1 } };
+    expect(verifyLocalSummaryProvenance([{ ...badBbox, text: "Bulut Geliri: 11.500 USD", sources: [badBbox] }], [doc]).valid).toBe(false);
   });
 });

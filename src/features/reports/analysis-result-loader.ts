@@ -17,15 +17,39 @@ export function userSessionToken(user: object | null | undefined) {
   return created;
 }
 
-// Aynı kullanıcı, oturum, kayıt, deneme ve artefakt parmak izi için tekilleştirme anahtarı üretir.
+// Aynı kullanıcı, oturum, kayıt, hazırlık sürümü, deneme ve artefakt parmak izi için tekilleştirme anahtarı üretir.
 export function analysisResultRequestKey(
   uid: string,
   analysisId: string,
   attemptId?: string,
   artifactSha256?: string,
   sessionToken = "",
+  preparationAttempt = "",
 ) {
-  return JSON.stringify([uid, analysisId, attemptId ?? "", artifactSha256 ?? "", sessionToken]);
+  return JSON.stringify([uid, analysisId, attemptId ?? "", artifactSha256 ?? "", sessionToken, preparationAttempt]);
+}
+
+export interface ExpectedArtifactIdentity {
+  preparationAttempt?: string;
+  attemptId?: string;
+  artifactSha256?: string;
+}
+
+// Normal ve kurtarılan sonuç yanıtlarını kayıt kimliği, hazırlık sürümü, deneme ve artefakt özeti açısından ortak kontrol eder.
+export function verifyArtifactIdentity(
+  meta: AiArtifact["meta"] | undefined,
+  expected: ExpectedArtifactIdentity,
+): boolean {
+  if (expected.preparationAttempt && meta?.preparationAttempt && meta.preparationAttempt !== expected.preparationAttempt) {
+    return false;
+  }
+  if (expected.attemptId && meta?.attemptId && meta.attemptId !== expected.attemptId) {
+    return false;
+  }
+  if (expected.artifactSha256 && meta?.artifactSha256 && meta.artifactSha256 !== expected.artifactSha256) {
+    return false;
+  }
+  return true;
 }
 
 // Aynı rapor parmak izi için eşzamanlı sonuç isteklerini tek çağrıda birleştirir; tamamlanınca önbelleği temizler.

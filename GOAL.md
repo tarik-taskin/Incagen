@@ -7,6 +7,29 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-20 — Furkan / Antigravity: TASK-0038, kabul düzeltmeleri, günlük davetli iş akışları ve yerel analiz yetenekleri (200 görev)
+
+- [x] Sahip: Furkan — **A · 001–010 · Saklama kuyruğu (`TASK-0037/034–039`).** 351 belgeli açlık regresyonu reprodüke edilip `analysis-deletion.ts` içinde Firestore `orderBy("betaExpiresAt", "asc").orderBy(FieldPath.documentId(), "asc")` v2 imleci (`seconds`, `nanoseconds`, `lastDocPath`), eski ms imleci için `startAt`, başa dönüşte kilitlenen belgelerin yeniden taranması ve işlemsel monoton karşılaştırmayla çözüldü (`analysis-deletion.test.ts` `8/8`, `build:functions` ve gerçek Firestore emülatöründe `test:integration` `23/23` geçti; mevcut tek alan `betaExpiresAt` `COLLECTION_GROUP` indeksi ek bileşik indeks olmadan çalıştı).
+- [x] Sahip: Furkan — **B · 011–020 · Yarım yükleme (`TASK-0037/151–165`).** Web Crypto `computeFileSha256` (`file-hash.ts`), `createAnalysis` `checkOnly: true` + `sha256` + `fileChecks` (`verified`/`missing`/`unreadable`/`legacy-unverified`, başlangıçta `missing`), sunucu bayt SHA doğrulaması, `ResumeUploadSection` ve `WorkspaceProvider` kesinti korumaları eklendi (`file-hash.test 2/2`, `workspace-provider.test 16/16`, `i18n/runtime.test 4/4`, emülatör `integration` `24/24`).
+- [x] Sahip: Furkan — **C · 021–030 · Tek belgeyi değiştir (`TASK-0037/061–075`).** `storage.rules` içinde `review` durumunda `file-[0-4].replacement-<token>` izni, `prepareAnalysis` `replaceSource` atomik swap + `priorReview.artifactAttempt` üzerinden sağlam türevleri yeniden kullanma (`reusedCount: 2, parsedCount: 1`), `AnalysisPage` satır bazlı `"Dosyayı değiştir"` + boyut/uzantı/iptal koruması ve 5 dil desteği tamamlandı (`analysis-page.lifecycle.test 21/21`, emülatör `integration` `24/24`).
+- [x] Sahip: Furkan — **D · 031–040 · Raporun doğru sürümü (`TASK-0037/046–060, 091–105`).** Ortak `verifyArtifactIdentity` doğrulayıcısı, `preparationAttempt` anahtar ve kapsam koruması, yapay metadata uydurmama, aynı `attemptId` + farklı `artifactSha256` ve eski `preparationAttempt` reddi ile `live-analysis-report.tsx` `isStaleArtifact` genişletmesi tamamlandı (`tabular-session.test 22/22`).
+- [x] Sahip: Furkan — **E · 041–050 · Yayın kanıtı (`TASK-0037/016–030`).** `deploy-closed-functions.mjs` içinde hex `deployId` doğrulaması, en güncel GitHub `Quality` koşusunu seçme (eski yeşil + yeni kırmızı engeli), manifestte açık boolean zorunluluğu, ilk açılışta `--acceptance-evidence` zorunluluğu ve genişletilmiş TOCTOU son okuma kontrolleri eklendi (`deploy-closed-functions.test 7/7`, `test:scripts 145/145`).
+- [x] Sahip: Furkan — **F · 051–060 · Gerçek karma belge sınavı (`TASK-0037/166–180`).** `evaluate-analysis-offline.mjs` varsayılan sentetik doldurması açık `--self-test` kipine taşındı; boş aday/eksik metrik reddi, `-12345` sonlu yanlış metrik reddi, bağımsız kaynak hakemi, `checked=0` → `"not-measured"`, kesin negatif neden kodları ve sonlu+başarılı OS eşlik kapısı eklendi (`evaluate-analysis-offline.test 9/9`).
+- [x] Sahip: Furkan — **G · 061–070 · Dönem hesabı ve gerçek satır (`TASK-0037/136–150`).** `parseScaledDecimal` sayısal XLSX hücrelerinde biçimden bağımsız (`-10..10` ve `100 -> 12.50 = -87.50 / -%87.50`), `"1.234"` metin vs `1.234` sayı ayrımı, boş/geçersiz satır ayrımı (sessiz düşürme yok), 5.000 satır/12 grup sınırı ve grup katkı şelalesi (`contribution`) eklendi (`local-period-comparison.test 4/4`).
+- [x] Sahip: Furkan — **H · 071–080 · Yerel OCR kanıtı (`TASK-0037/076–090, 121–135`).** `verifyLocalSummaryProvenance` sıkı `textRange` tamsayı/sınır + ham dilim, `origin` (`text-layer`/`ocr`) ve `bbox` denetimi kazandı; `detectConflicts` tüm destekleyici kaynakları korudu; `local-summary-markdown.ts` güvenli düz metin kaçışı ve `bbox` korumasını ekledi (`local-summary.test 7/7`).
+- [~] Sahip: Furkan — **I · 081–090 · Analizden önce tabloyu kontrol et (davetli beta).**
+- [ ] Sahip: Furkan — **J · 091–100 · İlk doğru rapor (örnekten kendi dosyasına).**
+- [ ] Sahip: Furkan — **K · 101–110 · Tutarı oluşturan satırlar (kayıtlı rapor).**
+- [ ] Sahip: Furkan — **L · 111–120 · Raporu inceleme ve teslim (davetli beta).**
+- [ ] Sahip: Furkan — **M · 121–130 · Gelecek ay aynı çalışmayı tekrarla (davetli beta).**
+- [ ] Sahip: Furkan — **N · 131–140 · Geçmiş ve saklama (kullanıcının dosyalarını yönetmesi).**
+- [ ] Sahip: Furkan — **O · 141–150 · Fark nereden geldi (yalnız emülatör).**
+- [ ] Sahip: Furkan — **P · 151–160 · Belgedeki tutar tabloyla uyuşuyor mu (yalnız emülatör).**
+- [ ] Sahip: Furkan — **Q · 161–170 · Destek, dil ve erişilebilirlik.**
+- [ ] Sahip: Furkan — **R · 171–180 · Bağımsız ölçüm ve CI.**
+- [ ] Sahip: Furkan — **S · 181–190 · Yük, dayanıklılık ve sürüm kabulü.**
+- [ ] Sahip: Furkan — **T · 191–200 · GitHub ve Netlify finali.**
+
 ### 2026-12-14 — Furkan / Antigravity: TASK-0037, yayın güvenliği, saklama/audit/rapor düzeltmeleri ve ilk ürün/yerel M3-B teslimleri (225 görev)
 
 - [x] Sahip: Furkan — **A · 001–015 · Kanıt ve regresyon tabanı.** Dört ref ve uzak `main`/`furkan` `1a2b7a3ec937ae898d81a663ad963f47c2de7c8b` üzerinde doğrulandı; kullanıcıya ait `.gitignore` ve `.agent/` ayrıldı; Netlify `6b1fa9b6f897479ddc91032a` + 5 davetli Function + saklama Scheduler/indeks + kapalı `checkGemini` (`3a7c812`) + tek davetli ve `2026-12-14` `12/12` Pasifik kotası salt okunur kaydedildi (`.incagen-local/task-0037/baseline-live-audit.json`); `Quality #49241302330` (4/4) ve `OCR Benchmark (Linux) #49241302392` teyit edildi; taban testleri (`339/339` ön yüz, `375/375` Functions, `140/140` betik) ve dört P1/P2 regresyon reprodüksiyonu ile M3-B kontrol örnekleri kaydedildi (`.incagen-local/task-0037/phase-a-baseline.json`).

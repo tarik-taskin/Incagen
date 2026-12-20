@@ -31,7 +31,10 @@ function ReportMarkdownActions({
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
-  const isStaleArtifact = Boolean(artifact.meta?.attemptId && aiAttemptId && artifact.meta.attemptId !== aiAttemptId);
+  const isStaleArtifact = Boolean(
+    (artifact.meta?.attemptId && aiAttemptId && artifact.meta.attemptId !== aiAttemptId)
+    || (artifact.meta?.preparationAttempt && preparationAttempt && artifact.meta.preparationAttempt !== preparationAttempt),
+  );
 
   useEffect(() => {
     mounted.current = true;

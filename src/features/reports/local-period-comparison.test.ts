@@ -97,6 +97,7 @@ describe("deterministic two-period tabular comparison", () => {
         firstValue: 0.1,
         secondValue: 0.2,
         delta: 0.1,
+        contribution: 0.1,
         percentChange: 100,
         firstPhysicalRows: [2],
         secondPhysicalRows: [4],
@@ -107,6 +108,7 @@ describe("deterministic two-period tabular comparison", () => {
         firstValue: 0.2,
         secondValue: null,
         delta: null,
+        contribution: -0.2,
         percentChange: null,
         firstPhysicalRows: [3],
         secondPhysicalRows: [],
@@ -117,6 +119,7 @@ describe("deterministic two-period tabular comparison", () => {
         firstValue: null,
         secondValue: 0.3,
         delta: null,
+        contribution: 0.3,
         percentChange: null,
         firstPhysicalRows: [],
         secondPhysicalRows: [5],
@@ -145,5 +148,57 @@ describe("deterministic two-period tabular comparison", () => {
     expect(missing.first?.total).toBe(100);
     expect(missing.first?.physicalRows).toEqual([2]);
     expect(missing.second).toBeNull();
+  });
+
+  it("treats numeric XLSX cells as format-independent across -10..10, separates text '1.234' vs 1.234, rejects invalid rows, and verifies 100 -> 12.50", () => {
+    // 061: -10..10 taraması — sayısal hücreler tr/en/plain biçiminde aynı kesin değere dönüşür.
+    for (let i = -10; i <= 10; i += 1) {
+      const expected = BigInt(i) * 1_000_000n;
+      expect(parseScaledDecimal(i, "tr")).toBe(expected);
+      expect(parseScaledDecimal(i, "en")).toBe(expected);
+      expect(parseScaledDecimal(i, "plain")).toBe(expected);
+    }
+    expect(parseScaledDecimal(12.5, "tr")).toBe(12_500_000n);
+    expect(parseScaledDecimal(1.234, "tr")).toBe(1_234_000n);
+    expect(parseScaledDecimal("1.234", "tr")).toBe(1_234_000_000n);
+
+    // 070: İki sayfalı XLSX'te 100 -> 12.50 = -87.50 (-%87.50).
+    const drop = comparePeriodTables(
+      makeTable({ sourceId: "file-0", sheet: "Ocak", rows: [{ row: 2, values: ["Web", 100] }] }),
+      { ...baseSelection, sheet: "Ocak", numberFormat: "tr" },
+      makeTable({ sourceId: "file-0", sheet: "Şubat", rows: [{ row: 5, values: ["Web", 12.5] }] }),
+      { ...baseSelection, sheet: "Şubat", numberFormat: "tr" },
+    );
+    expect(drop.status).toBe("comparable");
+    expect(drop.delta).toBe(-87.5);
+    expect(drop.percentChange).toBe(-87.5);
+    expect(drop.groups[0].firstPhysicalRows).toEqual([2]);
+    expect(drop.groups[0].secondPhysicalRows).toEqual([5]);
+
+    // 062 & 063: Hatalı satır sessizce düşürülmez, konumu bildirilir; boş satır invalid sayılmaz.
+    const invalid = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", 100] }, { row: 3, values: ["Web", ""] }, { row: 4, values: ["Web", "bozuk"] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["Web", 50] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(invalid.status).toBe("invalid-data");
+    expect(invalid.invalidRows).toEqual([{ period: "first", rows: [4] }]);
+    expect(invalid.emptyRowCounts?.first).toBe(1);
+
+    // 141: Grup katkı şelalesi toplamı = genel delta (Web +30, Mağaza -50, Bayi +40 = +20).
+    const waterfall = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", 100] }, { row: 3, values: ["Mağaza", 50] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["Web", 130] }, { row: 3, values: ["Bayi", 40] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(waterfall.delta).toBe(20);
+    expect(waterfall.groups.map(g => [g.group, g.contribution])).toEqual([
+      ["Web", 30],
+      ["Mağaza", -50],
+      ["Bayi", 40],
+    ]);
+    expect(waterfall.groups.reduce((s, g) => s + g.contribution, 0)).toBe(waterfall.delta);
   });
 });

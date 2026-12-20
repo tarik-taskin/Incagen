@@ -19,6 +19,7 @@ import {
   classifyResultLoadError,
   loadAnalysisResult,
   userSessionToken,
+  verifyArtifactIdentity,
   type ResultLoadErrorKind,
 } from "./analysis-result-loader";
 
@@ -314,6 +315,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     uid: string;
     analysisId: string;
     sessionToken: string;
+    preparationAttempt: string;
     attemptId: string;
     artifactSha256: string;
     key: string;
@@ -328,16 +330,17 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
   const artifactStateRef = useRef(artifactState);
   const sessionToken = userSessionToken(user);
   const uid = user?.uid ?? "";
-  const currentResultKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken);
+  const preparationAttempt = analysis.artifactAttempt ?? "";
+  const currentResultKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken, preparationAttempt);
   const latestResultKeyRef = useRef(currentResultKey);
-  const latestScopeRef = useRef({ uid, analysisId: analysis.id, sessionToken });
+  const latestScopeRef = useRef({ uid, analysisId: analysis.id, sessionToken, preparationAttempt });
   useEffect(() => {
     tableKeyRef.current = tableKey;
     jobRef.current = job;
     artifactStateRef.current = artifactState;
     latestResultKeyRef.current = currentResultKey;
-    latestScopeRef.current = { uid, analysisId: analysis.id, sessionToken };
-  }, [tableKey, job, artifactState, currentResultKey, uid, analysis.id, sessionToken]);
+    latestScopeRef.current = { uid, analysisId: analysis.id, sessionToken, preparationAttempt };
+  }, [tableKey, job, artifactState, currentResultKey, uid, analysis.id, sessionToken, preparationAttempt]);
   useEffect(() => {
     const current = lifetime.current;
     current.active = true;
@@ -354,18 +357,24 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     && artifactState.sessionToken === sessionToken
     ? artifactState
     : null;
-  const normalArtifact = sameContextArtifact?.mode === "normal" && sameContextArtifact.key === currentResultKey
+  const expectedIdentity = {
+    preparationAttempt: preparationAttempt || undefined,
+    attemptId: job?.attemptId,
+    artifactSha256: job?.artifactSha256,
+  };
+  const normalArtifact = sameContextArtifact?.mode === "normal"
+    && sameContextArtifact.key === currentResultKey
+    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity)
     ? sameContextArtifact.data
     : null;
-  // Toparlanmış içerik yalnız aynı kullanıcı/oturum/kayıt için ve aktif snapshot varsa onun attemptId + artifactSha256 eşliğiyle gösterilir.
+  // Toparlanmış içerik yalnız aynı kullanıcı/oturum/kayıt/hazırlık için ve aktif snapshot varsa onun deneme + SHA eşliğiyle gösterilir.
   const recoveredMatchesReady = Boolean(
     sameContextArtifact?.mode === "recovered"
     && ready
-    && sameContextArtifact.attemptId
-    && sameContextArtifact.attemptId === job?.attemptId
-    && (!job?.artifactSha256 || !sameContextArtifact.artifactSha256 || sameContextArtifact.artifactSha256 === job.artifactSha256),
+    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity),
   );
-  const recoveredArtifact = sameContextArtifact?.mode === "recovered" && (!ready || recoveredMatchesReady)
+  const recoveredArtifact = sameContextArtifact?.mode === "recovered"
+    && (!ready ? (!preparationAttempt || !sameContextArtifact.preparationAttempt || sameContextArtifact.preparationAttempt === preparationAttempt) : recoveredMatchesReady)
     ? sameContextArtifact.data
     : null;
   const artifact = normalArtifact ?? recoveredArtifact;
@@ -423,20 +432,33 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     let active = true;
     // Sonuç verisi gelirken rapor bileşeni parçasını paralel ön-yükleyerek yenileme gecikmesini azaltır; prefetch reddi sessiz yakalanır.
     void loadLiveAnalysisReport().catch(() => undefined);
-    const requestKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken);
+    const requestKey = analysisResultRequestKey(uid, analysis.id, job?.attemptId, job?.artifactSha256, sessionToken, preparationAttempt);
     loadAnalysisResult(
       requestKey,
       () => httpsCallable<{ id: string }, AiArtifact>(getServices().functions, "getAnalysisResult")({ id: analysis.id }).then(response => response.data),
     )
       .then(data => {
         if (!active || requestKey !== latestResultKeyRef.current) return;
+        const currentJob = jobRef.current;
+        const scopeNow = latestScopeRef.current;
+        if (!verifyArtifactIdentity(data.meta, {
+          preparationAttempt: scopeNow.preparationAttempt || undefined,
+          attemptId: currentJob?.attemptId,
+          artifactSha256: currentJob?.artifactSha256,
+        })) {
+          setArtifactState(null);
+          setResultErrorKind("recoverable");
+          setError("Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.");
+          return;
+        }
         setArtifactState({
           mode: "normal",
           uid,
           analysisId: analysis.id,
           sessionToken,
-          attemptId: data.meta?.attemptId ?? job?.attemptId ?? "",
-          artifactSha256: data.meta?.artifactSha256 ?? job?.artifactSha256 ?? "",
+          preparationAttempt: data.meta?.preparationAttempt ?? "",
+          attemptId: data.meta?.attemptId ?? "",
+          artifactSha256: data.meta?.artifactSha256 ?? "",
           key: requestKey,
           data,
         });
@@ -452,7 +474,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       })
       .finally(() => { if (active) lifetime.current.reloading = false; });
     return () => { active = false; };
-  }, [analysis.id, uid, ready, job?.attemptId, job?.artifactSha256, sessionToken, refresh]);
+  }, [analysis.id, uid, ready, job?.attemptId, job?.artifactSha256, sessionToken, preparationAttempt, refresh]);
   const savedTable = tables?.find(table => table.sourceId === job?.sourceId && table.sheet === job?.selection?.sheet);
   const selected = tableKey ? tables?.find(table => tableIdentity(table) === tableKey) : job ? savedTable : tables?.length === 1 ? tables[0] : undefined;
   const tableUnavailable = Boolean(getTableUnavailabilityReason(selected, limits));
@@ -530,7 +552,8 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     const reqUid = uid;
     const reqAnalysisId = analysis.id;
     const reqSession = sessionToken;
-    const recoverKey = analysisResultRequestKey(reqUid, reqAnalysisId, "recovered", String(reqNum), reqSession);
+    const reqPrepAttempt = preparationAttempt;
+    const recoverKey = analysisResultRequestKey(reqUid, reqAnalysisId, "recovered", String(reqNum), reqSession, reqPrepAttempt);
     try {
       const data = await loadAnalysisResult(
         recoverKey,
@@ -538,7 +561,12 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       );
       if (!lifetime.current.active) return;
       const scopeNow = latestScopeRef.current;
-      if (scopeNow.uid !== reqUid || scopeNow.analysisId !== reqAnalysisId || scopeNow.sessionToken !== reqSession) return;
+      if (
+        scopeNow.uid !== reqUid
+        || scopeNow.analysisId !== reqAnalysisId
+        || scopeNow.sessionToken !== reqSession
+        || scopeNow.preparationAttempt !== reqPrepAttempt
+      ) return;
       if (reqNum !== recoveryRequestId.current) return;
 
       const currentState = artifactStateRef.current;
@@ -549,11 +577,15 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
         return;
       }
       const currentJob = jobRef.current;
-      const returnedAttempt = data.meta?.attemptId ?? "";
-      const returnedSha = data.meta?.artifactSha256 ?? "";
-      if (currentJob?.status === "completed") {
-        if (returnedAttempt && currentJob.attemptId && returnedAttempt !== currentJob.attemptId) return;
-        if (returnedSha && currentJob.artifactSha256 && returnedSha !== currentJob.artifactSha256) return;
+      if (!verifyArtifactIdentity(data.meta, {
+        preparationAttempt: scopeNow.preparationAttempt || undefined,
+        attemptId: currentJob?.status === "completed" ? currentJob.attemptId : undefined,
+        artifactSha256: currentJob?.status === "completed" ? currentJob.artifactSha256 : undefined,
+      })) {
+        setArtifactState(null);
+        setResultErrorKind("recoverable");
+        setError("Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.");
+        return;
       }
 
       setArtifactState({
@@ -561,8 +593,9 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
         uid: reqUid,
         analysisId: reqAnalysisId,
         sessionToken: reqSession,
-        attemptId: returnedAttempt,
-        artifactSha256: returnedSha,
+        preparationAttempt: data.meta?.preparationAttempt ?? "",
+        attemptId: data.meta?.attemptId ?? "",
+        artifactSha256: data.meta?.artifactSha256 ?? "",
         key: recoverKey,
         data,
       });

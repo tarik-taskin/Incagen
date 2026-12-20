@@ -33,29 +33,65 @@ export interface GroupComparisonRow {
   firstValue: number | null;
   secondValue: number | null;
   delta: number | null;
+  contribution: number;
   percentChange: number | null;
   firstPhysicalRows: number[];
   secondPhysicalRows: number[];
 }
 
 export interface PeriodComparisonResult {
-  status: "comparable" | "zero-base" | "missing-period" | "currency-mismatch" | "duplicate-period" | "invalid-selection";
+  status: "comparable" | "zero-base" | "missing-period" | "currency-mismatch" | "duplicate-period" | "invalid-selection" | "invalid-data" | "empty-table" | "limit-exceeded";
   first: PeriodMetricSummary | null;
   second: PeriodMetricSummary | null;
   delta: number | null;
   percentChange: number | null;
   groups: GroupComparisonRow[];
+  invalidRows?: { period: "first" | "second"; rows: number[] }[];
+  emptyRowCounts?: { first: number; second: number };
   measureMismatchWarning: boolean;
   warnings: string[];
 }
 
 const SCALE_DIGITS = 6;
 const SCALE_FACTOR = 1_000_000n;
+const MAX_COMPARISON_ROWS = 5_000;
+const MAX_COMPARISON_GROUPS = 12;
 
-// Tablo hücresini IEEE-754 kayması olmadan 10^6 ölçekli kesin BigInt ondalığa ayrıştırır.
+// Sonlu bir JS sayısını bilimsel gösterim olmadan düz ondalık dizgeye çevirir.
+function formatFiniteNumberPlain(value: number): string {
+  const raw = String(value);
+  if (!/[eE]/.test(raw)) return raw;
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(raw);
+  if (!match) return raw;
+  const sign = match[1];
+  const digits = `${match[2]}${match[3] ?? ""}`;
+  const shift = Number(match[4]) - (match[3]?.length ?? 0);
+  if (shift >= 0) return `${sign}${digits}${"0".repeat(shift)}`;
+  const point = digits.length + shift;
+  if (point > 0) return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+  return `${sign}0.${"0".repeat(-point)}${digits}`;
+}
+
+// Normalleştirilmiş düz ondalık metni 10^6 ölçekli kesin BigInt değerine dönüştürür.
+function parsePlainDecimal(text: string): bigint | null {
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
+  const sign = text.startsWith("-") ? -1n : 1n;
+  const unsigned = text.replace(/^[+-]/, "");
+  const [intPart, fracPart = ""] = unsigned.split(".");
+  const paddedFrac = `${fracPart}0000000`;
+  const baseFrac = BigInt(paddedFrac.slice(0, SCALE_DIGITS));
+  const roundUp = Number(paddedFrac[SCALE_DIGITS] ?? "0") >= 5 ? 1n : 0n;
+  return sign * (BigInt(intPart) * SCALE_FACTOR + baseFrac + roundUp);
+}
+
+// Tablo hücresini IEEE-754 kayması olmadan 10^6 ölçekli kesin BigInt ondalığa ayrıştırır; sayısal hücreler biçimden bağımsızdır.
 export function parseScaledDecimal(cell: ParsedCell, format: ComparisonNumberFormat): bigint | null {
   if (cell === null || cell === undefined || typeof cell === "boolean") return null;
-  let text = typeof cell === "number" ? (Number.isFinite(cell) ? String(cell) : "") : String(cell).trim();
+  if (typeof cell === "number") {
+    if (!Number.isFinite(cell)) return null;
+    return parsePlainDecimal(formatFiniteNumberPlain(cell));
+  }
+  let text = String(cell).trim();
   if (!text) return null;
   text = text.replace(/\u2212/g, "-").replace(/[\u00a0\s]/g, "");
 
@@ -69,13 +105,12 @@ export function parseScaledDecimal(cell: ParsedCell, format: ComparisonNumberFor
     if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
   }
 
-  const sign = text.startsWith("-") ? -1n : 1n;
-  const unsigned = text.replace(/^[+-]/, "");
-  const [intPart, fracPart = ""] = unsigned.split(".");
-  const paddedFrac = `${fracPart}0000000`;
-  const baseFrac = BigInt(paddedFrac.slice(0, SCALE_DIGITS));
-  const roundUp = Number(paddedFrac[SCALE_DIGITS] ?? "0") >= 5 ? 1n : 0n;
-  return sign * (BigInt(intPart) * SCALE_FACTOR + baseFrac + roundUp);
+  return parsePlainDecimal(text);
+}
+
+// Hücrenin gerçekten boş mu yoksa geçersiz içerikli mi olduğunu ayırır.
+function isBlankCell(cell: ParsedCell): boolean {
+  return cell === null || cell === undefined || (typeof cell === "string" && cell.trim() === "");
 }
 
 // Ölçekli BigInt değerini deterministik sayıya dönüştürür.
@@ -99,28 +134,40 @@ export function computePercentChangeScaled(first: bigint, second: bigint): numbe
   return Number(sign * scaledHundredths) / 100;
 }
 
-// Seçili tek dönem tablosunun toplamını, grup değerlerini ve fiziksel satırlarını deterministik hesaplar.
+// Seçili tek dönem tablosunun toplamını, grup değerlerini ve geçersiz/boş satır konumlarını deterministik hesaplar.
 function computeSinglePeriod(
   table: LocalComparisonTable,
   selection: PeriodScopeSelection,
 ): {
   summary: PeriodMetricSummary;
   groupTotals: Map<string, { total: bigint; rows: number[] }>;
-} | { error: string } {
+  emptyRows: number;
+} | { error: "invalid-measure" | "invalid-group" | "invalid-data" | "empty-table" | "limit-exceeded"; invalidRows?: number[]; emptyRows?: number } {
   const measureName = table.columns[selection.valueColumn];
   if (!measureName) return { error: "invalid-measure" };
   const groupName = selection.groupColumn !== null ? table.columns[selection.groupColumn] ?? null : null;
   if (selection.groupColumn !== null && !groupName) return { error: "invalid-group" };
+  if (table.rows.length > MAX_COMPARISON_ROWS) return { error: "limit-exceeded" };
 
   let totalScaled = 0n;
   let rowCount = 0;
+  let emptyRows = 0;
+  const invalidRows: number[] = [];
   const physicalRows: number[] = [];
   const matchedRows: { row: number; values: ParsedCell[] }[] = [];
   const groupTotals = new Map<string, { total: bigint; rows: number[] }>();
 
   for (const rowEntry of table.rows) {
-    const val = parseScaledDecimal(rowEntry.values[selection.valueColumn], selection.numberFormat);
-    if (val === null) continue;
+    const rawMeasure = rowEntry.values[selection.valueColumn];
+    if (isBlankCell(rawMeasure)) {
+      emptyRows += 1;
+      continue;
+    }
+    const val = parseScaledDecimal(rawMeasure, selection.numberFormat);
+    if (val === null) {
+      invalidRows.push(rowEntry.row);
+      continue;
+    }
     totalScaled += val;
     rowCount += 1;
     physicalRows.push(rowEntry.row);
@@ -134,8 +181,12 @@ function computeSinglePeriod(
       prev.total += val;
       prev.rows.push(rowEntry.row);
       groupTotals.set(groupLabel, prev);
+      if (groupTotals.size > MAX_COMPARISON_GROUPS) return { error: "limit-exceeded" };
     }
   }
+
+  if (invalidRows.length > 0) return { error: "invalid-data", invalidRows, emptyRows };
+  if (rowCount === 0) return { error: "empty-table", emptyRows };
 
   return {
     summary: {
@@ -153,6 +204,7 @@ function computeSinglePeriod(
       rows: matchedRows,
     },
     groupTotals,
+    emptyRows,
   };
 }
 
@@ -188,15 +240,44 @@ export function comparePeriodTables(
   const secondComputed = secondTable ? computeSinglePeriod(secondTable, secondSelection) : null;
 
   if ((firstComputed && "error" in firstComputed) || (secondComputed && "error" in secondComputed)) {
+    const invalidRows: { period: "first" | "second"; rows: number[] }[] = [];
+    if (firstComputed && "error" in firstComputed && firstComputed.invalidRows?.length) {
+      invalidRows.push({ period: "first", rows: firstComputed.invalidRows });
+    }
+    if (secondComputed && "error" in secondComputed && secondComputed.invalidRows?.length) {
+      invalidRows.push({ period: "second", rows: secondComputed.invalidRows });
+    }
+    const errKind = firstComputed && "error" in firstComputed
+      ? firstComputed.error
+      : secondComputed && "error" in secondComputed ? secondComputed.error : "invalid-selection";
+    const status: PeriodComparisonResult["status"] = errKind === "invalid-data"
+      ? "invalid-data"
+      : errKind === "empty-table"
+        ? "empty-table"
+        : errKind === "limit-exceeded"
+          ? "limit-exceeded"
+          : "invalid-selection";
+    const msg = status === "invalid-data"
+      ? "Geçersiz ölçüm hücresi bulunan satırlar nedeniyle toplam hesaplanmadı."
+      : status === "empty-table"
+        ? "Seçili dönemde hesaplanabilecek geçerli satır bulunamadı."
+        : status === "limit-exceeded"
+          ? "Karşılaştırma satır (5.000) veya grup (12) sınırını aşıyor."
+          : "Seçilen ölçüm veya gruplama sütunu tabloda bulunamadı.";
     return {
-      status: "invalid-selection",
+      status,
       first: firstComputed && !("error" in firstComputed) ? firstComputed.summary : null,
       second: secondComputed && !("error" in secondComputed) ? secondComputed.summary : null,
       delta: null,
       percentChange: null,
       groups: [],
+      ...(invalidRows.length ? { invalidRows } : {}),
+      emptyRowCounts: {
+        first: firstComputed ? (firstComputed.emptyRows ?? 0) : 0,
+        second: secondComputed ? (secondComputed.emptyRows ?? 0) : 0,
+      },
       measureMismatchWarning: false,
-      warnings: ["Seçilen ölçüm veya gruplama sütunu tabloda bulunamadı."],
+      warnings: [msg],
     };
   }
 
@@ -248,6 +329,7 @@ export function comparePeriodTables(
     const firstScaled = a?.total ?? null;
     const secondScaled = b?.total ?? null;
     const groupDelta = firstScaled !== null && secondScaled !== null ? scaledToNumber(secondScaled - firstScaled) : null;
+    const contributionScaled = (secondScaled ?? 0n) - (firstScaled ?? 0n);
     const groupPct = firstScaled !== null && secondScaled !== null ? computePercentChangeScaled(firstScaled, secondScaled) : null;
     return {
       group,
@@ -255,6 +337,7 @@ export function comparePeriodTables(
       firstValue: firstScaled !== null ? scaledToNumber(firstScaled) : null,
       secondValue: secondScaled !== null ? scaledToNumber(secondScaled) : null,
       delta: groupDelta,
+      contribution: scaledToNumber(contributionScaled),
       percentChange: groupPct,
       firstPhysicalRows: a?.rows ?? [],
       secondPhysicalRows: b?.rows ?? [],

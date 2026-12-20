@@ -401,3 +401,38 @@ it("keeps already-completed reports readable when invite access or quota blocks 
   render(<TabularAnalysisPanel analysis={completedAnalysis} />);
   expect(await screen.findByText("Previously completed report remains readable under quota exhaustion")).toBeVisible();
 });
+
+it("evicts artifacts when artifactSha256 or preparationAttempt mismatches even with the same attemptId", async () => {
+  // 033: Aynı attemptId fakat farklı artifactSha256 geldiğinde sonuç reddedilir.
+  mocks.result.mockResolvedValueOnce({
+    data: {
+      sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+      scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+      locale: "tr",
+      meta: { attemptId: "att-same", artifactSha256: "sha-wrong", preparationAttempt: "prep-1" },
+      result: { objective: "Wrong SHA artifact must not render" },
+    },
+  });
+  const base = {
+    ...analysis,
+    artifactAttempt: "prep-1",
+    ai: { ...failed, status: "completed" as const, attemptId: "att-same", artifactSha256: "sha-expected" },
+  };
+  const view = render(<TabularAnalysisPanel analysis={base} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/eşleşmedi/);
+  expect(screen.queryByText("Wrong SHA artifact must not render")).not.toBeInTheDocument();
+
+  // 034: Aynı attemptId ve SHA fakat farklı preparationAttempt geldiğinde sonuç reddedilir.
+  mocks.result.mockResolvedValueOnce({
+    data: {
+      sources: [{ sourceId: "file-0", fileName: "revenue.xlsx", sha256: "a".repeat(64) }],
+      scope: { rows: 10, emptyRows: 0, groups: 0, sheet: "Q1", selection: failed.selection },
+      locale: "tr",
+      meta: { attemptId: "att-same", artifactSha256: "sha-expected", preparationAttempt: "prep-old" },
+      result: { objective: "Stale preparationAttempt artifact must not render" },
+    },
+  });
+  view.rerender(<TabularAnalysisPanel analysis={{ ...base, artifactAttempt: "prep-new" }} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/eşleşmedi/);
+  expect(screen.queryByText("Stale preparationAttempt artifact must not render")).not.toBeInTheDocument();
+});

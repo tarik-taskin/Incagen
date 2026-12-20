@@ -144,19 +144,20 @@ export function verifySourceHashIntegrity(
   }
 }
 
-// Metin ve OCR kaynakları arasındaki para birimi veya dönem çelişkilerini tüm kaynak konumlarıyla toplar.
+// Metin ve OCR kaynakları arasındaki para birimi veya dönem çelişkilerini tüm destekleyici kaynak konumlarıyla toplar.
 function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConflict[] {
-  const currencies = new Map<string, LocalSummaryCitation>();
-  const periods = new Map<string, LocalSummaryCitation>();
+  const currencies = new Map<string, LocalSummaryCitation[]>();
+  const periods = new Map<string, LocalSummaryCitation[]>();
   for (const doc of documents) {
     for (const chunk of doc.chunks) {
       const text = chunk.text ?? "";
       const origin: "text-layer" | "ocr" = chunk.id.includes(":ocr:") ? "ocr" : "text-layer";
       for (const match of text.matchAll(CURRENCY_PATTERN)) {
         const token = match[1].toUpperCase() === "TL" ? "TRY" : match[1].toUpperCase();
-        if (!currencies.has(token)) {
-          const idx = match.index ?? 0;
-          currencies.set(token, {
+        const idx = match.index ?? 0;
+        const list = currencies.get(token) ?? [];
+        if (!list.some(item => item.sourceId === doc.sourceId && item.chunkId === chunk.id && item.textRange?.start === idx)) {
+          list.push({
             sourceId: doc.sourceId,
             fileName: doc.fileName,
             sha256: doc.sha256,
@@ -165,13 +166,15 @@ function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConf
             origin,
             textRange: { start: idx, end: idx + match[0].length },
           });
+          currencies.set(token, list);
         }
       }
       for (const match of text.matchAll(PERIOD_PATTERN)) {
         const token = match[1].trim();
-        if (!periods.has(token)) {
-          const idx = match.index ?? 0;
-          periods.set(token, {
+        const idx = match.index ?? 0;
+        const list = periods.get(token) ?? [];
+        if (!list.some(item => item.sourceId === doc.sourceId && item.chunkId === chunk.id && item.textRange?.start === idx)) {
+          list.push({
             sourceId: doc.sourceId,
             fileName: doc.fileName,
             sha256: doc.sha256,
@@ -180,33 +183,48 @@ function detectConflicts(documents: readonly ParsedDocument[]): LocalSummaryConf
             origin,
             textRange: { start: idx, end: idx + match[0].length },
           });
+          periods.set(token, list);
         }
       }
     }
   }
   const conflicts: LocalSummaryConflict[] = [];
   if (currencies.size > 1) {
+    const entries = [...currencies.entries()].flatMap(([value, list]) => list.map(source => ({ value, source })));
     conflicts.push({
       kind: "currency-mismatch",
       values: [...currencies.keys()],
-      sources: [...currencies.values()],
-      entries: [...currencies.entries()].map(([value, source]) => ({ value, source })),
+      sources: entries.map(item => item.source),
+      entries,
       note: "Kaynaklarda farklı para birimleri yer alıyor; tutarlar ortak birim doğrulanmadan birleştirilmez.",
     });
   }
   if (periods.size > 1) {
+    const entries = [...periods.entries()].flatMap(([value, list]) => list.map(source => ({ value, source })));
     conflicts.push({
       kind: "period-mismatch",
       values: [...periods.keys()],
-      sources: [...periods.values()],
-      entries: [...periods.entries()].map(([value, source]) => ({ value, source })),
+      sources: entries.map(item => item.source),
+      entries,
       note: "Kaynaklarda farklı tarih veya dönem ifadeleri bulunuyor; tek dönem varsayımı yapılmaz.",
     });
   }
   return conflicts;
 }
 
-// Özet cümlelerinin her birinin doğru belge kimliği, SHA-256, konum ve metinle eşleştiğini doğrular.
+// Normalleştirilmiş OCR kutu koordinatlarının sayfa sınırları içinde ve sonlu olduğunu doğrular.
+function isValidNormalizedBBox(bbox: NormalizedBBox): boolean {
+  const vals = [bbox.x, bbox.y, bbox.width, bbox.height];
+  return vals.every(v => typeof v === "number" && Number.isFinite(v))
+    && bbox.x >= 0
+    && bbox.y >= 0
+    && bbox.width > 0
+    && bbox.height > 0
+    && bbox.x + bbox.width <= 1 + 1e-6
+    && bbox.y + bbox.height <= 1 + 1e-6;
+}
+
+// Özet cümlelerinin her birinin doğru belge kimliği, SHA-256, konum, köken, metin aralığı ve OCR kutusuyla eşleştiğini doğrular.
 export function verifyLocalSummaryProvenance(summary: readonly LocalSummarySentence[], documents: readonly ParsedDocument[]) {
   const byId = new Map(documents.map(doc => [doc.sourceId, doc]));
   const errors: string[] = [];
@@ -227,7 +245,34 @@ export function verifyLocalSummaryProvenance(summary: readonly LocalSummarySente
         errors.push(`Konum uyuşmazlığı: ${ref.sourceId}/${ref.chunkId}`);
         continue;
       }
-      if (!normalizeLocalText(chunk.text ?? "").includes(normalizeLocalText(sentence.text))) {
+      const expectedOrigin: "text-layer" | "ocr" = chunk.id.includes(":ocr:") ? "ocr" : "text-layer";
+      if (ref.origin && ref.origin !== expectedOrigin) {
+        errors.push(`Köken uyuşmazlığı: ${ref.sourceId}/${ref.chunkId}`);
+        continue;
+      }
+      if (ref.bbox && !isValidNormalizedBBox(ref.bbox)) {
+        errors.push(`Geçersiz OCR kutu koordinatı: ${ref.sourceId}/${ref.chunkId}`);
+        continue;
+      }
+      const rawText = chunk.text ?? "";
+      if (ref.textRange !== undefined) {
+        const { start, end } = ref.textRange;
+        if (
+          !Number.isInteger(start)
+          || !Number.isInteger(end)
+          || start < 0
+          || end <= start
+          || end > rawText.length
+        ) {
+          errors.push(`Geçersiz metin aralığı: ${ref.sourceId}/${ref.chunkId}`);
+          continue;
+        }
+        const sliced = rawText.slice(start, end);
+        if (!normalizeLocalText(sliced).includes(normalizeLocalText(sentence.text))) {
+          errors.push(`Metin aralığı dayanağı eşleşmedi: ${ref.sourceId}/${ref.chunkId}`);
+          continue;
+        }
+      } else if (!normalizeLocalText(rawText).includes(normalizeLocalText(sentence.text))) {
         errors.push(`Metin dayanağı bulunamadı: ${ref.sourceId}/${ref.chunkId}`);
       }
     }
