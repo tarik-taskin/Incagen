@@ -638,7 +638,7 @@ describe("report metric export", () => {
     expect(mocks.anchorClickMock).not.toHaveBeenCalled();
   });
 
-  it("exports only selected findings with renumbered headings and excludes unselected findings", () => {
+  it("exports only selected findings with renumbered headings and rejects empty or unknown selections", () => {
     const artifact = createTestArtifact(source);
     const ev = artifact.result.metrics[0].evidence;
     const mid = artifact.result.metrics[0].id;
@@ -650,5 +650,9 @@ describe("report metric export", () => {
     const subsetMd = createReportMarkdown(artifact, { findingIds: ["finding-second"] });
     expect(subsetMd).toContain("### 1. ` İkinci seçili bulgu `");
     expect(subsetMd).not.toContain("Birinci seçilmeyen bulgu");
+
+    // 039: Boş veya bilinmeyen seçim sessizce tam rapora düşmez.
+    expect(() => createReportMarkdown(artifact, { findingIds: [] })).toThrow("invalid-report-finding-selection");
+    expect(() => createReportMarkdown(artifact, { findingIds: ["non-existent"] })).toThrow("invalid-report-finding-selection");
   });
 });

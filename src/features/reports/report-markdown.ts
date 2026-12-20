@@ -12,15 +12,26 @@ export function createReportMarkdown(
   const label = (key: string, ...values: unknown[]) => translateForLocale(locale ?? "tr", key, ...values);
   const sourceById = new Map(sources.map(source => [source.sourceId, source]));
   const references = new Map<string, { number: number; description: string }>();
-  const selectedFindings = options.findingIds
-    ? result.findings.filter(finding => options.findingIds!.includes(finding.id))
-    : result.findings;
-  const selectedMetricIds = options.findingIds
-    ? new Set(selectedFindings.flatMap(finding => finding.statements.flatMap(statement => statement.metricIds)))
-    : null;
+  let selectedFindings = result.findings;
+  let selectedMetricIds: Set<string> | null = null;
+  if (options.findingIds !== undefined) {
+    // 039: Boş veya bilinmeyen bulgu seçimi sessizce tam rapora düşmez.
+    if (options.findingIds.length === 0) throw new Error("invalid-report-finding-selection");
+    const uniqueRequested = [...new Set(options.findingIds)];
+    const findingById = new Map(result.findings.map(finding => [finding.id, finding]));
+    for (const reqId of uniqueRequested) {
+      if (!findingById.has(reqId)) throw new Error("invalid-report-finding-selection");
+    }
+    selectedFindings = uniqueRequested.map(reqId => findingById.get(reqId)!);
+    selectedMetricIds = new Set(selectedFindings.flatMap(finding => finding.statements.flatMap(statement => statement.metricIds)));
+  }
   const visibleMetrics = selectedMetricIds
     ? result.metrics.filter(metric => selectedMetricIds.has(metric.id))
     : result.metrics;
+  // 037: Seçili bulgu çıktısında yalnız seçili ölçümlere bağlı özet cümleleri yer alır.
+  const visibleSummary = selectedMetricIds
+    ? result.summary.filter(statement => statement.metricIds.some(id => selectedMetricIds.has(id)))
+    : result.summary;
   const findingNumbers = new Map(selectedFindings.map((finding, index) => [finding.id, index + 1]));
   const metrics = new Map(result.metrics.map(metric => [metric.id, metric.label]));
 
@@ -97,7 +108,7 @@ export function createReportMarkdown(
     "",
     "## " + label("Özet"),
     "",
-    ...result.summary.map(statementLine),
+    ...visibleSummary.map(statementLine),
   ];
 
   if (visibleMetrics.length) {
@@ -125,10 +136,15 @@ export function createReportMarkdown(
       const basis = recommendation.basisFindingIds
         .map(id => findingNumbers.get(id))
         .filter((num): num is number => num !== undefined);
-      if (options.findingIds === undefined && basis.length !== recommendation.basisFindingIds.length) {
+      const missingCount = recommendation.basisFindingIds.length - basis.length;
+      if (options.findingIds === undefined && missingCount > 0) {
         throw new Error("invalid-report-finding");
       }
-      lines.push("- " + literal(recommendation.action) + " · " + label("Bulgular") + " " + basis.join(", "));
+      // 038: Çok bulgulu öneride dışarıda kalan dayanak sayısı açıkça belirtilir.
+      const basisText = missingCount > 0
+        ? `${basis.join(", ")} (+${missingCount} ${label("seçili değil")})`
+        : basis.join(", ");
+      lines.push("- " + literal(recommendation.action) + " · " + label("Bulgular") + " " + basisText);
     }
   }
 

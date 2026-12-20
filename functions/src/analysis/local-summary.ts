@@ -224,8 +224,19 @@ function isValidNormalizedBBox(bbox: NormalizedBBox): boolean {
     && bbox.y + bbox.height <= 1 + 1e-6;
 }
 
+// İki normalleştirilmiş OCR kutusunun alan kesişimi olup olmadığını kontrol eder.
+function bboxesIntersect(a: NormalizedBBox, b: NormalizedBBox): boolean {
+  const xOverlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const yOverlap = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return xOverlap > 0 && yOverlap > 0;
+}
+
 // Özet cümlelerinin her birinin doğru belge kimliği, SHA-256, konum, köken, metin aralığı ve OCR kutusuyla eşleştiğini doğrular.
-export function verifyLocalSummaryProvenance(summary: readonly LocalSummarySentence[], documents: readonly ParsedDocument[]) {
+export function verifyLocalSummaryProvenance(
+  summary: readonly LocalSummarySentence[],
+  documents: readonly ParsedDocument[],
+  regionsByChunk?: ReadonlyMap<string, readonly LocalOcrRegion[]>,
+) {
   const byId = new Map(documents.map(doc => [doc.sourceId, doc]));
   const errors: string[] = [];
   for (const sentence of summary) {
@@ -253,6 +264,19 @@ export function verifyLocalSummaryProvenance(summary: readonly LocalSummarySente
       if (ref.bbox && !isValidNormalizedBBox(ref.bbox)) {
         errors.push(`Geçersiz OCR kutu koordinatı: ${ref.sourceId}/${ref.chunkId}`);
         continue;
+      }
+      // 081 & 082: OCR bölgeleri sağlandığında kutu, cümle metnini taşıyan gerçek bir bölgeyle kesişmelidir.
+      const chunkRegions = ref.bbox ? regionsByChunk?.get(ref.chunkId) : undefined;
+      if (ref.bbox && chunkRegions?.length) {
+        const needle = normalizeLocalText(sentence.text);
+        const matchesRegion = chunkRegions.some(region =>
+          bboxesIntersect(ref.bbox!, region.bbox)
+          && normalizeLocalText(region.text).includes(needle),
+        );
+        if (!matchesRegion) {
+          errors.push(`OCR kutusu metin bölgesiyle eşleşmiyor: ${ref.sourceId}/${ref.chunkId}`);
+          continue;
+        }
       }
       const rawText = chunk.text ?? "";
       if (ref.textRange !== undefined) {

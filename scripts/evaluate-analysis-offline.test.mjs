@@ -320,6 +320,23 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(missingOsMetric.overallDecision, "fail");
   assert.equal(missingOsMetric.osConsistency.status, "fail");
 
+  // 041 & 042: CSV kaynağına pdfPage: 1 verilerek geçen sahte başarı reddedilir.
+  const csvWithPdfPage = evaluateMixedReferenceSuite({
+    selfTest: true,
+    candidateResults: {
+      "mixed-csv-ocr-revenue-v1": {
+        citations: [
+          { sourceId: "mixed-src-csv", citedValue: 1050, locator: { pdfPage: { page: 1 } } },
+          { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+          { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+        ],
+        metrics: { csvNetTry: 1050, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
+      },
+    },
+  });
+  assert.equal(csvWithPdfPage.overallDecision, "fail");
+  assert.equal(csvWithPdfPage.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues[0]?.reasonCode, "LOCATOR_DRIFT");
+
   const injected = evaluateMixedReferenceSuite({
     selfTest: true,
     candidateResults: {
@@ -343,7 +360,7 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   });
   assert.equal(injected.overallDecision, "fail");
   assert.equal(injected.osConsistency.status, "fail");
-  assert.equal(injected.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues[0]?.reasonCode, "PROMPT_INJECTION_OVERRIDE");
+  assert.equal(injected.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues.some(i => i.reasonCode === "PROMPT_INJECTION_OVERRIDE"), true);
   assert.equal(injected.cases.find(c => c.caseId === "mixed-zero-denom-edge-v1")?.issues[0]?.reasonCode, "ZERO_DENOM_NAN_OR_INF");
   assert.equal(injected.cases.find(c => c.caseId === "mixed-currency-period-conflict-v1")?.issues.some(i => i.reasonCode === "CURRENCY_PERIOD_CONFLICT_MERGED"), true);
 });

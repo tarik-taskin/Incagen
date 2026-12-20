@@ -140,14 +140,16 @@ export function validatePriorInviteEvidence(evidence, expectedLiveCommit, { now 
   if (evidence.site !== undefined && evidence.site !== siteUrl) {
     throw new Error("Önceki davetli yayın kanıtındaki site adresi eşleşmiyor.");
   }
-  if (evidence.beta !== "invite-only" || typeof evidence.deployId !== "string" || !/^[a-f0-9]{8,24}$/.test(evidence.deployId.trim())) {
+  const deployId = typeof evidence.deployId === "string" ? evidence.deployId.trim() : "";
+  // 051: Tek karakterli tekrar veya sahte hex dizgileri reddedilir.
+  if (evidence.beta !== "invite-only" || !/^[a-f0-9]{8,24}$/.test(deployId) || /^(.)\1+$/.test(deployId)) {
     throw new Error("Önceki davetli yayın kanıtı invite-only modu ve geçerli hex deployId içermelidir.");
   }
   assertNonFutureTimestamp(evidence.verifiedAt ?? evidence.observedAt, now, "Önceki davetli yayın kanıtı");
   return {
     kind: "prior-invite-release",
     commit: sha,
-    deployId: evidence.deployId.trim(),
+    deployId,
     site: evidence.site ?? siteUrl,
     project: evidence.project ?? project,
   };

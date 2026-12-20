@@ -1419,5 +1419,7 @@
   "Yarım yükleme": "Carga incompleta",
   "Yakında silinecek": "Por caducar",
   "Planlanan silinme: {0}": "Eliminación programada: {0}",
-  "Tanı bilgisini önizle": "Previsualizar diagnóstico"
+  "Tanı bilgisini önizle": "Previsualizar diagnóstico",
+  "seçili değil": "no seleccionado",
+  "Tanı bilgisi panoya kopyalanamadı; aşağıdan elle seçebilirsiniz.": "No se pudo copiar el diagnóstico; puedes seleccionarlo manualmente abajo."
 }

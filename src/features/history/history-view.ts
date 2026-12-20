@@ -8,7 +8,7 @@ export interface HistorySummary {
   failed: number;
 }
 
-export type HistoryStatusFilter = "all" | "completed" | "active" | "failed" | "uploading" | "expiring";
+export type HistoryStatusFilter = "all" | "completed" | "active" | "failed" | "uploading" | "expiring" | "expired";
 export type HistoryPeriodFilter = "all" | "7d" | "30d" | "90d";
 export type HistorySort = "newest" | "oldest" | "title";
 
@@ -38,7 +38,7 @@ export interface HistoryViewOptions {
 }
 
 export const DEFAULT_HISTORY_VIEW: HistoryViewOptions = { query: "", status: "all", period: "all", sort: "newest" };
-const historyStatuses: HistoryStatusFilter[] = ["all", "completed", "active", "failed", "uploading", "expiring"];
+const historyStatuses: HistoryStatusFilter[] = ["all", "completed", "active", "failed", "uploading", "expiring", "expired"];
 const historyPeriods: HistoryPeriodFilter[] = ["all", "7d", "30d", "90d"];
 const historySorts: HistorySort[] = ["newest", "oldest", "title"];
 
@@ -96,7 +96,12 @@ function matchesStatus(analysis: Analysis, status: HistoryStatusFilter, now = Da
   if (status === "uploading") return analysis.status === "uploading";
   if (status === "expiring") {
     const expiry = resolveBetaExpiryMs(analysis);
-    return expiry !== null && expiry - now <= EXPIRING_SOON_MS;
+    // 131: Yalnız gelecekteki 7 gün içindeki kayıtlar "yakında silinecek"; vadesi geçmişler ayrı filtrelenir.
+    return expiry !== null && expiry > now && expiry - now <= EXPIRING_SOON_MS;
+  }
+  if (status === "expired") {
+    const expiry = resolveBetaExpiryMs(analysis);
+    return expiry !== null && expiry <= now;
   }
   const { category } = resolveAnalysisState(analysis, now);
   return category === status;

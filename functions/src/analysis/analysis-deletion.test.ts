@@ -383,6 +383,12 @@ describe("analysis-deletion retention cursor pagination and PII-free diagnostics
     const subMsNext = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 500_000, lastDocPath: "users/user-a/analyses/doc-0", updatedAt: baseMs };
     expect(compareRetentionCursor(subMsNext, legacyParsed.cursor!)).toBeGreaterThan(0);
 
+    // 005: Float ms (1234.567) ve tam nanosaniye (234567000) kayıpsız korunur.
+    const floatParsed = parseRetentionCursor({ lastExpiresAtMs: 1234.567, lastDocPath: "users/user-a/analyses/doc-f", updatedAt: 1234 }, Date.UTC(2026, 11, 13));
+    expect(floatParsed.fallback).toBe(false);
+    expect(floatParsed.cursor?.lastExpiresAtSeconds).toBe(1);
+    expect(floatParsed.cursor?.lastExpiresAtNanos).toBe(234_567_000);
+
     // 008: Daha ileri imleç, eski bir çalışmanın konumuyla geriye alınmaz.
     const newer: RetentionCursor = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 0, lastDocPath: "users/u/analyses/doc-0300", version: 2, updatedAt: 2 };
     const older: RetentionCursor = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 0, lastDocPath: "users/u/analyses/doc-0100", version: 2, updatedAt: 1 };

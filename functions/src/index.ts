@@ -8,7 +8,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { z } from "zod";
 import { createSchema, getQuotaDay, hasSupportedExtension, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationFailureCode, type PreparationReview, type PreparationSourceState, type UploadFileCheck } from "./contracts";
-import { countDocumentCharacters, DocumentParseError, parseDocument } from "./parsing";
+import { countDocumentCharacters, DocumentParseError, parseDocument, PARSER_VERSION } from "./parsing";
 import { AI_JOB_LIMITS } from "./analysis/tabular-contract";
 import { betaAnalysisExpiry, deleteExpiredBetaAnalyses, deleteOwnedAnalysis } from "./analysis/analysis-deletion";
 import { tabularAnalysisAccess } from "./analysis/tabular-rollout";
@@ -180,8 +180,9 @@ export const prepareAnalysis = onCall(options, async request => {
     }
     const currentManifest = { ...(data.manifest as Record<string, CreateAnalysis["files"][number]>) };
     if (replaceSource) {
-      const expectedPrefix = `users/${uid}/analyses/${ref.id}/${replaceSource.sourceId}.replacement-`;
-      if (!replaceSource.storagePath.startsWith(expectedPrefix) || replaceSource.storagePath.includes("..")) {
+      // 024: İstemcinin gönderdiği yol yerine beklenen geçici yol sunucuda türetilip birebir doğrulanır.
+      const expectedStagingPath = `users/${uid}/analyses/${ref.id}/${replaceSource.sourceId}.replacement-${parsed.data.reviewToken}`;
+      if (replaceSource.storagePath !== expectedStagingPath || replaceSource.storagePath.includes("..")) {
         throw new HttpsError("invalid-argument", "Geçersiz değiştirme dosya yolu.");
       }
       if (!review?.rejected.some(item => item.id === replaceSource.sourceId)) {
@@ -259,7 +260,8 @@ export const prepareAnalysis = onCall(options, async request => {
               warnings?: string[];
               metadata?: ReportSource["metadata"];
             };
-            if (cachedDoc.sha256 === priorState.sha256 && typeof cachedDoc.parserVersion === "string" && Array.isArray(cachedDoc.chunks)) {
+            // 028: Yalnız güncel ayrıştırıcı sürümü ve eşleşen özetle üretilmiş türev yeniden kullanılır.
+            if (cachedDoc.sha256 === priorState.sha256 && cachedDoc.parserVersion === PARSER_VERSION && Array.isArray(cachedDoc.chunks)) {
               const characterCount = countDocumentCharacters(cachedDoc as Parameters<typeof countDocumentCharacters>[0]);
               if (totalBytes + entry.size > LIMITS.totalBytes) {
                 throw new FileValidationError(`${entry.name}: Toplam dosya boyutu sınırını aşıyor.`, "limit-exceeded");
@@ -355,12 +357,8 @@ export const prepareAnalysis = onCall(options, async request => {
     }
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
 
-    // Yeni dosya başarıyla ayrıştırıldıysa kalıcı kaynak yoluna taşı ve geçici dosyayı temizle.
+    // 026 & 027: Kalıcı kaynak kopyasını yalnız işlem kimliği hâlâ geçerliyken yap; başarısız transaction sonrası geçici ve sahipsiz türevleri temizle.
     const replacedSuccessfully = swapCommitted && sources.some(s => s.id === swapCommitted.sourceId);
-    if (replacedSuccessfully && swapCommitted) {
-      await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
-      await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
-    }
 
     if (failures.length) {
       // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder ve sağlam türevleri sonraki değişim/onay için saklar.
@@ -391,7 +389,13 @@ export const prepareAnalysis = onCall(options, async request => {
         tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
         return true;
       });
-      if (!committed) await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+      if (!committed) {
+        await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+        if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+      } else if (replacedSuccessfully && swapCommitted) {
+        await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
+        await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+      }
       return committed ? { id: ref.id, needsReview: true, ready: false, reusedCount, parsedCount } : { id: ref.id, ready: false, reusedCount, parsedCount };
     }
     const report = { version: 3 as const, fileCount: sources.length, totalBytes, totalChunks, totalCharacters, sources, ...(work.excludedSources.length ? { excludedSources: work.excludedSources } : {}) };
@@ -410,7 +414,13 @@ export const prepareAnalysis = onCall(options, async request => {
       tx.update(ref, nextUpdate);
       return true;
     });
-    if (!committed) await bucket.deleteFiles({ prefix: artifactPrefix });
+    if (!committed) {
+      await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+      if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+    } else if (replacedSuccessfully && swapCommitted) {
+      await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
+      await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+    }
     return { id: ref.id, ready: committed, reusedCount, parsedCount };
   } catch (error) {
     const message = error instanceof FileValidationError ? error.message : "Belgeler hazırlanamadı. Dosyaları kontrol edip yeniden deneyin.";

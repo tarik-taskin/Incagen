@@ -40,7 +40,7 @@ export interface GroupComparisonRow {
 }
 
 export interface PeriodComparisonResult {
-  status: "comparable" | "zero-base" | "missing-period" | "currency-mismatch" | "duplicate-period" | "invalid-selection" | "invalid-data" | "empty-table" | "limit-exceeded";
+  status: "comparable" | "zero-base" | "missing-period" | "currency-mismatch" | "measure-mismatch" | "duplicate-period" | "invalid-selection" | "invalid-data" | "empty-table" | "limit-exceeded";
   first: PeriodMetricSummary | null;
   second: PeriodMetricSummary | null;
   delta: number | null;
@@ -159,12 +159,28 @@ function computeSinglePeriod(
 
   for (const rowEntry of table.rows) {
     const rawMeasure = rowEntry.values[selection.valueColumn];
+    const rowHasAnyData = rowEntry.values.some(cell => !isBlankCell(cell));
     if (isBlankCell(rawMeasure)) {
-      emptyRows += 1;
+      if (rowHasAnyData) {
+        // 073: Adı/diğer hücresi dolu ama ölçümü boş satır sessizce atlanmaz.
+        invalidRows.push(rowEntry.row);
+      } else {
+        emptyRows += 1;
+      }
       continue;
     }
     const val = parseScaledDecimal(rawMeasure, selection.numberFormat);
     if (val === null) {
+      invalidRows.push(rowEntry.row);
+      continue;
+    }
+    // 076: Hücre üst sınırı (1e12) dönüşümden sonra/toplamdan önce denetlenir.
+    const maxAbs = 1_000_000_000_000n * SCALE_FACTOR;
+    if (val > maxAbs || val < -maxAbs) {
+      return { error: "limit-exceeded" };
+    }
+    // 075: Para birimlerinde ikiden fazla anlamlı ondalık basamak reddedilir.
+    if (["TRY", "USD", "EUR"].includes(selection.unit) && (val % 10_000n) !== 0n) {
       invalidRows.push(rowEntry.row);
       continue;
     }
@@ -174,8 +190,9 @@ function computeSinglePeriod(
     matchedRows.push(rowEntry);
     if (selection.groupColumn !== null) {
       const rawGroup = rowEntry.values[selection.groupColumn];
+      // 074: Boş grup hücresi gerçek "—" etiketinden ayrılır.
       const groupLabel = rawGroup === null || rawGroup === undefined || String(rawGroup).trim() === ""
-        ? "—"
+        ? "(boş)"
         : String(rawGroup).trim();
       const prev = groupTotals.get(groupLabel) ?? { total: 0n, rows: [] };
       prev.total += val;
@@ -303,6 +320,24 @@ export function comparePeriodTables(
     warnings.push("İki dönemin para birimi veya birimi farklı olduğu için fark hesaplanmadı.");
     return {
       status: "currency-mismatch",
+      first: firstComputed.summary,
+      second: secondComputed.summary,
+      delta: null,
+      percentChange: null,
+      groups: [],
+      measureMismatchWarning,
+      warnings,
+    };
+  }
+
+  // 071 & 072: Ölçüm veya grup sütunu adı uyuşmuyorsa (örn. 100 ciro -> 120 adet) fark/yüzde kilitlenir.
+  const groupMismatch = (firstComputed.summary.groupName ?? null) !== (secondComputed.summary.groupName ?? null);
+  if (measureMismatchWarning || groupMismatch) {
+    if (groupMismatch) {
+      warnings.push("İki dönemde farklı gruplama sütunları seçildi; karşılaştırma kilitlendi.");
+    }
+    return {
+      status: "measure-mismatch",
       first: firstComputed.summary,
       second: secondComputed.summary,
       delta: null,

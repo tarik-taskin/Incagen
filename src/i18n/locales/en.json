@@ -1419,5 +1419,7 @@
   "Yarım yükleme": "Incomplete upload",
   "Yakında silinecek": "Expiring soon",
   "Planlanan silinme: {0}": "Scheduled deletion: {0}",
-  "Tanı bilgisini önizle": "Preview diagnostic info"
+  "Tanı bilgisini önizle": "Preview diagnostic info",
+  "seçili değil": "not selected",
+  "Tanı bilgisi panoya kopyalanamadı; aşağıdan elle seçebilirsiniz.": "Could not copy diagnostic info; you can select it manually below."
 }

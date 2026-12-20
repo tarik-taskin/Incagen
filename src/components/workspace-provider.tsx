@@ -429,7 +429,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const services = getServices();
       const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[]; fileChecks?: UploadFileCheck[] }>(services.functions, "createAnalysis");
-      const { data } = await create(parsed.data);
+      // 012: Sürdürme çağrısı yalnız mevcut kaydı denetler; başka sekmede silinen kaydı yeniden oluşturmaz.
+      const { data } = await create({ ...parsed.data, checkOnly: true });
       if (!isSameSession()) return;
       if (cancelled.current) throw new Error("Yükleme iptal edildi.");
 

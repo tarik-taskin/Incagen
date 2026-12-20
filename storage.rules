@@ -22,7 +22,8 @@ service firebase.storage {
           )
           || (
             analysis().status == 'review'
-            && fileId.matches('^file-[0-4]\\.replacement-[A-Za-z0-9-]+$')
+            && analysis().preparationReview.token is string
+            && fileId.matches('^file-[0-4]\\.replacement-' + analysis().preparationReview.token + '$')
             && request.resource.size > 0
             && request.resource.size <= 26214400
           )

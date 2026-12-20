@@ -180,10 +180,12 @@ it("resolves real betaExpiresAt values without guessing untagged rows and filter
 
   const rows: Analysis[] = [
     { ...analysis("up", "uploading"), createdAt: now },
+    { ...analysis("expired", "completed"), createdAt: now, betaExpiresAt: now - 1000 },
     { ...analysis("soon", "completed"), createdAt: now, betaExpiresAt: soon },
     { ...analysis("later", "completed"), createdAt: now, betaExpiresAt: later },
     { ...analysis("untagged", "completed"), createdAt: now },
   ];
   expect(buildHistoryView(rows, { query: "", status: "uploading", period: "all", sort: "newest" }, now).map(r => r.id)).toEqual(["up"]);
   expect(buildHistoryView(rows, { query: "", status: "expiring", period: "all", sort: "newest" }, now).map(r => r.id)).toEqual(["soon"]);
+  expect(buildHistoryView(rows, { query: "", status: "expired", period: "all", sort: "newest" }, now).map(r => r.id)).toEqual(["expired"]);
 });

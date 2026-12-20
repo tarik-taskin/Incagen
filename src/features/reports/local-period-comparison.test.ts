@@ -175,15 +175,15 @@ describe("deterministic two-period tabular comparison", () => {
     expect(drop.groups[0].firstPhysicalRows).toEqual([2]);
     expect(drop.groups[0].secondPhysicalRows).toEqual([5]);
 
-    // 062 & 063: Hatalı satır sessizce düşürülmez, konumu bildirilir; boş satır invalid sayılmaz.
+    // 062, 063 & 073: Dolu satırda boş ölçüm (row 3) ve hatalı metin (row 4) sessizce düşürülmez; tamamen boş satır (row 5) empty sayılır.
     const invalid = comparePeriodTables(
-      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", 100] }, { row: 3, values: ["Web", ""] }, { row: 4, values: ["Web", "bozuk"] }] }),
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", 100] }, { row: 3, values: ["Web", ""] }, { row: 4, values: ["Web", "bozuk"] }, { row: 5, values: ["", ""] }] }),
       baseSelection,
       makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["Web", 50] }] }),
       { ...baseSelection, sourceId: "file-1" },
     );
     expect(invalid.status).toBe("invalid-data");
-    expect(invalid.invalidRows).toEqual([{ period: "first", rows: [4] }]);
+    expect(invalid.invalidRows).toEqual([{ period: "first", rows: [3, 4] }]);
     expect(invalid.emptyRowCounts?.first).toBe(1);
 
     // 141: Grup katkı şelalesi toplamı = genel delta (Web +30, Mağaza -50, Bayi +40 = +20).
@@ -200,5 +200,47 @@ describe("deterministic two-period tabular comparison", () => {
       ["Bayi", 40],
     ]);
     expect(waterfall.groups.reduce((s, g) => s + g.contribution, 0)).toBe(waterfall.delta);
+  });
+
+  it("locks mismatched measure/group names, rejects populated blank measures, separates blank vs '—' groups, and enforces currency precision", () => {
+    // 071 & 072: 100 ciro -> 120 adet uyumsuzluğunda +%20 üretilmez.
+    const mismatch = comparePeriodTables(
+      makeTable({ sourceId: "file-0", columns: ["Ekip", "ciro"], rows: [{ row: 2, values: ["Web", 100] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", columns: ["Ekip", "adet"], rows: [{ row: 2, values: ["Web", 120] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(mismatch.status).toBe("measure-mismatch");
+    expect(mismatch.delta).toBeNull();
+    expect(mismatch.percentChange).toBeNull();
+
+    // 073: Adı dolu ama ölçümü boş satır (50 ve null) reddedilir.
+    const partialBlank = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", 50] }, { row: 3, values: ["Mağaza", null] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["Web", 60] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(partialBlank.status).toBe("invalid-data");
+    expect(partialBlank.invalidRows).toEqual([{ period: "first", rows: [3] }]);
+
+    // 075: Para biriminde ikiden fazla ondalık basamak (TRY 1.234) reddedilir.
+    const badPrecision = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["Web", "1.234"] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["Web", "1.00"] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(badPrecision.status).toBe("invalid-data");
+
+    // 074: Boş grup hücresi "(boş)" olarak gerçek "—" etiketinden ayrılır.
+    const distinctGroups = comparePeriodTables(
+      makeTable({ sourceId: "file-0", rows: [{ row: 2, values: ["", 10] }, { row: 3, values: ["—", 20] }] }),
+      baseSelection,
+      makeTable({ sourceId: "file-1", rows: [{ row: 2, values: ["", 15] }, { row: 3, values: ["—", 20] }] }),
+      { ...baseSelection, sourceId: "file-1" },
+    );
+    expect(distinctGroups.status).toBe("comparable");
+    expect(distinctGroups.groups.map(g => g.group).sort()).toEqual(["(boş)", "—"]);
   });
 });

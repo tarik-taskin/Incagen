@@ -1419,5 +1419,7 @@
   "Yarım yükleme": "تحميل غير مكتمل",
   "Yakında silinecek": "قريب الحذف",
   "Planlanan silinme: {0}": "الحذف المجدول: {0}",
-  "Tanı bilgisini önizle": "معاينة بيانات التشخيص"
+  "Tanı bilgisini önizle": "معاينة بيانات التشخيص",
+  "seçili değil": "غير محدد",
+  "Tanı bilgisi panoya kopyalanamadı; aşağıdan elle seçebilirsiniz.": "تعذر نسخ بيانات التشخيص؛ يمكنك تحديدها يدويًا أدناه."
 }

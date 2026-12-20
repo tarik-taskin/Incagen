@@ -1419,5 +1419,7 @@
   "Yarım yükleme": "Unvollständiger Upload",
   "Yakında silinecek": "Läuft bald ab",
   "Planlanan silinme: {0}": "Geplante Löschung: {0}",
-  "Tanı bilgisini önizle": "Diagnoseinfos ansehen"
+  "Tanı bilgisini önizle": "Diagnoseinfos ansehen",
+  "seçili değil": "nicht ausgewählt",
+  "Tanı bilgisi panoya kopyalanamadı; aşağıdan elle seçebilirsiniz.": "Diagnoseinfos konnten nicht kopiert werden; unten manuell auswählen."
 }

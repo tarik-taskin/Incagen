@@ -686,6 +686,22 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "MISSING_ORACLE" });
     }
     const loc = citation.locator ?? {};
+    // 041 & 042: Pozitif vakalarda dosya biçimi ile konum türü birebir eşleşmelidir (CSV'ye pdfPage verilemez).
+    if (taskCase.kind !== "negative-control" && bounds.format) {
+      const fmt = String(bounds.format).toLowerCase();
+      if (fmt === "csv" && (loc.pdfPage || loc.ocrBbox || !loc.tableRow)) {
+        issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: "LOCATOR_DRIFT" });
+        continue;
+      }
+      if (fmt === "pdf" && (loc.tableRow || !loc.pdfPage)) {
+        issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: "LOCATOR_DRIFT" });
+        continue;
+      }
+      if ((fmt === "png" || fmt === "jpg" || fmt === "jpeg" || fmt === "webp") && (loc.tableRow || !loc.ocrBbox)) {
+        issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: "LOCATOR_DRIFT" });
+        continue;
+      }
+    }
     for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
       if (loc[fmtKey]) formatTallies[fmtKey].checked += 1;
     }
@@ -695,6 +711,24 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     } else {
       for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
         if (loc[fmtKey]) formatTallies[fmtKey].passed += 1;
+      }
+    }
+  }
+
+  // 043 & 044: Karma pozitif vakada her belge ayrı kanıtlanmalı; CSV toplamı tüm veri satırlarını kapsamalı.
+  if (taskCase.caseId === "mixed-csv-ocr-revenue-v1") {
+    for (const doc of taskCase.documents ?? []) {
+      const matchingCitation = citations.find(c => c.sourceId === doc.sourceId);
+      if (!matchingCitation) {
+        issues.push({ sourceId: sanitizeDiagnosticLabel(doc.sourceId, 32), metric: "grounding", reasonCode: "MISSING_CITATIONS" });
+        continue;
+      }
+      const docBounds = docBoundsBySource.get(doc.sourceId);
+      if (String(doc.format ?? "").toLowerCase() === "csv" && Number.isFinite(docBounds?.maxRows)) {
+        const span = matchingCitation.locator?.tableRow;
+        if (!span || span.rowStart !== 1 || span.rowEnd < docBounds.maxRows) {
+          issues.push({ sourceId: sanitizeDiagnosticLabel(doc.sourceId, 32), metric: "locator", reasonCode: "INVALID_TABLE_ROW" });
+        }
       }
     }
   }
@@ -956,14 +990,20 @@ if (isDirectRun) {
     record = verifyReferenceIndex({});
     if (!record.ok) process.exitCode = 1;
   } else if (args.suite === "mixed-v1") {
-    const candidateResults = args.candidate && existsSync(args.candidate)
-      ? JSON.parse(readFileSync(args.candidate, "utf8"))
-      : undefined;
-    record = evaluateMixedReferenceSuite({
-      candidateResults,
-      selfTest: args["self-test"] === true,
-    });
-    if (record.overallDecision === "fail") process.exitCode = 1;
+    // 047: Öz sınama ile gerçek aday aynı komutta karıştırılamaz.
+    if (args["self-test"] === true && args.candidate) {
+      record = { suite: "mixed-v1", overallDecision: "fail", error: "--self-test ve --candidate birlikte kullanılamaz." };
+      process.exitCode = 1;
+    } else {
+      const candidateResults = args.candidate && existsSync(args.candidate)
+        ? JSON.parse(readFileSync(args.candidate, "utf8"))
+        : undefined;
+      record = evaluateMixedReferenceSuite({
+        candidateResults,
+        selfTest: args["self-test"] === true,
+      });
+      if (record.overallDecision === "fail") process.exitCode = 1;
+    }
   } else {
     record = evaluateAnalysisOffline({
       caseId: args.case,

@@ -14,18 +14,26 @@ export const RETENTION_MAX_PAGES = 4;
 
 export interface RetentionCursor {
   lastExpiresAtMs: number;
+  lastExpiresAtSeconds?: number;
   lastExpiresAtNanos?: number;
   lastDocPath: string;
   version?: number;
   updatedAt: number;
 }
 
-// Saklama imlecinin tam Firestore zaman damgasını (saniye + nanosaniye) hesaplar.
-function cursorTimestampParts(cursor: Pick<RetentionCursor, "lastExpiresAtMs" | "lastExpiresAtNanos">): { seconds: number; nanoseconds: number } {
-  if (typeof cursor.lastExpiresAtNanos === "number" && Number.isInteger(cursor.lastExpiresAtNanos) && cursor.lastExpiresAtNanos >= 0 && cursor.lastExpiresAtNanos < 1_000_000_000) {
-    return { seconds: Math.floor(cursor.lastExpiresAtMs / 1000), nanoseconds: cursor.lastExpiresAtNanos };
+// Saklama imlecinin tam Firestore zaman damgasını (saniye + nanosaniye) hassasiyet kaybı olmadan hesaplar.
+function cursorTimestampParts(cursor: Pick<RetentionCursor, "lastExpiresAtMs" | "lastExpiresAtSeconds" | "lastExpiresAtNanos">): { seconds: number; nanoseconds: number } {
+  const hasNanos = typeof cursor.lastExpiresAtNanos === "number"
+    && Number.isInteger(cursor.lastExpiresAtNanos)
+    && cursor.lastExpiresAtNanos >= 0
+    && cursor.lastExpiresAtNanos < 1_000_000_000;
+  if (typeof cursor.lastExpiresAtSeconds === "number" && Number.isSafeInteger(cursor.lastExpiresAtSeconds) && cursor.lastExpiresAtSeconds >= 0 && hasNanos) {
+    return { seconds: cursor.lastExpiresAtSeconds, nanoseconds: cursor.lastExpiresAtNanos! };
   }
-  const ts = Timestamp.fromMillis(cursor.lastExpiresAtMs);
+  if (hasNanos) {
+    return { seconds: Math.floor(cursor.lastExpiresAtMs / 1000), nanoseconds: cursor.lastExpiresAtNanos! };
+  }
+  const ts = Timestamp.fromMillis(Math.floor(cursor.lastExpiresAtMs));
   return { seconds: ts.seconds, nanoseconds: ts.nanoseconds };
 }
 
@@ -122,26 +130,38 @@ type RetentionDoc = {
 
 const validDocPathPattern = /^users\/[^/]+\/analyses\/[^/]+$/;
 
-// Kalıcı imlecin yalnızca geçerli zaman damgası ve tam Firestore analiz belge yolu taşıdığını doğrular.
+// Kalıcı imlecin yalnızca geçerli zaman damgası ve tam Firestore analiz belge yolu taşıdığını doğrular; ondalık ms değerinde nanosaniye kaybını önler.
 export function parseRetentionCursor(raw: unknown, now: number): { cursor: RetentionCursor | null; fallback: boolean; legacy: boolean } {
   if (raw === null || raw === undefined) return { cursor: null, fallback: false, legacy: false };
   if (typeof raw !== "object" || Array.isArray(raw)) return { cursor: null, fallback: true, legacy: false };
   const record = raw as Partial<RetentionCursor>;
-  const validExpiry = typeof record.lastExpiresAtMs === "number"
-    && Number.isSafeInteger(record.lastExpiresAtMs)
+  const hasSeconds = typeof record.lastExpiresAtSeconds === "number"
+    && Number.isSafeInteger(record.lastExpiresAtSeconds)
+    && record.lastExpiresAtSeconds >= 0;
+  const hasMs = typeof record.lastExpiresAtMs === "number"
+    && Number.isFinite(record.lastExpiresAtMs)
     && record.lastExpiresAtMs > 0
     && record.lastExpiresAtMs <= now + 60_000;
+  const validExpiry = hasMs || (hasSeconds && record.lastExpiresAtSeconds! * 1000 <= now + 60_000);
   const validPath = typeof record.lastDocPath === "string" && validDocPathPattern.test(record.lastDocPath);
   if (!validExpiry || !validPath) return { cursor: null, fallback: true, legacy: false };
   const hasNanos = typeof record.lastExpiresAtNanos === "number"
     && Number.isInteger(record.lastExpiresAtNanos)
     && record.lastExpiresAtNanos >= 0
     && record.lastExpiresAtNanos < 1_000_000_000;
+  const derivedMs = hasMs ? Math.floor(record.lastExpiresAtMs!) : record.lastExpiresAtSeconds! * 1000;
+  const derivedSeconds = hasSeconds ? record.lastExpiresAtSeconds! : Math.floor(derivedMs / 1000);
+  const derivedNanos = hasNanos
+    ? record.lastExpiresAtNanos!
+    : hasMs && !Number.isInteger(record.lastExpiresAtMs!)
+      ? Math.round((record.lastExpiresAtMs! - Math.floor(record.lastExpiresAtMs!)) * 1_000_000) + (Math.floor(record.lastExpiresAtMs!) % 1000) * 1_000_000
+      : undefined;
   const isLegacy = record.version !== 2 || !hasNanos;
   return {
     cursor: {
-      lastExpiresAtMs: record.lastExpiresAtMs!,
-      ...(hasNanos ? { lastExpiresAtNanos: record.lastExpiresAtNanos } : {}),
+      lastExpiresAtMs: derivedMs,
+      lastExpiresAtSeconds: derivedSeconds,
+      ...(derivedNanos !== undefined ? { lastExpiresAtNanos: Math.min(999_999_999, Math.max(0, derivedNanos)) } : {}),
       lastDocPath: record.lastDocPath!,
       ...(isLegacy ? {} : { version: 2 }),
       updatedAt: typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt) ? record.updatedAt : 0,
@@ -151,7 +171,7 @@ export function parseRetentionCursor(raw: unknown, now: number): { cursor: Reten
   };
 }
 
-// Varsayılan Firestore imleç deposu; eşzamanlı çalıştırmaların ters sırada biterek imleci geri almasını önler.
+// Varsayılan Firestore imleç deposu; eşzamanlı çalıştırmaların ters sırada biterek imleci geri almasını veya sıfırlamasını önler.
 function defaultCursorStore() {
   const ref = getFirestore().doc(cursorDocPath);
   return {
@@ -165,8 +185,12 @@ function defaultCursorStore() {
         const currentSnap = await tx.get(ref);
         const current = currentSnap.exists ? currentSnap.data() as RetentionCursor : null;
         if (cursor === null) {
-          // Başka bir çalışma daha ileri bir imleç yazdıysa wrap sıfırlaması o ilerlemeyi silmez.
-          if (current && expectedPrior && compareRetentionCursor(current, expectedPrior) !== 0) return;
+          // 006: Boş imleçle başlayan eski tur veya farklı imlece sahip tur daha yeni ilerlemeyi sıfırlayamaz.
+          if (current) {
+            if (!expectedPrior) return;
+            const parsedCurrent = parseRetentionCursor(current, Math.max(current.updatedAt ?? 0, Date.now())).cursor;
+            if (parsedCurrent && compareRetentionCursor(parsedCurrent, expectedPrior) !== 0) return;
+          }
           if (currentSnap.exists) tx.delete(ref);
           return;
         }
@@ -247,7 +271,7 @@ export async function deleteExpiredBetaAnalyses(
   let firestoreFailures = 0;
   let otherFailures = 0;
   let pageCursor: unknown = null;
-  let lastProcessedDoc: { expiresAtMs: number; expiresAtNanos: number; path: string } | null = null;
+  let lastProcessedDoc: { expiresAtMs: number; expiresAtSeconds: number; expiresAtNanos: number; path: string } | null = null;
   let oldestOverdueMs: number | null = null;
   let wrapped = false;
   let budgetExhausted = false;
@@ -255,6 +279,7 @@ export async function deleteExpiredBetaAnalyses(
 
   let page = 0;
   let legacySkipPages = legacyCursor ? 10 : 0;
+  let legacyExtraReads = 0;
   while (page < maxPages) {
     const batch = await fetchPage(deadline, pageSize, pageCursor, minExpiresAt, pageCursor ? null : savedCursor, legacyCursor);
     if (!batch.docs.length) {
@@ -267,11 +292,12 @@ export async function deleteExpiredBetaAnalyses(
       const docPath = docSnap.ref.path ?? (owner ? `users/${owner.id}/analyses/${docSnap.id}` : docSnap.id);
       const rawExpiry = docSnap.data?.().betaExpiresAt;
       const docExpiresAtMs = rawExpiry instanceof Timestamp ? rawExpiry.toMillis() : null;
+      const docExpiresAtSeconds = rawExpiry instanceof Timestamp ? rawExpiry.seconds : Math.floor((savedCursor?.lastExpiresAtMs ?? now) / 1000);
       const docExpiresAtNanos = rawExpiry instanceof Timestamp ? rawExpiry.nanoseconds : 0;
 
       if (savedCursor && docExpiresAtMs !== null) {
         const cmp = compareRetentionCursor(
-          { lastExpiresAtMs: docExpiresAtMs, lastExpiresAtNanos: docExpiresAtNanos, lastDocPath: docPath, updatedAt: 0 },
+          { lastExpiresAtMs: docExpiresAtMs, lastExpiresAtSeconds: docExpiresAtSeconds, lastExpiresAtNanos: docExpiresAtNanos, lastDocPath: docPath, updatedAt: 0 },
           savedCursor,
         );
         if (cmp <= 0) continue;
@@ -291,6 +317,7 @@ export async function deleteExpiredBetaAnalyses(
       }
       lastProcessedDoc = {
         expiresAtMs: docExpiresAtMs ?? savedCursor?.lastExpiresAtMs ?? now,
+        expiresAtSeconds: docExpiresAtMs !== null ? docExpiresAtSeconds : (savedCursor?.lastExpiresAtSeconds ?? Math.floor(now / 1000)),
         expiresAtNanos: docExpiresAtMs !== null ? docExpiresAtNanos : (savedCursor?.lastExpiresAtNanos ?? 0),
         path: docPath,
       };
@@ -326,6 +353,7 @@ export async function deleteExpiredBetaAnalyses(
     pageCursor = batch.docs[batch.docs.length - 1];
     if (processedInBatch === 0 && legacySkipPages > 0) {
       legacySkipPages -= 1;
+      legacyExtraReads += batch.docs.length;
       continue;
     }
     page += 1;
@@ -335,6 +363,7 @@ export async function deleteExpiredBetaAnalyses(
   const nextCursor: RetentionCursor | null = !wrapped && budgetExhausted && lastProcessedDoc
     ? {
         lastExpiresAtMs: lastProcessedDoc.expiresAtMs,
+        lastExpiresAtSeconds: lastProcessedDoc.expiresAtSeconds,
         lastExpiresAtNanos: lastProcessedDoc.expiresAtNanos,
         lastDocPath: lastProcessedDoc.path,
         version: 2,
@@ -364,6 +393,7 @@ export async function deleteExpiredBetaAnalyses(
     cursorFallback,
     cursorReadFailed,
     cursorWriteFailed,
+    legacyExtraReads,
     oldestOverdueAgeMs: oldestOverdueMs !== null ? Math.max(0, now - oldestOverdueMs) : 0,
   });
 

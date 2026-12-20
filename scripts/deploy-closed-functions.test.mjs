@@ -853,8 +853,9 @@ test("enforces consistent live baseline, live Netlify manifest, gh re-verificati
   assert.equal(launched.evidence.kind, "approved-decision");
   assert.equal(launched.qualityGate.source, "gh-reverified");
 
-  // 044: Uydurma veya draft deployId reddedilir.
+  // 044 & 051: Uydurma, draft veya tek karakter tekrarlı 24×a deployId reddedilir.
   assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "draft-fake-id", site: siteUrl }, prevSha), /hex deployId/);
+  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "a".repeat(24), site: siteUrl }, prevSha), /hex deployId/);
 
   // 049: Eski yeşil koşu varken daha yeni başarısız koşu varsa reddedilir.
   const runUrlBase = "https://github.com/tarik-taskin/Incagen/actions/runs/";

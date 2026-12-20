@@ -7,28 +7,53 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
-### 2026-12-20 — Furkan / Antigravity: TASK-0038, kabul düzeltmeleri, günlük davetli iş akışları ve yerel analiz yetenekleri (200 görev)
+### 2026-12-20 — Furkan / Antigravity: TASK-0039, 0038 açıklarının kapatılması ve yeni özellikler (220 görev)
 
-- [x] Sahip: Furkan — **A · 001–010 · Saklama kuyruğu (`TASK-0037/034–039`).** 351 belgeli açlık regresyonu reprodüke edilip `analysis-deletion.ts` içinde Firestore `orderBy("betaExpiresAt", "asc").orderBy(FieldPath.documentId(), "asc")` v2 imleci (`seconds`, `nanoseconds`, `lastDocPath`), eski ms imleci için `startAt`, başa dönüşte kilitlenen belgelerin yeniden taranması ve işlemsel monoton karşılaştırmayla çözüldü (`analysis-deletion.test.ts` `8/8`, `build:functions` ve gerçek Firestore emülatöründe `test:integration` `23/23` geçti; mevcut tek alan `betaExpiresAt` `COLLECTION_GROUP` indeksi ek bileşik indeks olmadan çalıştı).
-- [x] Sahip: Furkan — **B · 011–020 · Yarım yükleme (`TASK-0037/151–165`).** Web Crypto `computeFileSha256` (`file-hash.ts`), `createAnalysis` `checkOnly: true` + `sha256` + `fileChecks` (`verified`/`missing`/`unreadable`/`legacy-unverified`, başlangıçta `missing`), sunucu bayt SHA doğrulaması, `ResumeUploadSection` ve `WorkspaceProvider` kesinti korumaları eklendi (`file-hash.test 2/2`, `workspace-provider.test 16/16`, `i18n/runtime.test 4/4`, emülatör `integration` `24/24`).
-- [x] Sahip: Furkan — **C · 021–030 · Tek belgeyi değiştir (`TASK-0037/061–075`).** `storage.rules` içinde `review` durumunda `file-[0-4].replacement-<token>` izni, `prepareAnalysis` `replaceSource` atomik swap + `priorReview.artifactAttempt` üzerinden sağlam türevleri yeniden kullanma (`reusedCount: 2, parsedCount: 1`), `AnalysisPage` satır bazlı `"Dosyayı değiştir"` + boyut/uzantı/iptal koruması ve 5 dil desteği tamamlandı (`analysis-page.lifecycle.test 21/21`, emülatör `integration` `24/24`).
-- [x] Sahip: Furkan — **D · 031–040 · Raporun doğru sürümü (`TASK-0037/046–060, 091–105`).** Ortak `verifyArtifactIdentity` doğrulayıcısı, `preparationAttempt` anahtar ve kapsam koruması, yapay metadata uydurmama, aynı `attemptId` + farklı `artifactSha256` ve eski `preparationAttempt` reddi ile `live-analysis-report.tsx` `isStaleArtifact` genişletmesi tamamlandı (`tabular-session.test 22/22`).
-- [x] Sahip: Furkan — **E · 041–050 · Yayın kanıtı (`TASK-0037/016–030`).** `deploy-closed-functions.mjs` içinde hex `deployId` doğrulaması, en güncel GitHub `Quality` koşusunu seçme (eski yeşil + yeni kırmızı engeli), manifestte açık boolean zorunluluğu, ilk açılışta `--acceptance-evidence` zorunluluğu ve genişletilmiş TOCTOU son okuma kontrolleri eklendi (`deploy-closed-functions.test 7/7`, `test:scripts 145/145`).
-- [x] Sahip: Furkan — **F · 051–060 · Gerçek karma belge sınavı (`TASK-0037/166–180`).** `evaluate-analysis-offline.mjs` varsayılan sentetik doldurması açık `--self-test` kipine taşındı; boş aday/eksik metrik reddi, `-12345` sonlu yanlış metrik reddi, bağımsız kaynak hakemi, `checked=0` → `"not-measured"`, kesin negatif neden kodları ve sonlu+başarılı OS eşlik kapısı eklendi (`evaluate-analysis-offline.test 9/9`).
-- [x] Sahip: Furkan — **G · 061–070 · Dönem hesabı ve gerçek satır (`TASK-0037/136–150`).** `parseScaledDecimal` sayısal XLSX hücrelerinde biçimden bağımsız (`-10..10` ve `100 -> 12.50 = -87.50 / -%87.50`), `"1.234"` metin vs `1.234` sayı ayrımı, boş/geçersiz satır ayrımı (sessiz düşürme yok), 5.000 satır/12 grup sınırı ve grup katkı şelalesi (`contribution`) eklendi (`local-period-comparison.test 4/4`).
-- [x] Sahip: Furkan — **H · 071–080 · Yerel OCR kanıtı (`TASK-0037/076–090, 121–135`).** `verifyLocalSummaryProvenance` sıkı `textRange` tamsayı/sınır + ham dilim, `origin` (`text-layer`/`ocr`) ve `bbox` denetimi kazandı; `detectConflicts` tüm destekleyici kaynakları korudu; `local-summary-markdown.ts` güvenli düz metin kaçışı ve `bbox` korumasını ekledi (`local-summary.test 7/7`).
-- [x] Sahip: Furkan — **I · 081–090 · Analizden önce tabloyu kontrol et (davetli beta).** `auditTableSample` (`tabular-sample.ts`) ve `TabularAnalysisPanel` `"Tabloyu kontrol et"` eylemi ile kota/model çağrısı olmadan örnek satır sayısı, boş ölçüm, benzersiz grup ve ikili biçim belirsizliği (`tr`/`en`) eklendi (`tabular-sample.test 2/2`, 5 dil).
-- [ ] Sahip: Furkan — **J · 091–100 · İlk doğru rapor (örnekten kendi dosyasına).**
-- [x] Sahip: Furkan — **K · 101–110 · Tutarı oluşturan satırlar (kayıtlı rapor).** `SourceDialog` içinde ayrık dayanak satırlarını koruyan `"Satıra git"` atlama kontrolü ve aralık dışı hata uyarısı eklendi (`source-dialog.test 16/16`, 5 dil).
-- [~] Sahip: Furkan — **L · 111–120 · Raporu inceleme ve teslim (davetli beta).** `createReportMarkdown` içine seçili bulgu alt kümesi (`findingIds`) ve boşluksuz yeniden numaralama eklendi (`live-analysis-download.test 28/28`); UI bulgu seçim kutuları açık.
-- [~] Sahip: Furkan — **M · 121–130 · Gelecek ay aynı çalışmayı tekrarla (davetli beta).** `diffScopeForReuse` (`scope-reuse.ts`) ile başlık kayması, CSV sayfa temizliği ve belirsiz/yinelenen başlık tespiti eklendi (`scope-reuse.test 2/2`); `TabularAnalysisPanel` onay kartı açık.
-- [x] Sahip: Furkan — **N · 131–140 · Geçmiş ve saklama (kullanıcının dosyalarını yönetmesi).** `Analysis.betaExpiresAt`, `resolveBetaExpiryMs`, `HistoryStatusFilter` `"uploading"`/`"expiring"` filtreleri ve `HistoryPage` gerçek planlanan silinme tarihi gösterimi eklendi (`history-view.test 13/13`, 5 dil).
-- [x] Sahip: Furkan — **O · 141–150 · Fark nereden geldi (yalnız emülatör).** `local-period-comparison.ts` ve `local-period-comparison-panel.tsx` içine katkı şelalesi (`contribution`), deterministik sıralama, toplam doğrulaması ve formül enjeksiyonu korumalı yerel CSV indirme eklendi (`local-period-comparison.test 4/4`; üretim `dist/` paketinde 0 bayt).
-- [~] Sahip: Furkan — **P · 151–160 · Belgedeki tutar tabloyla uyuşuyor mu (yalnız emülatör).** Çekirdek `reconcileInvoiceWithTable` (`local-invoice-reconciliation.ts`: `1.250,00` vs `1.249,99 = 0.01`, düşük OCR/para birimi/dönem/SHA-sürüm geçersizleştirme) doğrulandı (`local-invoice-reconciliation.test 2/2`); UI panel bağlantısı açık.
-- [x] Sahip: Furkan — **Q · 161–170 · Destek, dil ve erişilebilirlik.** `buildSupportDiagnosticSnippet` (`support.ts`) izinli kısa rota adları ve doğrulanmış `buildVersion` ile sertleştirildi; `SupportDialog` kopyalama öncesi önizleme `<details>/<pre>` bloğu ve 5 dil anahtarları tamamlandı (`support-dialog.test 2/2`, `support.test 12/12`, `i18n/runtime.test 4/4`).
-- [~] Sahip: Furkan — **R · 171–180 · Bağımsız ölçüm ve CI.** `Quality` iş akışına PII’siz `evaluate-analysis-offline.mjs --verify-index` adımı eklendi (`quality.yml`).
-- [ ] Sahip: Furkan — **S · 181–190 · Yük, dayanıklılık ve sürüm kabulü.**
-- [ ] Sahip: Furkan — **T · 191–200 · GitHub ve Netlify finali.**
+- [~] Sahip: Furkan — **001–010 · Saklama ve gerçek veritabanı (`0038/A`).** Float ms/nanos (`005`), boş imleç sıfırlama engeli (`006`) ve `legacyExtraReads` sayacı (`008`) düzeltildi (`analysis-deletion.test 8/8`, emülatör `integration 24/24`); 351 kayıtlı canlı emülatör toplu provası açık.
+- [~] Sahip: Furkan — **011–020 · Yüklemeyi güvenle sürdür (`0038/B`).** `resumeUpload` `checkOnly: true` (`012`) ile silinen kaydın yeniden açılması engellendi (`workspace-provider.test 16/16`, emülatör `24/24`); iki sekme / E2E bayt ölçümü açık.
+- [~] Sahip: Furkan — **021–030 · Belge değişiminde tutarlılık (`0038/C`).** `storage.rules` token bağı (`022`), sunucu taraflı staging yolu (`024`), transaction sonrası kopya + temizlik (`026`, `027`) ve `PARSER_VERSION` eşliği (`028`) düzeltildi (emülatör `24/24`); iki geçerli token yarışı açık.
+- [~] Sahip: Furkan — **031–040 · Doğru rapor ve seçili çıktı (`0038/D`).** `createReportMarkdown` `findingIds` özet filtresi (`037`), eksik dayanak uyarısı (`038`) ve boş/bilinmeyen seçim reddi (`039`) eklendi (`live-analysis-download.test 28/28`).
+- [~] Sahip: Furkan — **041–050 · Karma değerlendirme ve gerçek aday (`0038/F,R`).** Biçim-konum uyumu (`041`, `042`: CSV’ye `pdfPage: 1` reddi), tam CSV satır/belge kapsamı (`043`, `044`) ve `--self-test` + `--candidate` ayrımı (`047`) eklendi (`evaluate-analysis-offline.test 9/9`).
+- [~] Sahip: Furkan — **051–060 · Yayın doğrulayıcısı (`0038/E`).** Tek karakter tekrarlı `24×a` sahte `deployId` reddedildi (`051`, `deploy-closed-functions.test 7/7`); gerçek Netlify deploy kaydı ve iki manifest kıyası açık.
+- [ ] Sahip: Furkan — **061–070 · Kotasız tam tablo denetimi (`0038/I`).**
+- [~] Sahip: Furkan — **071–080 · Dönem hesaplarının doğruluğu (`0038/G`).** Uyumsuz ölçüm/grup kilidi (`071`, `072`: `100 ciro -> 120 adet`), dolu satırda boş ölçüm reddi (`073`), `"(boş)"` vs `"—"` (`074`), 2 ondalık para hassasiyeti (`075`) ve `1e12` sınırı (`076`) düzeltildi (`local-period-comparison.test 5/5`).
+- [~] Sahip: Furkan — **081–090 · OCR dayanağı (`0038/H`).** `verifyLocalSummaryProvenance` gerçek OCR bölge kesişimi ve metin bağı eklendi (`081`, `082`, `local-summary.test 7/7`).
+- [ ] Sahip: Furkan — **091–100 · İlk rapora ulaşma (`0038/J`).**
+- [~] Sahip: Furkan — **101–110 · Satır inceleme (`0038/K`).** Satır atlamada `1e2`/ondalık reddi eklendi (`101`, `source-dialog.tsx`).
+- [ ] Sahip: Furkan — **111–120 · Yönetim özeti (`0038/L`).**
+- [ ] Sahip: Furkan — **121–130 · Ay değiştirerek tekrar kullan (`0038/M`).**
+- [~] Sahip: Furkan — **131–140 · Geçmiş ve vade (`0038/N`).** `expiring` ve `expired` filtreleri ayrıldı (`131`, `history-view.test 13/13`).
+- [ ] Sahip: Furkan — **141–150 · Yerel dönem farkı (`0038/O`).**
+- [ ] Sahip: Furkan — **151–160 · Yerel belge mutabakatı (`0038/P`).**
+- [~] Sahip: Furkan — **161–170 · Destek ve kullanılabilirlik (`0038/Q`).** `SupportDialog` tek kaynaklı gerçek zaman önizleme/pano, kategori değişiminde sıfırlama ve pano reddinde manuel seçim (`161`, `162`, `164`, `165`, `support-dialog.test 2/2`).
+- [~] Sahip: Furkan — **171–180 · Yeni özellik · hatalı satırları düzeltme listesi.** `audit-fix-list.ts` çekirdeği (`6 -> 2 = 4 çözüldü, 2 açık`, PII’siz CSV) doğrulandı (`audit-fix-list.test 1/1`); UI bağlantısı açık.
+- [~] Sahip: Furkan — **181–190 · Yeni özellik · raporda grupları karşılaştır.** `group-compare.ts` çekirdeği (`125 vs 90 = 35`, sıfır baz/aynı grup/birim koruması) doğrulandı (`group-compare.test 2/2`); UI bağlantısı açık.
+- [~] Sahip: Furkan — **191–200 · Yeni özellik · rapor içinde kanıt arama.** `report-search.ts` çekirdeği (TR `İ/ı` + Arapça + kaynak + gözlem/yorum filtresi) doğrulandı (`report-search.test 1/1`); UI bağlantısı açık.
+- [ ] Sahip: Furkan — **201–210 · Ölçüm ve kabul (`0038/R,S`).**
+- [ ] Sahip: Furkan — **211–220 · GitHub ve Netlify teslimi (`0038/T`).**
+
+### 2026-12-20 — Furkan / Antigravity: TASK-0038 (bağımsız denetim sonrası açık takip — devralanlar TASK-0039)
+
+- [~] Sahip: Furkan — **A · 001–010 · Saklama kuyruğu.** `TASK-0039/001–010` ile kapatılıyor.
+- [~] Sahip: Furkan — **B · 011–020 · Yarım yükleme.** `TASK-0039/011–020` ile kapatılıyor.
+- [~] Sahip: Furkan — **C · 021–030 · Tek belgeyi değiştir.** `TASK-0039/021–030` ile kapatılıyor.
+- [~] Sahip: Furkan — **D · 031–040 · Raporun doğru sürümü.** `TASK-0039/031–040` ile kapatılıyor.
+- [!] Sahip: Furkan — **E · 041–050 · Yayın kanıtı.** Sahte `deployId` ve iki manifest bağı `TASK-0039/051–060` ile düzeltiliyor.
+- [!] Sahip: Furkan — **F · 051–060 · Gerçek karma belge sınavı.** CSV’ye PDF konumu ve kaynak bağı `TASK-0039/041–050` ile düzeltiliyor.
+- [!] Sahip: Furkan — **G · 061–070 · Dönem hesabı ve gerçek satır.** Uyumsuz ölçüm/boş satır/fiziksel satır eşlemesi `TASK-0039/071–080` ile düzeltiliyor.
+- [!] Sahip: Furkan — **H · 071–080 · Yerel OCR kanıtı.** Kutu kesişimi ve sayfa güven filtresi `TASK-0039/081–090` ile düzeltiliyor.
+- [!] Sahip: Furkan — **I · 081–090 · Analizden önce tabloyu kontrol et.** Tam tablo denetimi `TASK-0039/061–070` ile düzeltiliyor.
+- [ ] Sahip: Furkan — **J · 091–100 · İlk doğru rapor.** `TASK-0039/091–100`.
+- [~] Sahip: Furkan — **K · 101–110 · Tutarı oluşturan satırlar.** `TASK-0039/101–110`.
+- [~] Sahip: Furkan — **L · 111–120 · Raporu inceleme ve teslim.** `TASK-0039/111–120`.
+- [~] Sahip: Furkan — **M · 121–130 · Gelecek ay aynı çalışmayı tekrarla.** `TASK-0039/121–130`.
+- [~] Sahip: Furkan — **N · 131–140 · Geçmiş ve saklama.** `TASK-0039/131–140`.
+- [~] Sahip: Furkan — **O · 141–150 · Fark nereden geldi (yalnız emülatör).** `TASK-0039/141–150`.
+- [~] Sahip: Furkan — **P · 151–160 · Belgedeki tutar tabloyla uyuşuyor mu (yalnız emülatör).** `TASK-0039/151–160`.
+- [!] Sahip: Furkan — **Q · 161–170 · Destek, dil ve erişilebilirlik.** Tek kaynaklı tanı zamanı/sürüm `TASK-0039/161–170`.
+- [~] Sahip: Furkan — **R · 171–180 · Bağımsız ölçüm ve CI.** `TASK-0039/041–050, 201–210`.
+- [~] Sahip: Furkan — **S · 181–190 · Yük, dayanıklılık ve sürüm kabulü.** `TASK-0039/201–210`.
+- [~] Sahip: Furkan — **T · 191–200 · GitHub ve Netlify finali.** `TASK-0039/211–220`.
 
 ### 2026-12-14 — Furkan / Antigravity: TASK-0037, yayın güvenliği, saklama/audit/rapor düzeltmeleri ve ilk ürün/yerel M3-B teslimleri (225 görev)
 

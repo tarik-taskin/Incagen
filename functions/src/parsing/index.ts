@@ -8,7 +8,7 @@ import { parsePptxDocument } from "./pptx";
 import { parseJsonDocument, parseTextDocument } from "./text";
 import { parseXlsxDocument } from "./xlsx";
 
-export { countDocumentCharacters, DocumentParseError } from "./common";
+export { countDocumentCharacters, DocumentParseError, PARSER_VERSION } from "./common";
 
 export interface DocumentInput {
   sourceId: string;
