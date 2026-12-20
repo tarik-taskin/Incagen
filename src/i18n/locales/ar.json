@@ -1389,5 +1389,19 @@
   "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.": "تُحفظ التحليلات الجدولية التجريبية الجديدة لمدة 30 يومًا؛ وتحتفظ كائنات Storage بحماية حذف مؤقت لمدة 7 أيام إضافية بعد الحذف النهائي.",
   "Tanı bilgisini kopyala": "نسخ بيانات التشخيص",
   "Tanı bilgisi kopyalandı": "تم نسخ بيانات التشخيص",
-  "Kişisel e-posta veya belge içeriği içermez.": "لا يتضمن البريد الشخصي أو محتوى المستندات."
+  "Kişisel e-posta veya belge içeriği içermez.": "لا يتضمن البريد الشخصي أو محتوى المستندات.",
+  "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.": "{0}: محتوى الملف لا يطابق بصمة البيان الأصلية.",
+  "Okunamıyor · üzerine yazılmadı": "غير قابل للقراءة · لم يُستبدل",
+  "İçerik özeti yok · yeniden başlatın": "لا توجد بصمة محتوى · أعد البدء بأمان",
+  "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.": "لا يحتوي هذا التحميل الجزئي القديم على بصمة محتوى. ابدأ تحليلًا جديدًا للمتابعة بأمان.",
+  "Yeni analiz başlat": "بدء تحليل جديد",
+  "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.": "تعذر التحقق من الملف على الخادم الآن؛ أعد المحاولة دون الكتابة فوقه.",
+  "İçerik doğrulanıyor…": "جارٍ التحقق من المحتوى…",
+  "Aktarımı durdur": "إيقاف النقل",
+  "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).": "يتجاوز الحجم الإجمالي الحد المسموح ({0} > {1}).",
+  "Dosya değiştiriliyor…": "جارٍ استبدال الملف…",
+  "Dosyayı değiştir": "استبدال الملف",
+  "{0} dosyasını değiştir": "استبدال {0}",
+  "Değiştirme iptal edildi; mevcut inceleme korundu.": "أُلغي الاستبدال؛ تم الاحتفاظ بالمراجعة الحالية.",
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "إصدار التقرير لا يطابق السجل الحالي؛ يرجى إعادة التحميل."
 }

@@ -1389,5 +1389,19 @@
   "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.": "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.",
   "Tanı bilgisini kopyala": "Tanı bilgisini kopyala",
   "Tanı bilgisi kopyalandı": "Tanı bilgisi kopyalandı",
-  "Kişisel e-posta veya belge içeriği içermez.": "Kişisel e-posta veya belge içeriği içermez."
+  "Kişisel e-posta veya belge içeriği içermez.": "Kişisel e-posta veya belge içeriği içermez.",
+  "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.": "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.",
+  "Okunamıyor · üzerine yazılmadı": "Okunamıyor · üzerine yazılmadı",
+  "İçerik özeti yok · yeniden başlatın": "İçerik özeti yok · yeniden başlatın",
+  "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.": "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.",
+  "Yeni analiz başlat": "Yeni analiz başlat",
+  "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.": "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.",
+  "İçerik doğrulanıyor…": "İçerik doğrulanıyor…",
+  "Aktarımı durdur": "Aktarımı durdur",
+  "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).": "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).",
+  "Dosya değiştiriliyor…": "Dosya değiştiriliyor…",
+  "Dosyayı değiştir": "Dosyayı değiştir",
+  "{0} dosyasını değiştir": "{0} dosyasını değiştir",
+  "Değiştirme iptal edildi; mevcut inceleme korundu.": "Değiştirme iptal edildi; mevcut inceleme korundu.",
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin."
 }

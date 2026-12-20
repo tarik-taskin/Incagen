@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytesResumable, type UploadTask } from "firebase/storage";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
-import { ANALYSIS_OBJECTIVE_MAX_LENGTH, createSchema, LIMITS, type CreateAnalysis } from "../../functions/src/contracts";
+import { ANALYSIS_OBJECTIVE_MAX_LENGTH, createSchema, LIMITS, type CreateAnalysis, type UploadFileCheck } from "../../functions/src/contracts";
+import { computeFileSha256 } from "../features/files/file-hash";
 import { useFileSelectionState } from "../hooks/use-file-selection";
 import { type PreparedFile } from "../features/files/file-rules";
 import { WorkspaceContext, type Draft, type PreparationOutcome, type PreparationPhase, type UploadingFile } from "../lib/workspace-context";
@@ -273,8 +274,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     selection.dismissAcceptance();
     try {
       const services = getServices();
-      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[] }>(services.functions, "createAnalysis");
-      const { data } = await create(parsed.data);
+      const fileHashes = await Promise.all(selection.files.map(({ file }) => computeFileSha256(file)));
+      if (!isSameSession()) return;
+      if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+      const createPayload: CreateAnalysis = {
+        ...parsed.data,
+        files: parsed.data.files.map((item, idx) => ({ ...item, sha256: fileHashes[idx] })),
+      };
+      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[]; fileChecks?: UploadFileCheck[] }>(services.functions, "createAnalysis");
+      const { data } = await create(createPayload);
       if (!isSameSession()) return;
       if (cancelled.current) throw new Error("Yükleme iptal edildi.");
       createdId = data.id;
@@ -299,6 +307,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return { id: createdId, ready };
       }
+      const unreadable = (data.fileChecks ?? []).find(item => item.state === "unreadable");
+      if (unreadable) throw new Error("Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.");
       const uploadedSet = new Set(data.uploadedKeys ?? []);
       const total = selection.files.reduce((n, f) => n + f.file.size, 0);
       let completed = 0;
@@ -314,7 +324,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setPhase("uploading");
         setUploadingFile({ name: item.file.name, index: i + 1, total: selection.files.length });
         await new Promise<void>((resolve, reject) => {
-          const upload = uploadBytesResumable(ref(services.storage, data.paths[i]), item.file, { contentType: item.file.type || "application/octet-stream" });
+          const upload = uploadBytesResumable(ref(services.storage, data.paths[i]), item.file, {
+            contentType: item.file.type || "application/octet-stream",
+            customMetadata: { sha256: fileHashes[i] },
+          });
           task.current = upload;
           upload.on("state_changed", snapshot => {
             if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
@@ -379,7 +392,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     title: string;
     business: string;
     objective: string;
-    manifest: Record<string, { name: string; size: number; contentType: string }>;
+    manifest: Record<string, { name: string; size: number; contentType: string; sha256?: string }>;
     filesByKey: Record<string, File>;
   }) {
     if (lock.current) return;
@@ -415,13 +428,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setProgress(0);
     try {
       const services = getServices();
-      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[] }>(services.functions, "createAnalysis");
+      const create = httpsCallable<CreateAnalysis, { id: string; paths: string[]; uploadedKeys?: string[]; fileChecks?: UploadFileCheck[] }>(services.functions, "createAnalysis");
       const { data } = await create(parsed.data);
       if (!isSameSession()) return;
       if (cancelled.current) throw new Error("Yükleme iptal edildi.");
 
+      const checksByKey = new Map((data.fileChecks ?? []).map(item => [item.key, item]));
+      const unreadable = (data.fileChecks ?? []).find(item => item.state === "unreadable");
+      if (unreadable) throw new Error("Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.");
+      const legacyUnverified = (data.fileChecks ?? []).find(item => item.state === "legacy-unverified");
+      if (legacyUnverified) throw new Error("Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.");
+
       const uploadedSet = new Set(data.uploadedKeys ?? []);
-      const missingEntries = entries.filter(([key]) => !uploadedSet.has(key));
+      const missingEntries = entries.filter(([key]) => {
+        const state = checksByKey.get(key)?.state;
+        return state ? state !== "verified" : !uploadedSet.has(key);
+      });
+      const missingHashes: Record<string, string> = {};
       for (const [key, entry] of missingEntries) {
         const candidate = filesByKey[key];
         if (!candidate) {
@@ -431,6 +454,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (candidate.name !== entry.name || candidate.size !== entry.size || candidateType !== entry.contentType) {
           throw new Error(`${entry.name}: Seçilen dosya boyutu veya türü orijinal manifest ile eşleşmiyor.`);
         }
+        const candidateHash = await computeFileSha256(candidate);
+        if (!isSameSession()) return;
+        if (cancelled.current) throw new Error("Yükleme iptal edildi.");
+        if (entry.sha256 && candidateHash !== entry.sha256) {
+          throw new Error(`${entry.name}: Seçilen dosya içeriği orijinal manifest özetiyle eşleşmiyor.`);
+        }
+        missingHashes[key] = candidateHash;
       }
 
       const total = entries.reduce((sum, [, entry]) => sum + entry.size, 0);
@@ -446,7 +476,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setPhase("uploading");
         setUploadingFile({ name: entry.name, index: idx + 1, total: entries.length });
         await new Promise<void>((resolve, reject) => {
-          const upload = uploadBytesResumable(ref(services.storage, data.paths[idx]), file, { contentType: entry.contentType });
+          const upload = uploadBytesResumable(ref(services.storage, data.paths[idx]), file, {
+            contentType: entry.contentType,
+            ...(missingHashes[key] ? { customMetadata: { sha256: missingHashes[key] } } : {}),
+          });
           task.current = upload;
           upload.on("state_changed", snapshot => {
             if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));

@@ -37,7 +37,7 @@ export interface WorkspaceState {
     title: string;
     business: string;
     objective: string;
-    manifest: Record<string, { name: string; size: number; contentType: string }>;
+    manifest: Record<string, { name: string; size: number; contentType: string; sha256?: string }>;
     filesByKey: Record<string, File>;
   }) => Promise<{ id: string; ready: boolean; skippedKeys: string[]; uploadedBytes: number } | undefined>;
   completeDraft: (analysisId: string) => void;

@@ -1389,5 +1389,19 @@
   "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.": "Los análisis tabulares beta se conservan 30 días; en Storage permanecen 7 días adicionales con borrado temporal tras eliminarlos.",
   "Tanı bilgisini kopyala": "Copiar diagnóstico",
   "Tanı bilgisi kopyalandı": "Diagnóstico copiado",
-  "Kişisel e-posta veya belge içeriği içermez.": "No incluye correo personal ni contenido de documentos."
+  "Kişisel e-posta veya belge içeriği içermez.": "No incluye correo personal ni contenido de documentos.",
+  "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.": "{0}: El contenido del archivo no coincide con el resumen original del manifiesto.",
+  "Okunamıyor · üzerine yazılmadı": "Ilegible · no sobrescrito",
+  "İçerik özeti yok · yeniden başlatın": "Sin resumen · reiniciar de forma segura",
+  "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.": "Esta carga parcial antigua no tiene resumen de contenido. Inicia un nuevo análisis para continuar de forma segura.",
+  "Yeni analiz başlat": "Iniciar nuevo análisis",
+  "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.": "No se pudo verificar el archivo del servidor en este momento; vuelve a intentarlo sin sobrescribirlo.",
+  "İçerik doğrulanıyor…": "Verificando contenido…",
+  "Aktarımı durdur": "Detener transferencia",
+  "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).": "El tamaño total supera el límite ({0} > {1}).",
+  "Dosya değiştiriliyor…": "Reemplazando archivo…",
+  "Dosyayı değiştir": "Reemplazar archivo",
+  "{0} dosyasını değiştir": "Reemplazar {0}",
+  "Değiştirme iptal edildi; mevcut inceleme korundu.": "Reemplazo cancelado; se conservó la revisión actual.",
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "La versión del informe no coincide con el registro actual; vuelve a cargar."
 }

@@ -1389,5 +1389,19 @@
   "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.": "Neue Beta-Tabellenanalysen werden 30 Tage gespeichert; Storage-Objekte behalten nach Löschung einen 7-tägigen Soft-Delete-Schutz.",
   "Tanı bilgisini kopyala": "Diagnoseinfos kopieren",
   "Tanı bilgisi kopyalandı": "Diagnoseinfos kopiert",
-  "Kişisel e-posta veya belge içeriği içermez.": "Enthält keine E-Mail-Adresse und keine Dokumentinhalte."
+  "Kişisel e-posta veya belge içeriği içermez.": "Enthält keine E-Mail-Adresse und keine Dokumentinhalte.",
+  "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.": "{0}: Der Dateiinhalt stimmt nicht mit der ursprünglichen Prüfsumme überein.",
+  "Okunamıyor · üzerine yazılmadı": "Nicht lesbar · nicht überschrieben",
+  "İçerik özeti yok · yeniden başlatın": "Keine Prüfsumme · neu starten",
+  "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.": "Für diesen älteren unvollständigen Upload fehlt die Prüfsumme. Starten Sie sicher eine neue Analyse.",
+  "Yeni analiz başlat": "Neue Analyse starten",
+  "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.": "Die Serverdatei konnte derzeit nicht geprüft werden; versuchen Sie es erneut, ohne sie zu überschreiben.",
+  "İçerik doğrulanıyor…": "Inhalt wird geprüft…",
+  "Aktarımı durdur": "Übertragung stoppen",
+  "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).": "Die Gesamtgröße überschreitet das Limit ({0} > {1}).",
+  "Dosya değiştiriliyor…": "Datei wird ersetzt…",
+  "Dosyayı değiştir": "Datei ersetzen",
+  "{0} dosyasını değiştir": "{0} ersetzen",
+  "Değiştirme iptal edildi; mevcut inceleme korundu.": "Ersetzen abgebrochen; die aktuelle Prüfung blieb erhalten.",
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Die Berichtsversion stimmt nicht mit dem aktuellen Datensatz überein; bitte neu laden."
 }

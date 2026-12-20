@@ -73,12 +73,21 @@ export const createSchema = z.object({
   title: z.string().trim().min(1).max(100),
   business: z.string().trim().min(1).max(100),
   objective: z.string().trim().min(1, "Analiz hedefini belirtin.").max(ANALYSIS_OBJECTIVE_MAX_LENGTH),
+  checkOnly: z.boolean().optional(),
   files: z.array(z.object({
     name: z.string().min(1).max(200).refine(hasSupportedExtension, "Bu dosya türü desteklenmiyor."),
     size: z.number().int().positive(),
     contentType: z.string().trim().min(1).max(200),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   }).strict()).min(1).max(LIMITS.files),
 }).strict().refine(v => v.files.reduce((n, f) => n + f.size, 0) <= LIMITS.totalBytes, "Free planda bir analizin toplam boyutu 25 MB'ı aşamaz.");
+
+export type UploadKeyState = "verified" | "missing" | "unreadable" | "legacy-unverified";
+export interface UploadFileCheck {
+  key: string;
+  state: UploadKeyState;
+  generation?: string;
+}
 
 export type CreateAnalysis = z.infer<typeof createSchema>;
 export type AnalysisStatus = "draft" | "uploading" | "processing" | "review" | "completed" | "failed" | "deleting";
@@ -175,6 +184,7 @@ export interface PreparationSourceState {
 
 export interface PreparationReview {
   token: string;
+  artifactAttempt?: string;
   ready: { id: string; name: string }[];
   rejected: PreparationFailure[];
   sourceStates?: Record<string, PreparationSourceState>;

@@ -1389,5 +1389,19 @@
   "Yeni beta tablo analizleri 30 gün saklanır; kalıcı silmede Storage nesneleri ek olarak 7 gün soft-delete korumasıyla tutulur.": "New beta tabular analyses are retained for 30 days; Storage objects keep an extra 7-day soft-delete window after permanent deletion.",
   "Tanı bilgisini kopyala": "Copy diagnostic info",
   "Tanı bilgisi kopyalandı": "Diagnostic info copied",
-  "Kişisel e-posta veya belge içeriği içermez.": "Contains no personal email or document content."
+  "Kişisel e-posta veya belge içeriği içermez.": "Contains no personal email or document content.",
+  "{0}: Dosya içeriği orijinal manifest özetiyle eşleşmiyor.": "{0}: File content does not match the original manifest digest.",
+  "Okunamıyor · üzerine yazılmadı": "Unreadable · not overwritten",
+  "İçerik özeti yok · yeniden başlatın": "No content digest · restart safely",
+  "Bu eski yarım yüklemenin içerik özeti bulunmuyor. Güvenli devam etmek için yeni bir analiz başlatın.": "This older partial upload has no content digest. Start a new analysis to continue safely.",
+  "Yeni analiz başlat": "Start new analysis",
+  "Sunucudaki dosya şu an doğrulanamadı; üzerine yazmadan yeniden deneyin.": "The server file could not be verified right now; retry without overwriting it.",
+  "İçerik doğrulanıyor…": "Verifying content…",
+  "Aktarımı durdur": "Stop transfer",
+  "Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).": "Total file size exceeds the limit ({0} > {1}).",
+  "Dosya değiştiriliyor…": "Replacing file…",
+  "Dosyayı değiştir": "Replace file",
+  "{0} dosyasını değiştir": "Replace {0}",
+  "Değiştirme iptal edildi; mevcut inceleme korundu.": "Replacement canceled; the current review was kept.",
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "The report version did not match the current record; please reload."
 }

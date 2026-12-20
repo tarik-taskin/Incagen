@@ -43,7 +43,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-let create: ReturnType<typeof deferred<{ data: { id: string; paths: string[]; uploadedKeys?: string[] } }>>;
+let create: ReturnType<typeof deferred<{ data: { id: string; paths: string[]; uploadedKeys?: string[]; fileChecks?: { key: string; state: "verified" | "missing" | "unreadable" | "legacy-unverified" }[] } }>>;
 let prepare: ReturnType<typeof deferred<{ data: { ready: boolean; needsReview?: boolean } }>>;
 let uploads: { progress: (snapshot: { bytesTransferred: number }) => void; reject: (error: unknown) => void; finish: () => void }[];
 
@@ -91,6 +91,21 @@ function Probe({ compact = false }: { compact?: boolean }) {
         },
       });
     }}>ResumeMismatch</button>
+    <button onClick={() => {
+      void workspace.resumeUpload?.({
+        analysisId: "11111111-1111-4111-8111-111111111111",
+        title: "Kesilen Analiz",
+        business: "Sentetik işletme",
+        objective: "Eksik dosyayı tamamla",
+        manifest: {
+          "file-0": { name: "birinci.txt", size: 5, contentType: "text/plain", sha256: "a".repeat(64) },
+          "file-1": { name: "ikinci.txt", size: 6, contentType: "text/plain", sha256: "b".repeat(64) },
+        },
+        filesByKey: {
+          "file-1": new File(["A,900\n"], "ikinci.txt", { type: "text/plain" }),
+        },
+      });
+    }}>ResumeHashMismatch</button>
     <p data-testid="phase">{workspace.phase}</p>
     <p data-testid="count">{workspace.selection.files.length}</p>
     <p data-testid="title">{workspace.draft.title}</p>
@@ -607,5 +622,51 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     await act(async () => prepare.resolve({ data: { ready: true } }));
     expect(api.prepare).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Belgeleriniz hazır")).toBeVisible();
+  });
+
+  it("blocks resume on sha256 mismatch, unreadable server objects, and legacy-unverified uploads", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><WorkspaceProvider><Probe /></WorkspaceProvider></MemoryRouter>);
+
+    // 011: Aynı ad, boyut ve türde farklı içerik özeti reddedilir.
+    await user.click(screen.getByText("ResumeHashMismatch"));
+    await act(async () => create.resolve({
+      data: {
+        id: "11111111-1111-4111-8111-111111111111",
+        paths: ["p0", "p1"],
+        uploadedKeys: ["file-0"],
+        fileChecks: [{ key: "file-0", state: "verified" }, { key: "file-1", state: "missing" }],
+      },
+    }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/özetiyle eşleşmiyor/));
+    expect(uploads).toHaveLength(0);
+
+    // 016: Okunamayan sunucu nesnesinin üzerine yazılmaz.
+    create = deferred();
+    await user.click(screen.getByText("ResumeValid"));
+    await act(async () => create.resolve({
+      data: {
+        id: "11111111-1111-4111-8111-111111111111",
+        paths: ["p0", "p1"],
+        uploadedKeys: [],
+        fileChecks: [{ key: "file-0", state: "unreadable" }, { key: "file-1", state: "missing" }],
+      },
+    }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/üzerine yazmadan/));
+    expect(uploads).toHaveLength(0);
+
+    // 014: İçerik özeti olmayan eski yarım yükleme güvenli yeniden başlatmaya yönlendirilir.
+    create = deferred();
+    await user.click(screen.getByText("ResumeValid"));
+    await act(async () => create.resolve({
+      data: {
+        id: "11111111-1111-4111-8111-111111111111",
+        paths: ["p0", "p1"],
+        uploadedKeys: [],
+        fileChecks: [{ key: "file-0", state: "legacy-unverified" }, { key: "file-1", state: "missing" }],
+      },
+    }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/yeni bir analiz başlatın/));
+    expect(uploads).toHaveLength(0);
   });
 });

@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   analyses: {} as Record<string, Analysis>,
   loading: false,
   error: "",
+  uploadSpy: vi.fn(),
+  lastUpload: null as null | { reject: (err: unknown) => void; finish: () => void; cancel: () => void },
 }));
 vi.mock("../lib/auth-context", () => ({ useAuth: () => ({ user: state.user }) }));
 vi.mock("../lib/workspace-context", () => ({
@@ -27,8 +29,25 @@ vi.mock("../lib/workspace-context", () => ({
   }),
 }));
 vi.mock("../hooks/use-analyses", () => ({ useAnalysis: (id: string) => ({ analysis: state.analyses[id], loading: state.loading, error: state.error }) }));
-vi.mock("../lib/firebase", () => ({ getServices: () => ({ functions: {}, auth: { currentUser: state.user } }) }));
+vi.mock("../lib/firebase", () => ({ getServices: () => ({ functions: {}, storage: {}, auth: { currentUser: state.user } }) }));
 vi.mock("firebase/functions", () => ({ httpsCallable: () => state.call }));
+vi.mock("firebase/storage", () => ({
+  ref: (_s: unknown, p: string) => p,
+  uploadBytesResumable: (path: string, file: Blob, meta: unknown) => {
+    state.uploadSpy(path, file, meta);
+    let rejectFn!: (err: unknown) => void;
+    let finishFn!: () => void;
+    const cancel = vi.fn(() => rejectFn(Object.assign(new Error("canceled"), { code: "storage/canceled" })));
+    state.lastUpload = { reject: (e: unknown) => rejectFn(e), finish: () => finishFn(), cancel };
+    return {
+      cancel,
+      on: (_ev: string, _next: unknown, onErr: (err: unknown) => void, onDone: () => void) => {
+        rejectFn = onErr;
+        finishFn = onDone;
+      },
+    };
+  },
+}));
 vi.mock("../components/prepared-documents", () => ({ PreparedDocuments: () => <p>Prepared sources</p> }));
 vi.mock("../features/reports/tabular-analysis-panel", () => ({ TabularAnalysisPanel: () => <p>Analysis panel</p> }));
 
@@ -51,7 +70,7 @@ function deferred() {
 
 beforeEach(() => {
   state.user = { uid: "owner-a" }; state.activeId = "a"; state.draftAnalysisId = ""; state.selectionFiles = 0; state.outcome = null; state.loading = false; state.error = "";
-  state.dismissOutcome.mockReset(); state.completeDraft.mockReset(); state.call.mockReset();
+  state.dismissOutcome.mockReset(); state.completeDraft.mockReset(); state.call.mockReset(); state.uploadSpy.mockReset(); state.lastUpload = null;
   state.analyses = Object.fromEntries(["a", "b"].map(id => [id, { id, title: `Report ${id}`, business: "Synthetic", status: "completed", createdAt: 1, updatedAt: 1 }]));
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -513,3 +532,67 @@ function HistoryTargetEcho() {
   const location = useLocation();
   return <p data-testid="history-location">{location.pathname + location.search}</p>;
 }
+
+it("supports replacing a single rejected file during review with size, extension, cancel, and success guards", async () => {
+  const user = userEvent.setup();
+  const baseReview: Analysis = {
+    id: "a",
+    title: "Karma belge",
+    business: "Sentetik",
+    status: "review",
+    createdAt: 1,
+    updatedAt: 2,
+    manifest: {
+      "file-0": { name: "saglam.pdf", size: 20 * 1024 * 1024, contentType: "application/pdf" },
+      "file-1": { name: "bozuk.pdf", size: 100, contentType: "application/pdf" },
+    },
+    preparationReview: {
+      token: "tok-1",
+      ready: [{ id: "file-0", name: "saglam.pdf" }],
+      rejected: [{ id: "file-1", name: "bozuk.pdf", reason: "PDF bozuk.", code: "corrupt-or-unsupported" }],
+    },
+  };
+  state.analyses.a = baseReview;
+  const view = mount();
+
+  // 023: Toplam 25 MB sınırını aşan değiştirme dosyası yüklenmeden reddedilir.
+  const oversize = new File([new Uint8Array(6 * 1024 * 1024)], "buyuk.pdf", { type: "application/pdf" });
+  await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), oversize);
+  expect(screen.getByRole("alert")).toHaveTextContent(/sınırı aşılıyor/);
+  expect(state.uploadSpy).not.toHaveBeenCalled();
+
+  // Desteklenmeyen uzantı reddedilir.
+  await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), new File(["x"], "script.exe", { type: "application/octet-stream" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(/desteklenmiyor/);
+  expect(state.uploadSpy).not.toHaveBeenCalled();
+
+  // 024: Yükleme iptal edildiğinde mevcut inceleme korunur ve prepare çağrılmaz.
+  const goodPdf = new File(["%PDF-1.4\nok"], "duzeltilmis.pdf", { type: "application/pdf" });
+  await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), goodPdf);
+  expect(state.uploadSpy).toHaveBeenCalledTimes(1);
+  expect(state.uploadSpy.mock.calls[0][0]).toBe("users/owner-a/analyses/a/file-1.replacement-tok-1");
+  await user.click(screen.getByRole("button", { name: "Aktarımı durdur" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/inceleme korundu/);
+  expect(state.call).not.toHaveBeenCalled();
+
+  // 022 & 030: Geçerli değiştirme staging yoluna yüklenip replaceSource ile prepareAnalysis çağırır ve taslağı temizler.
+  const resp = deferred();
+  state.call.mockReturnValue(resp.promise);
+  await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), goodPdf);
+  await act(async () => { state.lastUpload!.finish(); });
+  expect(state.call).toHaveBeenCalledTimes(1);
+  expect(state.call.mock.calls[0][0]).toMatchObject({
+    id: "a",
+    reviewToken: "tok-1",
+    replaceSource: {
+      sourceId: "file-1",
+      name: "duzeltilmis.pdf",
+      size: goodPdf.size,
+      contentType: "application/pdf",
+      storagePath: "users/owner-a/analyses/a/file-1.replacement-tok-1",
+    },
+  });
+  await act(async () => { resp.resolve({ data: { ready: true } }); });
+  expect(state.completeDraft).toHaveBeenCalledWith("a");
+  view.unmount();
+});

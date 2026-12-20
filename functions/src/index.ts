@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -7,7 +7,7 @@ import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { z } from "zod";
-import { createSchema, getQuotaDay, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationFailureCode, type PreparationReview, type PreparationSourceState } from "./contracts";
+import { createSchema, getQuotaDay, hasSupportedExtension, LIMITS, type CreateAnalysis, type ReportSource, type PreparationFailure, type PreparationFailureCode, type PreparationReview, type PreparationSourceState, type UploadFileCheck } from "./contracts";
 import { countDocumentCharacters, DocumentParseError, parseDocument } from "./parsing";
 import { AI_JOB_LIMITS } from "./analysis/tabular-contract";
 import { betaAnalysisExpiry, deleteExpiredBetaAnalyses, deleteOwnedAnalysis } from "./analysis/analysis-deletion";
@@ -19,8 +19,27 @@ const db = getFirestore();
 const bucket = getStorage().bucket();
 const options = { region: "europe-west1", timeoutSeconds: 300, memory: "1GiB" as const };
 const idSchema = z.object({ id: z.string().uuid() }).strict();
-const prepareSchema = z.object({ id: z.string().uuid(), reviewToken: z.string().uuid().optional() }).strict();
+const replaceSourceSchema = z.object({
+  sourceId: z.string().regex(/^file-\d+$/),
+  name: z.string().min(1).max(200).refine(hasSupportedExtension, "Bu dosya türü desteklenmiyor."),
+  size: z.number().int().positive(),
+  contentType: z.string().trim().min(1).max(200),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  storagePath: z.string().min(1).max(400),
+}).strict();
+const prepareSchema = z.object({
+  id: z.string().uuid(),
+  reviewToken: z.string().uuid().optional(),
+  replaceSource: replaceSourceSchema.optional(),
+}).strict();
 const deleteAccountSchema = z.object({ confirmation: z.literal("HESABIMI SİL") }).strict();
+
+// Storage hatasının nesne bulunamama (404) mı yoksa geçici/izin hatası mı olduğunu ayırır.
+function isStorageNotFound(error: unknown): boolean {
+  const code = (error as { code?: unknown })?.code;
+  const message = String((error as { message?: unknown })?.message ?? "").toLowerCase();
+  return code === 404 || code === "404" || message.includes("no such object") || message.includes("not found");
+}
 
 class FileValidationError extends Error {
   code: PreparationFailureCode;
@@ -44,18 +63,19 @@ function requireUser(uid: string | undefined) {
   return uid;
 }
 
-// İstek kimliğiyle tekrar oluşturmayı tekilleştirir ve değişmez dosya manifestini kaydeder.
+// İstek kimliğiyle tekrar oluşturmayı tekilleştirir ve değişmez dosya manifestini kaydeder; checkOnly modunda yeni kayıt oluşturmaz.
 export const createAnalysis = onCall(options, async request => {
   const uid = requireUser(request.auth?.uid);
   const parsed = createSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", parsed.error.issues[0].message);
-  const input = parsed.data;
+  const { checkOnly, ...input } = parsed.data;
   const ref = db.doc(`users/${uid}/analyses/${input.requestId}`);
   const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const manifest = Object.fromEntries(input.files.map((file, i) => [`file-${i}`, file]));
   const retainForBeta = request.auth?.token.incagenTabularBeta === true && tabularAnalysisAccess(true) === "available"
     && input.files.every(file => /\.(csv|xlsx)$/i.test(file.name));
   let existed = false;
+  let storedVerified: Record<string, { sha256: string; generation: string }> = {};
   await db.runTransaction(async tx => {
     const account = await tx.get(db.doc(`users/${uid}`));
     if (account.data()?.deletingAccount) throw new HttpsError("failed-precondition", "Hesap siliniyor.");
@@ -64,25 +84,75 @@ export const createAnalysis = onCall(options, async request => {
       if (existing.data()?.fingerprint !== fingerprint) throw new HttpsError("already-exists", "Bu istek kimliği farklı bir analiz için kullanıldı.");
       if (existing.data()?.status === "deleting") throw new HttpsError("failed-precondition", "Analiz siliniyor.");
       existed = true;
+      storedVerified = (existing.data()?.verifiedUploads ?? {}) as Record<string, { sha256: string; generation: string }>;
       return;
     }
+    if (checkOnly) throw new HttpsError("not-found", "Analiz bulunamadı.");
     const now = Date.now();
     tx.create(ref, { title: input.title, business: input.business, objective: input.objective, manifest, fingerprint,
       status: "uploading", attempts: 0, createdAt: now, updatedAt: now, ...(retainForBeta ? { betaExpiresAt: betaAnalysisExpiry(now) } : {}) });
   });
   const uploadedKeys: string[] = [];
+  const fileChecks: UploadFileCheck[] = [];
+  const newlyVerified: Record<string, { sha256: string; generation: string }> = {};
   if (existed) {
     for (const [key, entry] of Object.entries(manifest)) {
-      const [meta] = await bucket.file(`users/${uid}/analyses/${input.requestId}/${key}`).getMetadata().catch(() => [null]);
-      if (meta && Number(meta.size) === entry.size && meta.contentType === entry.contentType) {
-        uploadedKeys.push(key);
+      const storageFile = bucket.file(`users/${uid}/analyses/${input.requestId}/${key}`);
+      let meta;
+      try {
+        [meta] = await storageFile.getMetadata();
+      } catch (error) {
+        fileChecks.push({ key, state: isStorageNotFound(error) ? "missing" : "unreadable" });
+        continue;
       }
+      if (!meta || Number(meta.size) !== entry.size || meta.contentType !== entry.contentType) {
+        fileChecks.push({ key, state: "missing" });
+        continue;
+      }
+      const generation = String(meta.generation ?? "");
+      if (!entry.sha256) {
+        // İçerik özeti olmayan eski yarım işte doğrulanmış izlenimi verilmez.
+        fileChecks.push({ key, state: "legacy-unverified", ...(generation ? { generation } : {}) });
+        continue;
+      }
+      const cached = storedVerified[key];
+      if (cached && cached.sha256 === entry.sha256 && cached.generation === generation && generation !== "") {
+        uploadedKeys.push(key);
+        fileChecks.push({ key, state: "verified", generation });
+        continue;
+      }
+      try {
+        const [bytes] = await storageFile.download();
+        const serverSha = createHash("sha256").update(bytes).digest("hex");
+        if (serverSha !== entry.sha256) {
+          fileChecks.push({ key, state: "missing" });
+          continue;
+        }
+        uploadedKeys.push(key);
+        fileChecks.push({ key, state: "verified", ...(generation ? { generation } : {}) });
+        if (generation) newlyVerified[key] = { sha256: serverSha, generation };
+      } catch (error) {
+        fileChecks.push({ key, state: isStorageNotFound(error) ? "missing" : "unreadable" });
+      }
+    }
+    if (!checkOnly && Object.keys(newlyVerified).length > 0) {
+      await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists || snap.data()?.status === "deleting") return;
+        const prev = (snap.data()?.verifiedUploads ?? {}) as Record<string, { sha256: string; generation: string }>;
+        tx.update(ref, { verifiedUploads: { ...prev, ...newlyVerified } });
+      }).catch(() => undefined);
+    }
+  } else {
+    for (const key of Object.keys(manifest)) {
+      fileChecks.push({ key, state: "missing" });
     }
   }
   return {
     id: input.requestId,
     paths: Object.keys(manifest).map(key => `users/${uid}/analyses/${input.requestId}/${key}`),
     uploadedKeys,
+    fileChecks,
   };
 });
 
@@ -103,9 +173,30 @@ export const prepareAnalysis = onCall(options, async request => {
     const data = snap.data()!;
     if (data.status === "completed" || hasActivePreparationLease({ status: data.status, updatedAt: data.updatedAt })) return null;
     if (data.status === "deleting") throw new HttpsError("failed-precondition", "Analiz siliniyor.");
-    const review = data.preparationReview as PreparationReview | undefined;
-    if (parsed.data.reviewToken && (data.status !== "review" || review?.token !== parsed.data.reviewToken)) {
+    const review = data.preparationReview as (PreparationReview & { artifactAttempt?: string }) | undefined;
+    const replaceSource = parsed.data.replaceSource;
+    if ((parsed.data.reviewToken || replaceSource) && (data.status !== "review" || review?.token !== parsed.data.reviewToken)) {
       throw new HttpsError("failed-precondition", "Belge kapsamı değişti. Listeyi yenileyip yeniden onaylayın.");
+    }
+    const currentManifest = { ...(data.manifest as Record<string, CreateAnalysis["files"][number]>) };
+    if (replaceSource) {
+      const expectedPrefix = `users/${uid}/analyses/${ref.id}/${replaceSource.sourceId}.replacement-`;
+      if (!replaceSource.storagePath.startsWith(expectedPrefix) || replaceSource.storagePath.includes("..")) {
+        throw new HttpsError("invalid-argument", "Geçersiz değiştirme dosya yolu.");
+      }
+      if (!review?.rejected.some(item => item.id === replaceSource.sourceId)) {
+        throw new HttpsError("failed-precondition", "Yalnızca başarısız olan belge değiştirilebilir.");
+      }
+      if (!currentManifest[replaceSource.sourceId]) {
+        throw new HttpsError("invalid-argument", "Değiştirilecek kaynak bulunamadı.");
+      }
+      const nextTotal = Object.entries(currentManifest).reduce(
+        (sum, [k, v]) => sum + (k === replaceSource.sourceId ? replaceSource.size : v.size),
+        0,
+      );
+      if (nextTotal > LIMITS.totalBytes) {
+        throw new HttpsError("invalid-argument", "Free planda bir analizin toplam boyutu 25 MB'ı aşamaz.");
+      }
     }
     const quota = await tx.get(quotaRef);
     // Yarım kalmış çalışmanın rezervasyonunu geri al; yeniden denemede yeni günün kotasını kullan.
@@ -116,20 +207,93 @@ export const prepareAnalysis = onCall(options, async request => {
     if (oldRef && oldQuota) tx.set(oldRef, { used: Math.max(0, (oldQuota.data()?.used ?? 0) - 1) });
     tx.set(quotaRef, { used: used + 1 });
     tx.update(ref, { status: "processing", attempt, quotaDay: day, error: null, preparationReview: null, preparationFailures: [], updatedAt: Date.now(), attempts: (data.attempts ?? 0) + 1 });
-    return { manifest: data.manifest as Record<string, CreateAnalysis["files"][number]>, excludedSources: parsed.data.reviewToken ? review!.rejected : [] };
+    const excludedSources = replaceSource
+      ? (review?.rejected ?? []).filter(item => item.id !== replaceSource.sourceId)
+      : (parsed.data.reviewToken ? review!.rejected : []);
+    return {
+      manifest: currentManifest,
+      excludedSources,
+      priorReview: replaceSource || parsed.data.reviewToken ? review : undefined,
+      replaceSource,
+    };
   });
   if (!work) return { id: ref.id, ready: (await ref.get()).data()?.status === "completed" };
   const failures: PreparationFailure[] = [];
   const artifactPrefix = `derived/${uid}/analyses/${ref.id}/${attempt}/`;
+  const effectiveManifest = { ...work.manifest };
+  if (work.replaceSource) {
+    effectiveManifest[work.replaceSource.sourceId] = {
+      name: work.replaceSource.name,
+      size: work.replaceSource.size,
+      contentType: work.replaceSource.contentType,
+      sha256: work.replaceSource.sha256,
+    };
+  }
+  const replacementStagingPath = work.replaceSource?.storagePath ?? null;
+  const swapCommitted: { sourceId: string; stagingPath: string } | null = work.replaceSource
+    ? { sourceId: work.replaceSource.sourceId, stagingPath: work.replaceSource.storagePath }
+    : null;
   try {
     const sources: ReportSource[] = [];
     let totalBytes = 0;
     let totalChunks = 0;
     let totalCharacters = 0;
-    for (const [key, entry] of Object.entries(work.manifest as Record<string, CreateAnalysis["files"][number]>)) {
+    let reusedCount = 0;
+    let parsedCount = 0;
+    const priorAttempt = work.priorReview?.artifactAttempt;
+    for (const [key, entry] of Object.entries(effectiveManifest)) {
       if (work.excludedSources.some((source: PreparationFailure) => source.id === key)) continue;
       try {
-        const file = bucket.file(`users/${uid}/analyses/${ref.id}/${key}`);
+        const isReplacement = work.replaceSource?.sourceId === key;
+        const priorState = !isReplacement ? work.priorReview?.sourceStates?.[key] : undefined;
+        // Sağlam kaynağın doğrulanmış türevi mevcut ve içerik özeti eşleşiyorsa ham dosyayı tekrar indirmeden yeniden kullan.
+        if (priorState && priorAttempt) {
+          try {
+            const [cachedGz] = await bucket.file(`derived/${uid}/analyses/${ref.id}/${priorAttempt}/${key}.json.gz`).download();
+            const cachedDoc = JSON.parse(gunzipSync(cachedGz).toString("utf8")) as {
+              sha256?: string;
+              parserVersion?: string;
+              detectedMime?: string;
+              category?: ReportSource["category"];
+              chunks?: unknown[];
+              warnings?: string[];
+              metadata?: ReportSource["metadata"];
+            };
+            if (cachedDoc.sha256 === priorState.sha256 && typeof cachedDoc.parserVersion === "string" && Array.isArray(cachedDoc.chunks)) {
+              const characterCount = countDocumentCharacters(cachedDoc as Parameters<typeof countDocumentCharacters>[0]);
+              if (totalBytes + entry.size > LIMITS.totalBytes) {
+                throw new FileValidationError(`${entry.name}: Toplam dosya boyutu sınırını aşıyor.`, "limit-exceeded");
+              }
+              await bucket.file(`${artifactPrefix}${key}.json.gz`).save(cachedGz, {
+                resumable: false,
+                metadata: { contentType: "application/gzip", cacheControl: "private, no-store", metadata: { sha256: cachedDoc.sha256, parserVersion: cachedDoc.parserVersion } },
+              });
+              totalChunks += cachedDoc.chunks.length;
+              totalCharacters += characterCount;
+              totalBytes += entry.size;
+              reusedCount += 1;
+              sources.push({
+                id: key,
+                name: entry.name,
+                size: entry.size,
+                declaredContentType: entry.contentType,
+                detectedMime: cachedDoc.detectedMime ?? entry.contentType,
+                sha256: cachedDoc.sha256,
+                category: cachedDoc.category ?? priorState.category,
+                chunkCount: cachedDoc.chunks.length,
+                characterCount,
+                warnings: Array.isArray(cachedDoc.warnings) ? cachedDoc.warnings : priorState.warnings,
+                metadata: cachedDoc.metadata ?? {},
+              });
+              continue;
+            }
+          } catch {
+            // Türev eksik veya bozuksa yalnız bu kaynak için yeniden indirme ve ayrıştırma yapılır.
+          }
+        }
+
+        const readPath = isReplacement && work.replaceSource ? work.replaceSource.storagePath : `users/${uid}/analyses/${ref.id}/${key}`;
+        const file = bucket.file(readPath);
         const [metadata] = await file.getMetadata();
         const size = Number(metadata.size);
         if (size !== entry.size || totalBytes + size > LIMITS.totalBytes || metadata.contentType !== entry.contentType) {
@@ -137,6 +301,10 @@ export const prepareAnalysis = onCall(options, async request => {
           throw new FileValidationError(`${entry.name}: Dosya boyutu veya içerik türü manifest ile eşleşmiyor.`, code);
         }
         const [data] = await file.download();
+        const rawSha = createHash("sha256").update(data).digest("hex");
+        if (entry.sha256 && rawSha !== entry.sha256) {
+          throw new FileValidationError(`${entry.name}: Dosya içeriği manifest özetiyle eşleşmiyor.`, "manifest-mismatch");
+        }
         let parsed;
         try {
           parsed = await parseDocument({ sourceId: key, fileName: entry.name, contentType: entry.contentType, data });
@@ -148,6 +316,7 @@ export const prepareAnalysis = onCall(options, async request => {
           }
           throw error;
         }
+        parsedCount += 1;
         const characterCount = countDocumentCharacters(parsed);
         totalChunks += parsed.chunks.length;
         totalCharacters += characterCount;
@@ -172,6 +341,9 @@ export const prepareAnalysis = onCall(options, async request => {
         totalBytes += size;
       } catch (error) {
         if (!(error instanceof FileValidationError)) throw error;
+        if (work.replaceSource?.sourceId === key && replacementStagingPath) {
+          await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+        }
         const prefix = `${entry.name}: `;
         failures.push({
           id: key,
@@ -182,8 +354,16 @@ export const prepareAnalysis = onCall(options, async request => {
       }
     }
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
+
+    // Yeni dosya başarıyla ayrıştırıldıysa kalıcı kaynak yoluna taşı ve geçici dosyayı temizle.
+    const replacedSuccessfully = swapCommitted && sources.some(s => s.id === swapCommitted.sourceId);
+    if (replacedSuccessfully && swapCommitted) {
+      await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
+      await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+    }
+
     if (failures.length) {
-      // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder, yalnız sunucunun reddettiği kapsamı onaylanabilir yapar.
+      // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder ve sağlam türevleri sonraki değişim/onay için saklar.
       const sourceStates: Record<string, PreparationSourceState> = Object.fromEntries(
         sources.map(source => [
           source.id,
@@ -200,35 +380,52 @@ export const prepareAnalysis = onCall(options, async request => {
         const quota = await tx.get(quotaRef);
         if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
         const rejected = [...work.excludedSources, ...failures];
-        tx.update(ref, {
+        const nextUpdate: Record<string, unknown> = {
           status: "review",
-          preparationReview: { token: attempt, ready: sources.map(({ id, name }) => ({ id, name })), sourceStates, rejected },
+          preparationReview: { token: attempt, artifactAttempt: attempt, ready: sources.map(({ id, name }) => ({ id, name })), sourceStates, rejected },
           preparationFailures: rejected,
           updatedAt: Date.now(),
-        });
+        };
+        if (replacedSuccessfully) nextUpdate.manifest = effectiveManifest;
+        tx.update(ref, nextUpdate);
         tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
         return true;
       });
-      await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
-      return committed ? { id: ref.id, needsReview: true, ready: false } : { id: ref.id, ready: false };
+      if (!committed) await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+      return committed ? { id: ref.id, needsReview: true, ready: false, reusedCount, parsedCount } : { id: ref.id, ready: false, reusedCount, parsedCount };
     }
     const report = { version: 3 as const, fileCount: sources.length, totalBytes, totalChunks, totalCharacters, sources, ...(work.excludedSources.length ? { excludedSources: work.excludedSources } : {}) };
     const committed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
       if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
-      tx.update(ref, { status: "completed", report, artifactAttempt: attempt, preparationReview: null, preparationFailures: [], updatedAt: Date.now() });
+      const nextUpdate: Record<string, unknown> = {
+        status: "completed",
+        report,
+        artifactAttempt: attempt,
+        preparationReview: null,
+        preparationFailures: [],
+        updatedAt: Date.now(),
+      };
+      if (replacedSuccessfully) nextUpdate.manifest = effectiveManifest;
+      tx.update(ref, nextUpdate);
       return true;
     });
     if (!committed) await bucket.deleteFiles({ prefix: artifactPrefix });
-    return { id: ref.id, ready: committed };
+    return { id: ref.id, ready: committed, reusedCount, parsedCount };
   } catch (error) {
     const message = error instanceof FileValidationError ? error.message : "Belgeler hazırlanamadı. Dosyaları kontrol edip yeniden deneyin.";
+    if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
     const committed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
       const quota = await tx.get(quotaRef);
       if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
-      tx.update(ref, { status: "failed", error: message, preparationFailures: failures, updatedAt: Date.now() });
+      // Değiştirme başarısızsa son geçerli inceleme durumunu koru; aksi halde failed yap.
+      if (work.replaceSource && work.priorReview) {
+        tx.update(ref, { status: "review", preparationReview: work.priorReview, updatedAt: Date.now() });
+      } else {
+        tx.update(ref, { status: "failed", error: message, preparationFailures: failures, updatedAt: Date.now() });
+      }
       tx.set(quotaRef, { used: Math.max(0, (quota.data()?.used ?? 0) - 1) });
       return true;
     });

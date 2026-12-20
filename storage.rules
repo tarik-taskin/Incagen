@@ -12,11 +12,21 @@ service firebase.storage {
       }
       allow read: if owned();
       allow create, update: if owned() && accountActive()
-        && analysis().status in ['draft', 'uploading', 'failed']
-        && fileId in analysis().manifest
-        && request.resource.size == analysis().manifest[fileId].size
-        && request.resource.size > 0
-        && request.resource.contentType == analysis().manifest[fileId].contentType;
+        && (
+          (
+            analysis().status in ['draft', 'uploading', 'failed']
+            && fileId in analysis().manifest
+            && request.resource.size == analysis().manifest[fileId].size
+            && request.resource.size > 0
+            && request.resource.contentType == analysis().manifest[fileId].contentType
+          )
+          || (
+            analysis().status == 'review'
+            && fileId.matches('^file-[0-4]\\.replacement-[A-Za-z0-9-]+$')
+            && request.resource.size > 0
+            && request.resource.size <= 26214400
+          )
+        );
       allow delete: if false;
     }
     match /{path=**} { allow read, write: if false; }

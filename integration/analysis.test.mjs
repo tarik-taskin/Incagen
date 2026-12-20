@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { initializeApp, deleteApp } from "firebase/app";
@@ -324,7 +325,7 @@ test("karma belge (sağlam PDF + tablo XLSX + bozuk PDF) incelemede sağlam dosy
   } finally { await deleteApp(a.app); }
 });
 
-test("kesinti sonrası idempotent createAnalysis yalnızca sunucuda doğrulanan uploadedKeys döner ve paralel hazırlamada tek hak tüketir", { timeout: 120000 }, async () => {
+test("kesinti sonrası idempotent createAnalysis içerik özetini doğrular, eski özetsiz işi legacy-unverified işaretler ve checkOnly silinen kaydı yeniden açmaz", { timeout: 120000 }, async () => {
   const a = await client();
   const b = await client();
   try {
@@ -332,8 +333,31 @@ test("kesinti sonrası idempotent createAnalysis yalnızca sunucuda doğrulanan 
     const prepareA = httpsCallable(a.functions, "prepareAnalysis");
     const removeA = httpsCallable(a.functions, "deleteAnalysis");
     const createB = httpsCallable(b.functions, "createAnalysis");
+    const sha = buf => createHash("sha256").update(buf).digest("hex");
 
-    const file0 = Buffer.from("ilk-saglam-dosya", "utf8");
+    // 014: İçerik özeti olmayan eski yarım yükleme doğrulanmış gibi görünmez.
+    const legacyBytes = Buffer.from("eski-ozetsiz-dosya", "utf8");
+    const legacyReq = {
+      requestId: crypto.randomUUID(),
+      title: "Eski Özetsiz",
+      business: "Sentetik",
+      objective: "Eski yarım iş uyarısı.",
+      files: [{ name: "eski.txt", size: legacyBytes.length, contentType: "text/plain" }],
+    };
+    const legacyFirst = (await createA(legacyReq)).data;
+    await uploadBytes(ref(a.storage, legacyFirst.paths[0]), legacyBytes, { contentType: "text/plain" });
+    const legacyCheck = (await createA({ ...legacyReq, checkOnly: true })).data;
+    assert.deepEqual(legacyCheck.uploadedKeys, []);
+    assert.equal(legacyCheck.fileChecks[0].state, "legacy-unverified");
+    await removeA({ id: legacyReq.requestId });
+
+    // 015: Silinen kayıt checkOnly:true ile yeniden oluşturulmaz.
+    await assert.rejects(createA({ ...legacyReq, checkOnly: true }), { code: "functions/not-found" });
+    assert.equal((await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "analyses", legacyReq.requestId))).exists(), false);
+
+    // 011, 013, 017: Aynı boyut/türde farklı bayt sunucu doğrulamasından geçmez.
+    const file0 = Buffer.from("A,100\n", "utf8");
+    const wrongSameSize = Buffer.from("A,900\n", "utf8");
     const file1 = Buffer.from("ikinci-eksik-dosya", "utf8");
     const req = {
       requestId: crypto.randomUUID(),
@@ -341,27 +365,34 @@ test("kesinti sonrası idempotent createAnalysis yalnızca sunucuda doğrulanan 
       business: "Sentetik",
       objective: "Kesinti sonrası yalnız eksik dosyayı yükle.",
       files: [
-        { name: "ilk.txt", size: file0.length, contentType: "text/plain" },
-        { name: "ikinci.txt", size: file1.length, contentType: "text/plain" },
+        { name: "ilk.csv", size: file0.length, contentType: "text/csv", sha256: sha(file0) },
+        { name: "ikinci.txt", size: file1.length, contentType: "text/plain", sha256: sha(file1) },
       ],
     };
 
     const first = (await createA(req)).data;
     assert.deepEqual(first.uploadedKeys, []);
+    assert.equal(first.fileChecks[0].state, "missing");
 
-    // Yalnız ilk dosya yüklendikten sonra ağ kesilir; yeniden açılışta file-0 sunucu kanıtıyla döner.
-    await uploadBytes(ref(a.storage, first.paths[0]), file0, { contentType: "text/plain" });
-    const resumed = (await createA(req)).data;
+    // Yanlış bayt ama aynı boyut/metadata yüklenirse verified sayılmaz.
+    await uploadBytes(ref(a.storage, first.paths[0]), wrongSameSize, { contentType: "text/csv", customMetadata: { sha256: sha(file0) } });
+    const wrongCheck = (await createA({ ...req, checkOnly: true })).data;
+    assert.deepEqual(wrongCheck.uploadedKeys, []);
+    assert.equal(wrongCheck.fileChecks[0].state, "missing");
+
+    // Doğru içerik yüklendiğinde file-0 verified döner.
+    await uploadBytes(ref(a.storage, first.paths[0]), file0, { contentType: "text/csv", customMetadata: { sha256: sha(file0) } });
+    const resumed = (await createA({ ...req, checkOnly: true })).data;
     assert.deepEqual(resumed.uploadedKeys, ["file-0"]);
+    assert.equal(resumed.fileChecks[0].state, "verified");
+    assert.equal(resumed.fileChecks[1].state, "missing");
 
-    // İkinci kullanıcı aynı requestId veya dosya yolunu okuyamaz / sürdüremez.
+    // İkinci kullanıcı a'nın Storage dosyalarını okuyamaz.
     await assert.rejects(getBytes(ref(b.storage, first.paths[0])));
-    await assert.rejects(createB(req), { code: "functions/already-exists" }).catch(() => {
-      // b kullanıcısının kendi koleksiyonunda aynı requestId yoksa yeni kayıt oluşturabilir, ama a'nın Storage dosyalarını göremez.
-    });
+    await assert.rejects(createB(req), { code: "functions/already-exists" }).catch(() => {});
 
-    // Eksik ikinci dosya yüklendikten sonra paralel iki prepareAnalysis çağrısı tek hazırlık ve tek kota tüketir.
-    await uploadBytes(ref(a.storage, first.paths[1]), file1, { contentType: "text/plain" });
+    // 018: Eksik ikinci dosya yüklendikten sonra paralel iki prepareAnalysis çağrısı tek hazırlık ve tek kota tüketir.
+    await uploadBytes(ref(a.storage, first.paths[1]), file1, { contentType: "text/plain", customMetadata: { sha256: sha(file1) } });
     const [p1, p2] = await Promise.all([prepareA({ id: req.requestId }), prepareA({ id: req.requestId })]);
     assert.equal(p1.data.ready || p2.data.ready, true);
     const snap = (await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "analyses", req.requestId))).data();
@@ -373,4 +404,86 @@ test("kesinti sonrası idempotent createAnalysis yalnızca sunucuda doğrulanan 
     await assert.rejects(getBytes(ref(a.storage, first.paths[0])));
     await assert.rejects(getBytes(ref(a.storage, first.paths[1])));
   } finally { await deleteApp(a.app); await deleteApp(b.app); }
+});
+
+test("inceleme sırasında tek bozuk PDF değiştirildiğinde sağlam türevler yeniden kullanılır ve yarışta tek hak düşer", { timeout: 120000 }, async () => {
+  const a = await client();
+  try {
+    const require = createRequire(new URL("../functions/package.json", import.meta.url));
+    const ExcelJS = require("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Gelirler");
+    sheet.addRow(["Kanal", "Tutar"]);
+    sheet.addRow(["Web", 1500]);
+    const sheet2 = workbook.addWorksheet("Giderler");
+    sheet2.addRow(["Kalem", "Tutar"]);
+    sheet2.addRow(["Sunucu", 400]);
+    const xlsxBuffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    const pdfBuffer = await readFile(new URL("../fixtures/analysis-reference/ocr-v1/selectable-report.pdf", import.meta.url));
+    const corruptPdf = Buffer.from("not-a-valid-pdf-payload", "utf8");
+    const sha = buf => createHash("sha256").update(buf).digest("hex");
+
+    const create = httpsCallable(a.functions, "createAnalysis");
+    const prepare = httpsCallable(a.functions, "prepareAnalysis");
+    const remove = httpsCallable(a.functions, "deleteAnalysis");
+
+    const { data } = await create({
+      requestId: crypto.randomUUID(),
+      title: "Tek belge değiştirme",
+      business: "Sentetik A.Ş.",
+      objective: "Sağlam kaynakları yeniden ayrıştırmadan bozuk PDF değiştir.",
+      files: [
+        { name: "rapor.pdf", size: pdfBuffer.length, contentType: "application/pdf", sha256: sha(pdfBuffer) },
+        { name: "tablo.xlsx", size: xlsxBuffer.length, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sha256: sha(xlsxBuffer) },
+        { name: "bozuk.pdf", size: corruptPdf.length, contentType: "application/pdf", sha256: sha(corruptPdf) },
+      ],
+    });
+    await uploadBytes(ref(a.storage, data.paths[0]), pdfBuffer, { contentType: "application/pdf" });
+    await uploadBytes(ref(a.storage, data.paths[1]), xlsxBuffer, { contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    await uploadBytes(ref(a.storage, data.paths[2]), corruptPdf, { contentType: "application/pdf" });
+
+    const reviewRes = (await prepare({ id: data.id })).data;
+    assert.equal(reviewRes.needsReview, true);
+    const record = doc(a.db, "users", a.auth.currentUser.uid, "analyses", data.id);
+    const reviewSnap = (await getDoc(record)).data();
+    assert.equal(reviewSnap.status, "review");
+    const token = reviewSnap.preparationReview.token;
+    assert.ok(reviewSnap.preparationReview.artifactAttempt);
+
+    // 025, 027: Eski token ile değiştirme yarışı tek hak tüketir; iki sağlam dosya yeniden kullanılır (reusedCount: 2, parsedCount: 1).
+    const stagingPath = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-2.replacement-${token}`;
+    await uploadBytes(ref(a.storage, stagingPath), pdfBuffer, { contentType: "application/pdf", customMetadata: { sha256: sha(pdfBuffer) } });
+
+    const [replaceOut, staleRace] = await Promise.allSettled([
+      prepare({
+        id: data.id,
+        reviewToken: token,
+        replaceSource: {
+          sourceId: "file-2",
+          name: "duzeltilmis.pdf",
+          size: pdfBuffer.length,
+          contentType: "application/pdf",
+          sha256: sha(pdfBuffer),
+          storagePath: stagingPath,
+        },
+      }),
+      prepare({ id: data.id, reviewToken: crypto.randomUUID() }),
+    ]);
+
+    assert.equal(replaceOut.status, "fulfilled");
+    assert.equal(replaceOut.value.data.ready, true);
+    assert.equal(replaceOut.value.data.reusedCount, 2);
+    assert.equal(replaceOut.value.data.parsedCount, 1);
+    assert.equal(staleRace.status, "rejected");
+
+    const completed = (await getDoc(record)).data();
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.report.fileCount, 3);
+    assert.equal(completed.report.sources.find(s => s.id === "file-2").name, "duzeltilmis.pdf");
+    // Geçici dosya temizlendi.
+    await assert.rejects(getBytes(ref(a.storage, stagingPath)));
+    assert.equal((await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "quotas", completed.quotaDay))).data().used, 1);
+
+    await remove({ id: data.id });
+  } finally { await deleteApp(a.app); }
 });

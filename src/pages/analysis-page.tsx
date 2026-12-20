@@ -1,4 +1,7 @@
-import type { Analysis } from "../../functions/src/contracts";
+import { hasSupportedExtension, LIMITS, type Analysis } from "../../functions/src/contracts";
+import { computeFileSha256 } from "../features/files/file-hash";
+import { formatFileSize } from "../features/files/file-rules";
+import { ref as storageRef, uploadBytesResumable, type UploadTask } from "firebase/storage";
 import { AnalysisDeleteDialog } from "../components/analysis-delete-dialog";
 import { useWorkspaceDeletion, type DeleteItem } from "../lib/workspace-deletion-context";
 import { OperationStatus } from "../components/operation-status";
@@ -42,6 +45,7 @@ export function AnalysisPage() {
 // İş durumunu ve doğrulanmış belge hazırlığını canlı izler; silme öncesi açık kullanıcı onayı ister.
 function AnalysisScreen({ id }: { id: string }) {
   useLocale();
+  const { user } = useAuth();
   const { analysis, loading, error } = useAnalysis(id);
   const workspace = useWorkspace();
   const context = useRef<typeof workspace | null>(workspace);
@@ -52,6 +56,9 @@ function AnalysisScreen({ id }: { id: string }) {
   }, [workspace]);
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [replacingSourceId, setReplacingSourceId] = useState<string | null>(null);
+  const replaceTaskRef = useRef<UploadTask | null>(null);
+  const replaceCancelledRef = useRef(false);
   const { progress, pendingIds, accountPending } = useWorkspaceDeletion();
   const deleting = pendingIds.has(id);
   // Ortak lease sinyali snapshot/sekme dönüşünde günceller; saat kopyası veya polling tutmaz.
@@ -93,6 +100,79 @@ function AnalysisScreen({ id }: { id: string }) {
     }
   }
 
+  // İnceleme durumundaki tek bir hatalı belgeyi sağlam belgeleri yeniden yüklemeden geçici alana yükler ve hazırlığı günceller.
+  async function replaceRejectedFile(sourceId: string, reviewToken: string, file: File) {
+    if (actionPending.current || deleting || !visibleAnalysis || !user?.uid) return;
+    if (!hasSupportedExtension(file.name)) {
+      setActionError("Bu dosya türü desteklenmiyor.");
+      return;
+    }
+    const manifest = visibleAnalysis.manifest ?? {};
+    const projectedTotal = Object.entries(manifest).reduce(
+      (sum, [key, entry]) => sum + (key === sourceId ? file.size : entry.size),
+      0,
+    );
+    if (projectedTotal > LIMITS.totalBytes) {
+      setActionError(t("Toplam dosya boyutu sınırı aşılıyor ({0} > {1}).", formatFileSize(projectedTotal), formatFileSize(LIMITS.totalBytes)));
+      return;
+    }
+    actionPending.current = true;
+    replaceCancelledRef.current = false;
+    setReplacingSourceId(sourceId);
+    setBusy(true);
+    setActionError("");
+    const expectedUid = user.uid;
+    const isSameOwner = () => context.current !== null && getServices().auth.currentUser?.uid === expectedUid;
+    try {
+      const sha256 = await computeFileSha256(file);
+      if (!isSameOwner() || replaceCancelledRef.current) return;
+      const contentType = file.type || "application/octet-stream";
+      const storagePath = `users/${expectedUid}/analyses/${id}/${sourceId}.replacement-${reviewToken}`;
+      const services = getServices();
+      await new Promise<void>((resolve, reject) => {
+        const upload = uploadBytesResumable(storageRef(services.storage, storagePath), file, {
+          contentType,
+          customMetadata: { sha256 },
+        });
+        replaceTaskRef.current = upload;
+        upload.on("state_changed", undefined, reject, () => {
+          if (replaceCancelledRef.current || !isSameOwner()) {
+            reject(Object.assign(new Error("Yükleme iptal edildi."), { code: "storage/canceled" }));
+          } else {
+            resolve();
+          }
+        });
+      });
+      replaceTaskRef.current = null;
+      if (!isSameOwner() || replaceCancelledRef.current) return;
+      const response = await httpsCallable<unknown, { needsReview?: boolean; ready?: boolean }>(
+        services.functions,
+        "prepareAnalysis",
+        { timeout: 310_000 },
+      )({
+        id,
+        reviewToken,
+        replaceSource: { sourceId, name: file.name, size: file.size, contentType, sha256, storagePath },
+      });
+      if (!isSameOwner()) return;
+      if (response.data.ready === true) context.current?.completeDraft(id);
+    } catch (actionFailure) {
+      if (!isSameOwner()) return;
+      if (replaceCancelledRef.current) {
+        setActionError("Değiştirme iptal edildi; mevcut inceleme korundu.");
+      } else {
+        setActionError(userError(actionFailure));
+      }
+    } finally {
+      replaceTaskRef.current = null;
+      actionPending.current = false;
+      if (context.current) {
+        setBusy(false);
+        setReplacingSourceId(null);
+      }
+    }
+  }
+
   // Silme penceresini sabit konumda tutar; dinleyici yükleme veya hata durumlarında yeniden bağlamaz.
   const deletionDialog = (
     <AnalysisDeleteDialog
@@ -126,6 +206,14 @@ function AnalysisScreen({ id }: { id: string }) {
     const canRetry = visibleAnalysis.status === "failed" || (visibleAnalysis.status === "processing" && preparationExpired);
     const readyCount = visibleAnalysis.preparationReview?.ready.length ?? 0;
     const hasOwnedDraft = workspace.draftAnalysisId === id && (workspace.selection?.files.length ?? 0) > 0;
+    const review = visibleAnalysis.status === "review" ? visibleAnalysis.preparationReview : null;
+    const nameCounts = new Map<string, number>();
+    if (review) {
+      for (const name of [...review.ready.map(s => s.name), ...review.rejected.map(s => s.name)]) {
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+      }
+    }
+    const hasTransientFailure = Boolean(review?.rejected.some(item => getFailureGuidance(item).code === "transient-error"));
 
     body = <section aria-labelledby="report-title">
       <Link to={backToHistoryPath} className="text-sm text-primary underline dark:text-secondary">{t("← Geçmiş analizler")}</Link>
@@ -144,13 +232,7 @@ function AnalysisScreen({ id }: { id: string }) {
       {(busy || preparing) && <div className="mt-5"><OperationStatus>{t("Belgelerin içeriği ayrıştırılıyor. İşlem sürerken sayfadan ayrılabilirsiniz.")}</OperationStatus></div>}
       {canRetry && visibleAnalysis.status === "processing" && !busy && <p className="mt-5 rounded-xl border border-border bg-card p-4 text-sm">{t("Belge hazırlığı zamanında tamamlanamadı. Bu kayıttan yeniden deneyebilirsiniz.")}</p>}
       {visibleAnalysis.status === "deleting" && !deleting && !deleteTarget && <div className="mt-5"><OperationStatus>{t("Analiz siliniyor…")}</OperationStatus></div>}
-      {visibleAnalysis.status === "review" && visibleAnalysis.preparationReview && (() => {
-        const review = visibleAnalysis.preparationReview;
-        const allNames = [...review.ready.map(s => s.name), ...review.rejected.map(s => s.name)];
-        const nameCounts = new Map<string, number>();
-        for (const name of allNames) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
-        const hasTransientFailure = review.rejected.some(item => getFailureGuidance(item).code === "transient-error");
-        return (
+      {review && (
           <section className="surface mt-6 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7" aria-labelledby="preparation-review-title">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><TriangleAlert className="h-5 w-5" aria-hidden="true" /></span>
             <h2 id="preparation-review-title" className="mt-4 text-xl font-semibold tracking-tight">{t("Belgeleri gözden geçirin")}</h2>
@@ -183,6 +265,35 @@ function AnalysisScreen({ id }: { id: string }) {
                       </div>
                       <p className="mt-1 break-words text-xs leading-5 text-muted-foreground">{t(source.reason)}</p>
                       <p className="mt-1 break-words text-xs leading-5 text-foreground/80">{t(guidance.actionHint)}</p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted ${busy || deleting ? "pointer-events-none opacity-60" : ""}`}>
+                          <span>{replacingSourceId === source.id ? t("Dosya değiştiriliyor…") : t("Dosyayı değiştir")}</span>
+                          <input
+                            type="file"
+                            disabled={busy || deleting}
+                            className="sr-only"
+                            aria-label={t("{0} dosyasını değiştir", source.name)}
+                            onChange={event => {
+                              const picked = event.target.files?.[0];
+                              event.target.value = "";
+                              if (picked) void replaceRejectedFile(source.id, review.token, picked);
+                            }}
+                          />
+                        </label>
+                        {replacingSourceId === source.id && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              replaceCancelledRef.current = true;
+                              replaceTaskRef.current?.cancel();
+                            }}
+                          >
+                            {t("Aktarımı durdur")}
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </li>
                 );
@@ -198,8 +309,7 @@ function AnalysisScreen({ id }: { id: string }) {
             {!hasOwnedDraft && <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Özgün yerel dosyalar bu tarayıcı oturumunda artık bulunmuyor. Düzenlemek veya dosyaları değiştirmek için yeni seçim yapabilirsiniz.")}</p>}
             <p className="mt-3 text-xs leading-5 text-muted-foreground">{t("Devam ettiğinizde hazırlanabilen belgeler kullanılır; dışarıda kalanlar sonuçta belirtilir.")}</p>
           </section>
-        );
-      })()}
+      )}
       {visibleAnalysis.status === "failed" && !!visibleAnalysis.preparationFailures?.length && <ul className="mt-5 space-y-3 rounded-2xl border border-border bg-card p-5 text-sm" aria-label={t("Hazırlanamayan belgeler")}>{visibleAnalysis.preparationFailures.map(source => <li key={source.id}><p className="break-all font-medium">{source.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t(source.reason)}</p></li>)}</ul>}
       {visibleAnalysis.status === "completed" && report && <>
         {tabular ? <><Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><TabularAnalysisPanel key={id} analysis={visibleAnalysis} /></Suspense>{LocalPeriodComparisonPanel && <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}><LocalPeriodComparisonPanel key={`${id}-cmp`} analysis={visibleAnalysis} /></Suspense>}<details className="mt-6 rounded-2xl border border-border bg-card p-5"><summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Hazırlanan belgeler")}</summary><PreparedDocuments key={id} report={report} /></details></> : <>
