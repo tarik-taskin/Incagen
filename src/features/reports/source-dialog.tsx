@@ -109,6 +109,8 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
   const [page, setPage] = useState(1);
   const [jumpRow, setJumpRow] = useState("");
   const [jumpError, setJumpError] = useState("");
+  const [highlightedRow, setHighlightedRow] = useState<number | null>(null);
+  const [jumpAnnouncement, setJumpAnnouncement] = useState("");
   const [tableSelection, setTableSelection] = useState<{ sourceId: string; key: string } | null>(null);
   const reduced = useReducedMotion();
   const number = new Intl.NumberFormat(localeTag());
@@ -163,10 +165,17 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
   const previousEvidencePage = evidencePages.filter(candidate => candidate < current).at(-1);
   const nextEvidencePage = evidencePages.find(candidate => candidate > current);
   const columns = table?.columns ?? [];
-  // Sayfa, kaynak veya görünüm değiştiğinde tablo kaydırmasını yeni sayfanın başına getirir.
+  // Sayfa, kaynak veya görünüm değiştiğinde tablo kaydırmasını günceller; hedeflenen satır varsa vurgular ve görünür alana kaydırır.
   useEffect(() => {
+    if (highlightedRow !== null && tableScrollRef.current) {
+      const targetEl = tableScrollRef.current.querySelector(`[data-row-number="${highlightedRow}"]`) as HTMLElement | null;
+      if (targetEl) {
+        targetEl.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
-  }, [current, sourceId, table?.key, allRows]);
+  }, [current, sourceId, table?.key, allRows, highlightedRow]);
   // Native üst katmanda transform/kaydırma uygulanmaz; hareket yalnız iç panelde, taşma clip ile sınırlandırılır.
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); dismissByUser(); }} aria-labelledby="source-title" aria-describedby="source-description" className="surface fixed inset-0 m-auto h-[calc(100dvh-2rem)] overscroll-contain max-h-[56rem] w-[calc(100%-1.5rem)] max-w-7xl overflow-clip rounded-3xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-foreground/35 backdrop:backdrop-blur-md">
     <motion.div initial={{ opacity: 0, y: reduced ? 0 : 24, scale: reduced ? 1 : 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: reduced ? 0 : 12 }} transition={{ duration: reduced ? 0 : 0.25 }} className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -209,6 +218,8 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
                 return;
               }
               setJumpError("");
+              setHighlightedRow(target);
+              setJumpAnnouncement(t("Satır {0} görüntülendi.", target));
               setAllRows(true);
               setQuery("");
               setPage(Math.floor(idx / PAGE_SIZE) + 1);
@@ -227,7 +238,8 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
             </form>
           </div>
           {jumpError && <p role="alert" className="mb-3 text-xs text-destructive">{jumpError}</p>}
-          <div ref={tableScrollRef} role="region" aria-label={t("{0} kaynak satırları", source.fileName)} tabIndex={0} className="max-h-[43dvh] overflow-auto overscroll-contain rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:max-h-[48dvh]"><table className="w-full whitespace-nowrap text-start text-xs"><caption className="sr-only">{t("{0} için kaynak satırları", selection.title)}</caption><thead className="sticky top-0 z-10 bg-muted"><tr><th scope="col" className="px-4 py-3 font-medium">{t("Satır")}</th>{columns.map((column, index) => <th scope="col" key={index} title={column} dir="auto" className="px-4 py-3 font-medium">{translateContent ? t(column === "category" && columns.includes("service_orders") ? "Hizmet alanı" : columnLabels[column]) ?? column : column}</th>)}</tr></thead><tbody>{shown.map(({ cells, row, evidence, chunk }) => <tr key={`${chunk.id}:${row}`} className="border-t border-border/60 transition-colors hover:bg-muted/50"><th scope="row" className="bg-card px-4 py-3 font-medium"><span className="inline-flex items-center gap-2">{evidence && <span className="h-1.5 w-1.5 rounded-full bg-primary dark:bg-secondary" aria-hidden="true" />}{rowNumber.format(row)}{evidence && <span className="sr-only">{t(", dayanak")}</span>}</span></th>{cells.map((cell, index) => <td key={index} dir="auto" className="px-4 py-3 text-muted-foreground" title={String(cell ?? "")}>{sourceCell(cell, columns[index] ?? "", translateContent)}</td>)}</tr>)}</tbody></table>{!shown.length && <p className="p-8 text-center text-sm text-muted-foreground">{t("Aramanızla eşleşen kaynak satırı yok.")}</p>}</div>
+          {jumpAnnouncement && <p role="status" aria-live="polite" className="sr-only">{jumpAnnouncement}</p>}
+          <div ref={tableScrollRef} role="region" aria-label={t("{0} kaynak satırları", source.fileName)} tabIndex={0} className="max-h-[43dvh] overflow-auto overscroll-contain rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:max-h-[48dvh]"><table className="w-full whitespace-nowrap text-start text-xs"><caption className="sr-only">{t("{0} için kaynak satırları", selection.title)}</caption><thead className="sticky top-0 z-10 bg-muted"><tr><th scope="col" className="px-4 py-3 font-medium">{t("Satır")}</th>{columns.map((column, index) => <th scope="col" key={index} title={column} dir="auto" className="px-4 py-3 font-medium">{translateContent ? t(column === "category" && columns.includes("service_orders") ? "Hizmet alanı" : columnLabels[column]) ?? column : column}</th>)}</tr></thead><tbody>{shown.map(({ cells, row, evidence, chunk }) => <tr key={`${chunk.id}:${row}`} data-row-number={row} data-highlighted={highlightedRow === row ? "true" : undefined} className={`border-t border-border/60 transition-colors hover:bg-muted/50 ${highlightedRow === row ? "bg-amber-500/15 ring-2 ring-inset ring-amber-500/50" : ""}`}><th scope="row" className="bg-card px-4 py-3 font-medium"><span className="inline-flex items-center gap-2">{evidence && <span className="h-1.5 w-1.5 rounded-full bg-primary dark:bg-secondary" aria-hidden="true" />}{rowNumber.format(row)}{evidence && <span className="sr-only">{t(", dayanak")}</span>}</span></th>{cells.map((cell, index) => <td key={index} dir="auto" className="px-4 py-3 text-muted-foreground" title={String(cell ?? "")}>{sourceCell(cell, columns[index] ?? "", translateContent)}</td>)}</tr>)}</tbody></table>{!shown.length && <p className="p-8 text-center text-sm text-muted-foreground">{t("Aramanızla eşleşen kaynak satırı yok.")}</p>}</div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-xs text-muted-foreground">{number.format(filtered.length ? (current - 1) * PAGE_SIZE + 1 : 0)}–{number.format(Math.min(current * PAGE_SIZE, filtered.length))}  {t("/ {0} kayıt", filtered.length)}</p><div className="flex flex-wrap items-center gap-2">
             {evidencePages.length > 1 && <>
               <Button variant="outline" size="sm" className="min-h-10 whitespace-normal aria-disabled:opacity-50" aria-disabled={previousEvidencePage === undefined}
@@ -235,7 +247,7 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
               <Button variant="outline" size="sm" className="min-h-10 whitespace-normal aria-disabled:opacity-50" aria-disabled={nextEvidencePage === undefined}
                 onClick={() => { if (nextEvidencePage !== undefined) setPage(nextEvidencePage); }}>{t("Sonraki dayanak sayfası")}</Button>
             </>}
-            <SourcePagination page={current} pages={pages} onChange={setPage} />
+            <SourcePagination page={current} pages={pages} onChange={nextPage => { setJumpError(""); setHighlightedRow(null); setPage(nextPage); }} />
           </div></div>
           </>}
           <details className="mt-4 border-t border-border pt-3 text-[10px] text-muted-foreground"><summary className="w-fit cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Belge kimliği ve bütünlük")}</summary><p className="mt-2 break-all leading-5">{t("SHA-256: {0}", source.sha256)}</p></details>

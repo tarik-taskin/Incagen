@@ -1,6 +1,6 @@
 import { getBytes, ref } from "firebase/storage";
-import { ArrowUpRight, Check, Copy, Download, FileCheck2, Printer } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Check, Copy, Download, FileCheck2, Printer, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import type { AiJob } from "../../../functions/src/analysis/tabular-contract";
 import type { ReportSource } from "./source-dialog";
@@ -13,6 +13,8 @@ import { reportDuration } from "./report-format";
 import { downloadBlob } from "./download-blob";
 import { DownloadError, verifySourceIntegrity } from "./source-integrity";
 import { createReportMarkdown } from "./report-markdown";
+import { compareReportGroups } from "./group-compare";
+import { searchReportFindings, type ReportFindingKindFilter } from "./report-search";
 
 // Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı indirme ve pano kopyalama eylemleriyle sunar.
 function ReportMarkdownActions({
@@ -21,12 +23,14 @@ function ReportMarkdownActions({
   preparationAttempt,
   aiAttemptId,
   expectedArtifactSha256,
+  selectedFindingIds = [],
 }: {
   artifact: AiArtifact;
   uid: string;
   preparationAttempt?: string;
   aiAttemptId?: string;
   expectedArtifactSha256?: string;
+  selectedFindingIds?: string[];
 }) {
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -69,8 +73,15 @@ function ReportMarkdownActions({
     }
     setError("");
     try {
-      const markdown = createReportMarkdown(artifact, { preparationAttempt, aiAttemptId });
-      downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), "incagen-analysis-report.md");
+      const markdown = createReportMarkdown(artifact, {
+        preparationAttempt,
+        aiAttemptId,
+        ...(selectedFindingIds.length > 0 ? { findingIds: selectedFindingIds } : {}),
+      });
+      downloadBlob(
+        new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+        selectedFindingIds.length > 0 ? "incagen-selected-findings.md" : "incagen-analysis-report.md",
+      );
       setStatusMessage("Rapor dosyası indirildi.");
     } catch {
       setStatusMessage("");
@@ -95,7 +106,11 @@ function ReportMarkdownActions({
     setError("");
     let markdown: string;
     try {
-      markdown = createReportMarkdown(artifact, { preparationAttempt, aiAttemptId });
+      markdown = createReportMarkdown(artifact, {
+        preparationAttempt,
+        aiAttemptId,
+        ...(selectedFindingIds.length > 0 ? { findingIds: selectedFindingIds } : {}),
+      });
     } catch {
       setStatusMessage("");
       setCopied(false);
@@ -172,6 +187,30 @@ export default function LiveAnalysisReport({
   const { user } = useAuth();
   const scope = artifact.scope;
   const language = languages.find(item => item.code === artifact.locale)?.name;
+  // 111-119, 181-200: Bulgu seçimi, grup kıyası ve rapor içi arama oturum/sürüm değişince sıfırlanır; URL/tanıya yazılmaz.
+  const [selectedFindingIds, setSelectedFindingIds] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<ReportFindingKindFilter>("all");
+  const [compareA, setCompareA] = useState("");
+  const [compareB, setCompareB] = useState("");
+
+  const groupMetrics = useMemo(
+    () => artifact.result.metrics.filter(m => m.id.startsWith("group-") && m.status === "available" && typeof m.value === "number"),
+    [artifact.result.metrics],
+  );
+  const groupCompareResult = useMemo(() => {
+    const a = groupMetrics.find(m => m.id === compareA) ?? null;
+    const b = groupMetrics.find(m => m.id === compareB) ?? null;
+    return compareA && compareB ? compareReportGroups(a, b) : null;
+  }, [groupMetrics, compareA, compareB]);
+
+  const visibleFindings = useMemo(
+    () => searchReportFindings(artifact.result, artifact.sources, { query: searchQuery, kind: kindFilter }),
+    [artifact.result, artifact.sources, searchQuery, kindFilter],
+  );
+  const toggleFinding = (id: string) => {
+    setSelectedFindingIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
 
   // Kaynak özgün baytları oturumlu Storage SDK ile indirilir; Web Crypto ile SHA-256 bütünlüğü doğrulanır.
   // Gerçek güncel oturum (auth.currentUser) ve AbortSignal asenkron sınırlar boyunca kontrol edilir.
@@ -256,8 +295,107 @@ export default function LiveAnalysisReport({
             preparationAttempt={preparationAttempt ?? artifact.meta?.preparationAttempt}
             aiAttemptId={job.attemptId}
             expectedArtifactSha256={job.artifactSha256}
+            selectedFindingIds={selectedFindingIds}
           />
         : undefined}
+      visibleFindings={visibleFindings}
+      selectedFindingIds={selectedFindingIds}
+      onToggleFinding={toggleFinding}
+      afterMetrics={openSource => groupMetrics.length >= 2 ? (
+        <section className="print:hidden mt-5 rounded-2xl border border-border bg-card p-4 text-xs" aria-label={t("Grupları karşılaştır")}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold text-foreground">{t("Grupları karşılaştır")}</h3>
+              <p className="text-[11px] text-muted-foreground">{t("Yerel hesaplama; kayıtlı raporu ve yapay zekâ özetini değiştirmez.")}</p>
+            </div>
+            {(compareA || compareB) && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setCompareA(""); setCompareB(""); }}>
+                {t("Kıyası temizle")}
+              </Button>
+            )}
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <select aria-label={t("Birinci grup")} value={compareA} onChange={e => setCompareA(e.target.value)} className="h-10 rounded-xl border border-border bg-background px-3 text-xs">
+              <option value="">{t("Grup seçin")}</option>
+              {groupMetrics.map(m => <option key={m.id} value={m.id} disabled={m.id === compareB}>{m.label}</option>)}
+            </select>
+            <select aria-label={t("İkinci grup")} value={compareB} onChange={e => setCompareB(e.target.value)} className="h-10 rounded-xl border border-border bg-background px-3 text-xs">
+              <option value="">{t("Grup seçin")}</option>
+              {groupMetrics.map(m => <option key={m.id} value={m.id} disabled={m.id === compareA}>{m.label}</option>)}
+            </select>
+          </div>
+          {groupCompareResult && (
+            <div role="status" data-testid="group-compare-result" className="mt-3 rounded-xl border border-border/70 bg-muted/35 p-3">
+              {groupCompareResult.status === "comparable" || groupCompareResult.status === "zero-base" ? (
+                <div className="space-y-1.5">
+                  <p className="font-medium text-foreground">
+                    {groupCompareResult.higher!.label} ({numberFormatter.format(groupCompareResult.higher!.value)}) − {groupCompareResult.lower!.label} ({numberFormatter.format(groupCompareResult.lower!.value)}) = <strong>{numberFormatter.format(groupCompareResult.delta!)} {groupCompareResult.unit}</strong>
+                    {groupCompareResult.percentDiff !== null ? ` (${numberFormatter.format(groupCompareResult.percentDiff)}%)` : ""}
+                  </p>
+                  {groupCompareResult.status === "zero-base" && (
+                    <p className="text-muted-foreground">{t("Alt değer sıfır olduğu için yüzde oranı gösterilmez.")}</p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {[groupCompareResult.higher!, groupCompareResult.lower!].map(item => (
+                      <button key={item.id} type="button" className="underline hover:text-primary" onClick={() => openSource({ title: item.label, evidence: item.evidence, method: item.method })}>
+                        {t("{0} kaynağını incele", item.label)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-amber-800 dark:text-amber-200">{t("Bu iki grup aynı birimde olmadığı için karşılaştırılamaz.")}</p>
+              )}
+            </div>
+          )}
+        </section>
+      ) : null}
+      beforeFindings={artifact.result.findings.length > 0 ? (
+        <div className="print:hidden mb-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[14rem] flex-1">
+              <Search className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                aria-label={t("Bulgular ve kaynaklarda ara")}
+                placeholder={t("Başlık, bulgu, metrik veya kaynak ara…")}
+                className="h-9 w-full rounded-xl border border-border bg-background ps-9 pe-8 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              />
+              {searchQuery && (
+                <button type="button" aria-label={t("Aramayı temizle")} onClick={() => setSearchQuery("")} className="absolute end-2 top-2 rounded p-0.5 hover:bg-muted">
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <select
+              aria-label={t("Bulgu türü filtresi")}
+              value={kindFilter}
+              onChange={e => setKindFilter(e.target.value as ReportFindingKindFilter)}
+              className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs"
+            >
+              <option value="all">{t("Tümü")}</option>
+              <option value="observation">{t("Gözlem")}</option>
+              <option value="interpretation">{t("Yorum")}</option>
+            </select>
+            {selectedFindingIds.length > 0 && (
+              <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-xs">
+                <span>{t("{0} bulgu seçili", selectedFindingIds.length)}</span>
+                <button type="button" className="underline hover:text-primary" onClick={() => setSelectedFindingIds([])}>{t("Temizle")}</button>
+              </div>
+            )}
+          </div>
+          {artifact.result.findings.length > 0 && visibleFindings.length === 0 && (
+            <div role="status" className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              <p>{t("Aramanızla eşleşen bulgu bulunamadı.")}</p>
+              <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => { setSearchQuery(""); setKindFilter("all"); }}>
+                {t("Filtreleri sıfırla")}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : null}
       metricsCsv={user && artifact.result.analysisId === analysisId ? {
         fileName: "incagen-analysis-metrics.csv",
         canDownload: () => getServices().auth.currentUser?.uid === user.uid,
