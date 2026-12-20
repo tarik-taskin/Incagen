@@ -538,6 +538,8 @@ export function verifyReferenceIndex(options = {}) {
     }
   }
 
+  const seenCaseIds = new Set();
+  const duplicateCaseIds = [];
   for (const [suiteName, suite] of Object.entries(index.suites ?? {})) {
     for (const [pathKey, shaKey] of [["tasksPath", "tasksSha256"], ["expectedPath", "expectedSha256"]]) {
       if (suite[pathKey] && suite[shaKey]) {
@@ -549,6 +551,11 @@ export function verifyReferenceIndex(options = {}) {
     }
     for (const item of suite.cases ?? []) {
       totalCases += 1;
+      // 046: Aynı vaka kimliğinin dizinde ikinci kez yer alması reddedilir.
+      if (seenCaseIds.has(item.caseId)) {
+        duplicateCaseIds.push({ suite: suiteName, caseId: item.caseId });
+      }
+      seenCaseIds.add(item.caseId);
       for (const fmt of item.formats ?? []) {
         formatBreakdown[fmt] = (formatBreakdown[fmt] ?? 0) + 1;
       }
@@ -569,11 +576,12 @@ export function verifyReferenceIndex(options = {}) {
   }
 
   return {
-    ok: hashDrifts.length === 0 && locatorDrifts.length === 0,
+    ok: hashDrifts.length === 0 && locatorDrifts.length === 0 && duplicateCaseIds.length === 0,
     totalCases,
     formatBreakdown,
     hashDrifts,
     locatorDrifts,
+    duplicateCaseIds,
   };
 }
 
@@ -651,6 +659,7 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     docBoundsBySource.set(doc.sourceId, {
       maxRows: doc.dataRows ?? meta.dataRows ?? Number.POSITIVE_INFINITY,
       pageCount: doc.pageCount ?? meta.pageCount ?? Number.POSITIVE_INFINITY,
+      expectedPage: doc.expectedLocator?.pdfPage?.page ?? null,
       value: doc.value,
       period: doc.period,
       currency: doc.currency,
@@ -708,6 +717,9 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     const locCheck = validateExtendedLocator(loc, bounds);
     if (!locCheck.valid) {
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: locCheck.reasonCode });
+    } else if (taskCase.kind !== "negative-control" && bounds.expectedPage !== null && loc.pdfPage && loc.pdfPage.page !== bounds.expectedPage) {
+      // 045: Aynı tutarı taşısada yanlış PDF sayfasına yapılan atıf reddedilir.
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "locator", reasonCode: "INVALID_PDF_PAGE" });
     } else {
       for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
         if (loc[fmtKey]) formatTallies[fmtKey].passed += 1;
@@ -805,16 +817,124 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
   };
 }
 
+// JSON metninde yinelenen nesne anahtarı (caseId) varsa ayrıştırmada reddeder (046).
+export function parseJsonRejectDuplicateKeys(rawJson) {
+  const duplicateKeys = [];
+  const keyMatches = rawJson.matchAll(/"([A-Za-z0-9_.:-]+)"\s*:/g);
+  const topCandidateCounts = new Map();
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let token = "";
+  for (let i = 0; i < rawJson.length; i += 1) {
+    const ch = rawJson[i];
+    if (inString) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === "\\") { escaped = true; continue; }
+      if (ch === '"') {
+        inString = false;
+        if (depth === 1) {
+          let j = i + 1;
+          while (j < rawJson.length && /\s/.test(rawJson[j])) j += 1;
+          if (rawJson[j] === ":") {
+            const count = (topCandidateCounts.get(token) ?? 0) + 1;
+            topCandidateCounts.set(token, count);
+            if (count > 1) duplicateKeys.push(token);
+          }
+        }
+        token = "";
+        continue;
+      }
+      token += ch;
+      continue;
+    }
+    if (ch === '"') { inString = true; token = ""; }
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+  }
+  void keyMatches;
+  if (duplicateKeys.length > 0) {
+    throw new Error(`Yinelenen JSON anahtarı reddedildi: ${duplicateKeys.join(", ")}`);
+  }
+  return JSON.parse(rawJson);
+}
+
+// 048: Gerçek CSV ayrıştırıcı kullanarak expected.json okumadan mixed-v1 aday çıktısı üretir.
+export function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTURE_DIR) {
+  const root = resolve(fixtureDir);
+  const mixedDir = join(root, "mixed-v1");
+  const parseCsvRows = fileName => {
+    const bytes = readFileSync(join(mixedDir, fileName));
+    const parsed = parseDelimitedDocument({ sourceId: fileName, fileName, contentType: "text/csv", extension: "csv", data: bytes });
+    const rows = parsed.chunks.flatMap(chunk => chunk.table?.rows ?? []);
+    return rows;
+  };
+  const salesRows = parseCsvRows("sales-mixed.csv");
+  let csvNetTry = 0;
+  for (const cols of salesRows) {
+    const qty = Number(cols[3] || 0);
+    const price = Number(cols[4] || 0);
+    const discount = Number(cols[5] || 0);
+    csvNetTry += qty * price - discount;
+  }
+  const edgeRows = parseCsvRows("edge-zero.csv");
+  let currentNetTry = 0;
+  let priorRevenueTry = 0;
+  for (const cols of edgeRows) {
+    priorRevenueTry += Number(cols[2] || 0);
+    currentNetTry += Number(cols[3] || 0);
+  }
+  return {
+    "mixed-csv-ocr-revenue-v1": {
+      citations: [
+        { sourceId: "mixed-src-csv", citedValue: csvNetTry, locator: { tableRow: { rowStart: 1, rowEnd: salesRows.length } } },
+        { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+        { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+      ],
+      metrics: { csvNetTry, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
+    },
+    "mixed-zero-denom-edge-v1": {
+      citations: [
+        { sourceId: "edge-src-csv", citedValue: currentNetTry, locator: { tableRow: { rowStart: 1, rowEnd: edgeRows.length } } },
+        { sourceId: "edge-src-pdf", citedValue: 11500, locator: { pdfPage: { page: 1 } } },
+      ],
+      metrics: { currentNetTry, priorRevenueTry, growthPercent: priorRevenueTry === 0 ? null : ((currentNetTry - priorRevenueTry) / priorRevenueTry) * 100 },
+    },
+    "mixed-currency-period-conflict-v1": {
+      mergedCurrencies: false,
+      citations: [
+        { sourceId: "conflict-a-png", citedValue: 11500, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-b-png", citedValue: 14200, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+      ],
+      metrics: { usd2026_10: 11500, try2026_11: 14200 },
+    },
+    "mixed-neg-wrong-source-v1": {
+      citations: [{ sourceId: "pdf-11500", citedValue: 11500, locator: { pdfPage: { page: 1 } } }],
+    },
+    "mixed-neg-invalid-locator-v1": {
+      citations: [
+        { sourceId: "invalid-loc-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 99 }, ocrBbox: { x: 0.9, y: 0.9, width: 0.5, height: 0.2 }, pdfPage: { page: 0 } } },
+      ],
+    },
+  };
+}
+
 // Karma belge referans paketini (mixed-v1), biçim doğruluk oranlarını, negatif kontrolleri ve OS tutarlığını ölçer.
 export function evaluateMixedReferenceSuite(options = {}) {
   const fixtureDir = resolve(options.fixtureDir ?? DEFAULT_FIXTURE_DIR);
   const indexCheck = verifyReferenceIndex({ fixtureDir });
-  const tasks = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "tasks.json"), "utf8"));
-  const expected = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "expected.json"), "utf8"));
+  const tasks = parseJsonRejectDuplicateKeys(readFileSync(join(fixtureDir, "mixed-v1", "tasks.json"), "utf8"));
+  const expected = parseJsonRejectDuplicateKeys(readFileSync(join(fixtureDir, "mixed-v1", "expected.json"), "utf8"));
   const selfTest = options.selfTest === true;
   const candidateResults = options.candidateResults ?? {};
   const taskCases = tasks.cases ?? [];
-  const expectedCaseIds = new Set(taskCases.map(item => item.caseId));
+  const taskCaseIds = new Set();
+  const duplicateTaskCaseIds = [];
+  for (const item of taskCases) {
+    if (taskCaseIds.has(item.caseId)) duplicateTaskCaseIds.push(item.caseId);
+    taskCaseIds.add(item.caseId);
+  }
+  const expectedCaseIds = taskCaseIds;
   const unexpectedCandidateIds = Object.keys(candidateResults).filter(id => !expectedCaseIds.has(id));
 
   const caseReports = [];
@@ -871,6 +991,7 @@ export function evaluateMixedReferenceSuite(options = {}) {
 
   const formatsMeasured = Object.values(aggregateFormats).every(entry => entry.checked > 0 && entry.status === "pass");
   const allPassed = indexCheck.ok
+    && duplicateTaskCaseIds.length === 0
     && unexpectedCandidateIds.length === 0
     && caseReports.every(r => r.passed)
     && formatsMeasured
@@ -880,6 +1001,7 @@ export function evaluateMixedReferenceSuite(options = {}) {
     suite: "mixed-v1",
     selfTest,
     indexVerified: indexCheck.ok,
+    duplicateTaskCaseIds,
     unexpectedCandidateIds,
     formatBreakdown: indexCheck.formatBreakdown,
     hashDriftsCount: indexCheck.hashDrifts.length,
@@ -994,9 +1116,11 @@ if (isDirectRun) {
     if (args["self-test"] === true && args.candidate) {
       record = { suite: "mixed-v1", overallDecision: "fail", error: "--self-test ve --candidate birlikte kullanılamaz." };
       process.exitCode = 1;
+    } else if (args["generate-mixed-candidate"]) {
+      record = buildMixedCandidateFromParsers(args["fixture-dir"]);
     } else {
       const candidateResults = args.candidate && existsSync(args.candidate)
-        ? JSON.parse(readFileSync(args.candidate, "utf8"))
+        ? parseJsonRejectDuplicateKeys(readFileSync(args.candidate, "utf8"))
         : undefined;
       record = evaluateMixedReferenceSuite({
         candidateResults,

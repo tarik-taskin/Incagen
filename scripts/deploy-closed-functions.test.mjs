@@ -17,6 +17,7 @@ import {
   parseDeployArgs,
   validateInviteReleaseEvidence,
   validateLaunchDecisionEvidence,
+  validateLiveManifestPair,
   validatePriorInviteEvidence,
   validateQualityRunEvidence,
 } from "./deploy-closed-functions.mjs";
@@ -875,4 +876,31 @@ test("enforces consistent live baseline, live Netlify manifest, gh re-verificati
     ...deps,
     fetchLiveManifest: async () => ({ revision: { commit: prevSha }, mode: "invite-beta", flags: { tabularAnalysisEnabled: true } }),
   }), /boolean alanları eksik/);
+});
+
+test("052-058: validateLiveManifestPair binds site/deploy record, rejects drafts, mismatched manifests, dirty trees, open diagnostic, and endpoint drift", () => {
+  const commit = "e".repeat(40);
+  const manifest = {
+    mode: "cloud-preview",
+    revision: { commit, dirty: false },
+    flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+    files: [{ path: "index.html", sha256: "b".repeat(64) }],
+  };
+  const deployRecord = { site_id: "site-123", id: "6b271a4b2d005d6b23c861ea", context: "production" };
+  const ok = validateLiveManifestPair({
+    prodManifest: manifest,
+    deployManifest: manifest,
+    deployRecord,
+    expectedSiteId: "site-123",
+    expectedCommit: commit,
+    endpointStates: [{ name: "a", enabled: true }, { name: "b", enabled: true }],
+  });
+  assert.equal(ok.verified, true);
+  assert.equal(ok.fileCount, 1);
+
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord: { ...deployRecord, context: "deploy-preview" }, expectedSiteId: "site-123", expectedCommit: commit }), /production/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: { ...manifest, files: [{ path: "index.html", sha256: "c".repeat(64) }] }, deployRecord, expectedSiteId: "site-123", expectedCommit: commit }), /eşleşmiyor/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: { ...manifest, revision: { commit } }, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit }), /dirty/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, diagnosticEnabled: true }), /checkGemini/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, endpointStates: [{ name: "a", enabled: true }, { name: "b", enabled: false }] }), /kip sapması/);
 });

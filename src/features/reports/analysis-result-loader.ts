@@ -30,26 +30,54 @@ export function analysisResultRequestKey(
 }
 
 export interface ExpectedArtifactIdentity {
+  analysisId?: string;
   preparationAttempt?: string;
   attemptId?: string;
   artifactSha256?: string;
+  /** Güncel rapor şemasında zorunlu kimlik alanlarının eksiksiz gelmesi beklenir; eski v1 kayıtlarda false bırakılır. */
+  requireIdentity?: boolean;
+}
+
+export type ArtifactIdentityStatus = "verified" | "legacy-unverified" | "missing-identity" | "mismatch";
+
+// Normal ve kurtarılan sonuç yanıtlarını kayıt kimliği, hazırlık sürümü, deneme ve artefakt özeti açısından ayrıntılı sınıflandırır.
+export function inspectArtifactIdentity(
+  meta: AiArtifact["meta"] | undefined,
+  expected: ExpectedArtifactIdentity,
+  artifactAnalysisId?: string,
+): ArtifactIdentityStatus {
+  if (expected.analysisId && artifactAnalysisId && artifactAnalysisId !== expected.analysisId) {
+    return "mismatch";
+  }
+  if (expected.preparationAttempt && meta?.preparationAttempt && meta.preparationAttempt !== expected.preparationAttempt) {
+    return "mismatch";
+  }
+  if (expected.attemptId && meta?.attemptId && meta.attemptId !== expected.attemptId) {
+    return "mismatch";
+  }
+  if (expected.artifactSha256 && meta?.artifactSha256 && meta.artifactSha256 !== expected.artifactSha256) {
+    return "mismatch";
+  }
+  const expectsCurrentIdentity = Boolean(expected.requireIdentity || expected.attemptId || expected.artifactSha256 || expected.preparationAttempt);
+  if (!meta || (!meta.attemptId && !meta.artifactSha256 && !meta.preparationAttempt)) {
+    return expected.requireIdentity ? "missing-identity" : "legacy-unverified";
+  }
+  if (expectsCurrentIdentity) {
+    if (expected.attemptId && !meta.attemptId) return "missing-identity";
+    if (expected.artifactSha256 && !meta.artifactSha256) return "missing-identity";
+    if (expected.preparationAttempt && !meta.preparationAttempt) return "missing-identity";
+  }
+  return "verified";
 }
 
 // Normal ve kurtarılan sonuç yanıtlarını kayıt kimliği, hazırlık sürümü, deneme ve artefakt özeti açısından ortak kontrol eder.
 export function verifyArtifactIdentity(
   meta: AiArtifact["meta"] | undefined,
   expected: ExpectedArtifactIdentity,
+  artifactAnalysisId?: string,
 ): boolean {
-  if (expected.preparationAttempt && meta?.preparationAttempt && meta.preparationAttempt !== expected.preparationAttempt) {
-    return false;
-  }
-  if (expected.attemptId && meta?.attemptId && meta.attemptId !== expected.attemptId) {
-    return false;
-  }
-  if (expected.artifactSha256 && meta?.artifactSha256 && meta.artifactSha256 !== expected.artifactSha256) {
-    return false;
-  }
-  return true;
+  const status = inspectArtifactIdentity(meta, expected, artifactAnalysisId);
+  return status === "verified" || status === "legacy-unverified";
 }
 
 // Aynı rapor parmak izi için eşzamanlı sonuç isteklerini tek çağrıda birleştirir; tamamlanınca önbelleği temizler.

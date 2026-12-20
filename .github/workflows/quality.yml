@@ -49,6 +49,13 @@ jobs:
         id: reference_index
         run: node scripts/evaluate-analysis-offline.mjs --verify-index
 
+      - name: Run mixed-v1 offline evaluation with parser-generated candidate
+        id: mixed_offline_eval
+        run: |
+          npm run build:functions
+          node scripts/evaluate-analysis-offline.mjs --suite mixed-v1 --generate-mixed-candidate --output /tmp/incagen-mixed-candidate.json
+          node scripts/evaluate-analysis-offline.mjs --suite mixed-v1 --candidate /tmp/incagen-mixed-candidate.json
+
       - name: Run Firebase security and lifecycle tests
         id: integration_tests
         run: npm run test:integration

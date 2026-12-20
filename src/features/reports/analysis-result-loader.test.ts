@@ -3,9 +3,11 @@ import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage
 import {
   analysisResultRequestKey,
   classifyResultLoadError,
+  inspectArtifactIdentity,
   loadAnalysisResult,
   resetAnalysisResultLoader,
   userSessionToken,
+  verifyArtifactIdentity,
 } from "./analysis-result-loader";
 
 afterEach(() => {
@@ -72,5 +74,32 @@ describe("analysis-result-loader", () => {
     const retryFetcher = vi.fn().mockResolvedValue({ version: 1 } as AiArtifact);
     await expect(loadAnalysisResult(k1, retryFetcher)).resolves.toMatchObject({ version: 1 });
     expect(retryFetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("031-034: distinguishes legacy v1 from missing current identity and rejects mismatched analysisId or SHA", () => {
+    // Eski v1 kaydı (kimlik zorunlu değil) legacy-unverified olarak ayrılır.
+    expect(inspectArtifactIdentity(undefined, { requireIdentity: false })).toBe("legacy-unverified");
+    expect(verifyArtifactIdentity(undefined, { requireIdentity: false })).toBe(true);
+
+    // Güncel kayıt kimlik beklerken eksik metadata missing-identity döner ve doğrulanmış sayılmaz.
+    expect(inspectArtifactIdentity(undefined, { requireIdentity: true, attemptId: "att-1", artifactSha256: "sha-1" })).toBe("missing-identity");
+    expect(verifyArtifactIdentity(undefined, { requireIdentity: true, attemptId: "att-1", artifactSha256: "sha-1" })).toBe(false);
+
+    // Aynı denemede SHA değişimi her iki sıra için reddedilir.
+    expect(inspectArtifactIdentity(
+      { attemptId: "att-1", artifactSha256: "sha-old", preparationAttempt: "prep-1" },
+      { attemptId: "att-1", artifactSha256: "sha-new", preparationAttempt: "prep-1" },
+    )).toBe("mismatch");
+    expect(inspectArtifactIdentity(
+      { attemptId: "att-1", artifactSha256: "sha-new", preparationAttempt: "prep-1" },
+      { attemptId: "att-1", artifactSha256: "sha-old", preparationAttempt: "prep-1" },
+    )).toBe("mismatch");
+
+    // Yanıtın analysisId uyuşmazlığı reddedilir.
+    expect(inspectArtifactIdentity(
+      { attemptId: "att-1", artifactSha256: "sha-1", preparationAttempt: "prep-1" },
+      { analysisId: "rec-expected", attemptId: "att-1", artifactSha256: "sha-1", preparationAttempt: "prep-1" },
+      "rec-other",
+    )).toBe("mismatch");
   });
 });

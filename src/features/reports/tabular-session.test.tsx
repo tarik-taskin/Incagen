@@ -123,7 +123,7 @@ it("coalesces concurrent getAnalysisResult calls for two consumers of the same r
   </>);
 
   await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
-  await act(async () => { resolveResult({ data: { result: { objective: "Shared verified report" } } }); });
+  await act(async () => { resolveResult({ data: { result: { objective: "Shared verified report" }, meta: { attemptId: failed.attemptId, artifactSha256: "digest-1" } } }); });
   expect(await screen.findAllByText("Shared verified report")).toHaveLength(2);
   expect(mocks.result).toHaveBeenCalledTimes(1);
 });
@@ -220,8 +220,8 @@ it("offers read-only recovery without calling startAnalysis again when Firestore
 it("detaches old artifact immediately when artifactSha256 changes and ignores late old-SHA responses", async () => {
   let resolveOld!: (value: { data: { result: { objective: string } } }) => void;
   mocks.result
-    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 1" } } })
-    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 2" } } });
+    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 1" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-1" } } })
+    .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 2" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-2" } } });
   const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-1" } }} />);
   expect(await screen.findByText("Artifact SHA 1")).toBeVisible();
 
@@ -233,12 +233,12 @@ it("detaches old artifact immediately when artifactSha256 changes and ignores la
   mocks.result.mockReset();
   mocks.result
     .mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }))
-    .mockResolvedValueOnce({ data: { result: { objective: "Newest SHA 4" } } });
+    .mockResolvedValueOnce({ data: { result: { objective: "Newest SHA 4" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-4" } } });
   view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-3" } }} />);
   await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
   view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "sha-4" } }} />);
   expect(await screen.findByText("Newest SHA 4")).toBeVisible();
-  await act(async () => { resolveOld({ data: { result: { objective: "Stale SHA 3" } } }); });
+  await act(async () => { resolveOld({ data: { result: { objective: "Stale SHA 3" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-3" } } }); });
   expect(screen.getByText("Newest SHA 4")).toBeVisible();
   expect(screen.queryByText("Stale SHA 3")).not.toBeInTheDocument();
 });

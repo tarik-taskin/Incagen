@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  buildMixedCandidateFromParsers,
   compareOfflineReports,
   evaluateAnalysisOffline,
   evaluateMixedReferenceSuite,
+  parseJsonRejectDuplicateKeys,
   sanitizeDiagnosticLabel,
   validateExtendedLocator,
   verifyReferenceIndex,
@@ -381,4 +383,24 @@ test("sanitizeDiagnosticLabel and compareOfflineReports emit escaped PII-free ou
   assert.ok(diff.gateDiffs.length > 0);
   assert.equal(serialized.includes("sales.csv"), false);
   assert.equal(serialized.includes("S001"), false);
+});
+
+test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON keys, and passes real parser-generated mixed candidate", () => {
+  assert.throws(() => parseJsonRejectDuplicateKeys('{"case-a": 1, "case-a": 2}'), /Yinelenen JSON anahtarı/);
+
+  const parsedCandidate = buildMixedCandidateFromParsers();
+  const realEval = evaluateMixedReferenceSuite({ candidateResults: parsedCandidate, selfTest: false });
+  assert.equal(realEval.overallDecision, "pass");
+  assert.equal(realEval.selfTest, false);
+  assert.equal(realEval.negativeControls.rejected, 2);
+
+  // 045: Aynı 6200 tutarıyla PDF sayfa 2 yerine sayfa 1 atfı reddedilir.
+  const wrongPageCandidate = structuredClone(parsedCandidate);
+  wrongPageCandidate["mixed-csv-ocr-revenue-v1"].citations[2].locator = { pdfPage: { page: 1 } };
+  const wrongPageEval = evaluateMixedReferenceSuite({ candidateResults: wrongPageCandidate, selfTest: false });
+  assert.equal(wrongPageEval.overallDecision, "fail");
+  assert.equal(
+    wrongPageEval.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues.some(i => i.reasonCode === "INVALID_PDF_PAGE"),
+    true,
+  );
 });

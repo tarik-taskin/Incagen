@@ -359,20 +359,22 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     ? artifactState
     : null;
   const expectedIdentity = {
+    analysisId: analysis.id,
     preparationAttempt: preparationAttempt || undefined,
     attemptId: job?.attemptId,
     artifactSha256: job?.artifactSha256,
+    requireIdentity: Boolean(job?.artifactSha256),
   };
   const normalArtifact = sameContextArtifact?.mode === "normal"
     && sameContextArtifact.key === currentResultKey
-    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity)
+    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity, sameContextArtifact.data.result?.analysisId)
     ? sameContextArtifact.data
     : null;
   // Toparlanmış içerik yalnız aynı kullanıcı/oturum/kayıt/hazırlık için ve aktif snapshot varsa onun deneme + SHA eşliğiyle gösterilir.
   const recoveredMatchesReady = Boolean(
     sameContextArtifact?.mode === "recovered"
     && ready
-    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity),
+    && verifyArtifactIdentity(sameContextArtifact.data.meta, expectedIdentity, sameContextArtifact.data.result?.analysisId),
   );
   const recoveredArtifact = sameContextArtifact?.mode === "recovered"
     && (!ready ? (!preparationAttempt || !sameContextArtifact.preparationAttempt || sameContextArtifact.preparationAttempt === preparationAttempt) : recoveredMatchesReady)
@@ -443,10 +445,12 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
         const currentJob = jobRef.current;
         const scopeNow = latestScopeRef.current;
         if (!verifyArtifactIdentity(data.meta, {
+          analysisId: scopeNow.analysisId,
           preparationAttempt: scopeNow.preparationAttempt || undefined,
           attemptId: currentJob?.attemptId,
           artifactSha256: currentJob?.artifactSha256,
-        })) {
+          requireIdentity: Boolean(currentJob?.artifactSha256),
+        }, data.result?.analysisId)) {
           setArtifactState(null);
           setResultErrorKind("recoverable");
           setError("Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.");

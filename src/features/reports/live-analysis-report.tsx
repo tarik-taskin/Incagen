@@ -20,21 +20,32 @@ function ReportMarkdownActions({
   uid,
   preparationAttempt,
   aiAttemptId,
+  expectedArtifactSha256,
 }: {
   artifact: AiArtifact;
   uid: string;
   preparationAttempt?: string;
   aiAttemptId?: string;
+  expectedArtifactSha256?: string;
 }) {
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
-  const isStaleArtifact = Boolean(
+  const hasIdentityMismatch = Boolean(
     (artifact.meta?.attemptId && aiAttemptId && artifact.meta.attemptId !== aiAttemptId)
-    || (artifact.meta?.preparationAttempt && preparationAttempt && artifact.meta.preparationAttempt !== preparationAttempt),
+    || (artifact.meta?.preparationAttempt && preparationAttempt && artifact.meta.preparationAttempt !== preparationAttempt)
+    || (artifact.meta?.artifactSha256 && expectedArtifactSha256 && artifact.meta.artifactSha256 !== expectedArtifactSha256),
   );
+  // 031-033: Eski v1 (meta yok ve SHA beklenmiyor) dışa aktarılabilir; güncel şemada eksik kimlik kilitlenir.
+  const expectsCurrentMeta = Boolean(expectedArtifactSha256 || artifact.meta);
+  const hasMissingCurrentIdentity = expectsCurrentMeta && Boolean(
+    (aiAttemptId && !artifact.meta?.attemptId)
+    || (preparationAttempt && !artifact.meta?.preparationAttempt)
+    || (expectedArtifactSha256 && !artifact.meta?.artifactSha256),
+  );
+  const isStaleArtifact = hasIdentityMismatch || hasMissingCurrentIdentity;
 
   useEffect(() => {
     mounted.current = true;
@@ -244,6 +255,7 @@ export default function LiveAnalysisReport({
             uid={user.uid}
             preparationAttempt={preparationAttempt ?? artifact.meta?.preparationAttempt}
             aiAttemptId={job.attemptId}
+            expectedArtifactSha256={job.artifactSha256}
           />
         : undefined}
       metricsCsv={user && artifact.result.analysisId === analysisId ? {

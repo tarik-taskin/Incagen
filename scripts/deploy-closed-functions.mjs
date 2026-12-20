@@ -341,6 +341,66 @@ function readWorkerOrigin(root, deps, readEnv) {
   }
 }
 
+// 052-058: Üretim manifesti ile değişmez dağıtım manifestini ve gerçek Netlify dağıtım kaydını karşılaştırır.
+export function validateLiveManifestPair({
+  prodManifest,
+  deployManifest,
+  deployRecord,
+  expectedSiteId,
+  expectedCommit,
+  expectedMode = "cloud-preview",
+  diagnosticEnabled = false,
+  endpointStates = [],
+}) {
+  if (!deployRecord || typeof deployRecord !== "object") {
+    throw new Error("Gerçek Netlify dağıtım kaydı eksik.");
+  }
+  const siteId = deployRecord.site_id ?? deployRecord.siteId;
+  const deployId = deployRecord.id ?? deployRecord.deployId;
+  if (!siteId || (expectedSiteId && siteId !== expectedSiteId)) {
+    throw new Error("Netlify site kimliği dağıtım kaydıyla eşleşmiyor.");
+  }
+  if (typeof deployId !== "string" || !/^[a-f0-9]{8,24}$/.test(deployId) || /^(.)\1+$/.test(deployId)) {
+    throw new Error("Netlify dağıtım kimliği geçersiz.");
+  }
+  // 053: Taslak dağıtım üretim kanıtı olarak kabul edilmez.
+  if (deployRecord.context !== "production") {
+    throw new Error("Yalnız production bağlamındaki dağıtım kabul edilir.");
+  }
+  if (!prodManifest || !deployManifest) {
+    throw new Error("Üretim veya değişmez dağıtım manifesti eksik.");
+  }
+  for (const [label, manifest] of [["üretim", prodManifest], ["değişmez", deployManifest]]) {
+    if (typeof manifest?.revision?.dirty !== "boolean" || manifest.revision.dirty === true) {
+      throw new Error(`Manifest (${label}) dirty alanı eksik veya kirli ağaç bildiriyor.`);
+    }
+    if (manifest?.mode !== expectedMode) {
+      throw new Error(`Manifest (${label}) kipi beklenenden farklı.`);
+    }
+    if (expectedCommit && manifest?.revision?.commit !== expectedCommit) {
+      throw new Error(`Manifest (${label}) commit SHA değeri eşleşmiyor.`);
+    }
+  }
+  if (JSON.stringify(prodManifest) !== JSON.stringify(deployManifest)) {
+    throw new Error("Üretim ve değişmez dağıtım manifest baytları eşleşmiyor.");
+  }
+  if (diagnosticEnabled === true) {
+    throw new Error("Teşhis ucu (checkGemini) açıkken dağıtım doğrulanamaz.");
+  }
+  const modes = new Set(endpointStates.map(item => Boolean(item.enabled)));
+  if (modes.size > 1) {
+    throw new Error("Davetli analiz uçları arasında kip sapması tespit edildi.");
+  }
+  return {
+    verified: true,
+    siteId,
+    deployId,
+    commit: prodManifest.revision.commit,
+    mode: prodManifest.mode,
+    fileCount: Array.isArray(prodManifest.files) ? prodManifest.files.length : null,
+  };
+}
+
 // Canlı Netlify manifestini salt okunur okur; uçlar arası sürüm tutarlılığını sınamak için kullanılır.
 async function defaultFetchLiveManifest() {
   const response = await fetch(`${siteUrl}/release-manifest.json`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
