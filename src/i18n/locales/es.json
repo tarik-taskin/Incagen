@@ -1415,5 +1415,9 @@
   "Satır {0} bu kaynakta bulunmuyor.": "La fila {0} no existe en esta fuente.",
   "Satır numarasına git": "Ir al número de fila",
   "Satır no": "N.º fila",
-  "Git": "Ir"
+  "Git": "Ir",
+  "Yarım yükleme": "Carga incompleta",
+  "Yakında silinecek": "Por caducar",
+  "Planlanan silinme: {0}": "Eliminación programada: {0}",
+  "Tanı bilgisini önizle": "Previsualizar diagnóstico"
 }

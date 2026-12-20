@@ -1415,5 +1415,9 @@
   "Satır {0} bu kaynakta bulunmuyor.": "الصف {0} غير موجود في هذا المصدر.",
   "Satır numarasına git": "الانتقال إلى رقم الصف",
   "Satır no": "رقم الصف",
-  "Git": "انتقال"
+  "Git": "انتقال",
+  "Yarım yükleme": "تحميل غير مكتمل",
+  "Yakında silinecek": "قريب الحذف",
+  "Planlanan silinme: {0}": "الحذف المجدول: {0}",
+  "Tanı bilgisini önizle": "معاينة بيانات التشخيص"
 }

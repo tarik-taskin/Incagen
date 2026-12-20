@@ -10,7 +10,7 @@ import type { Analysis } from "../../functions/src/contracts";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
-import { buildAnalysisDetailPath, buildHistoryView, DEFAULT_HISTORY_VIEW, parseHistoryView, serializeHistoryView, summarizeHistory, type HistoryPeriodFilter, type HistorySort, type HistoryStatusFilter, type HistoryViewOptions } from "../features/history/history-view";
+import { buildAnalysisDetailPath, buildHistoryView, DEFAULT_HISTORY_VIEW, parseHistoryView, resolveBetaExpiryMs, serializeHistoryView, summarizeHistory, type HistoryPeriodFilter, type HistorySort, type HistoryStatusFilter, type HistoryViewOptions } from "../features/history/history-view";
 import { buildHistoryCsv } from "../features/history/history-csv";
 import { downloadBlob } from "../features/reports/download-blob";
 import { useAnalyses } from "../hooks/use-analyses";
@@ -292,7 +292,7 @@ export function HistoryPage() {
         <Select value={statusFilter} onValueChange={value => updateView({ status: value as HistoryStatusFilter })}>
           <SelectTrigger aria-label={t("Duruma göre filtrele")} className="min-h-11"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">{t("Tüm durumlar")}</SelectItem><SelectItem value="completed">{t("Analize hazır")}</SelectItem><SelectItem value="active">{t("Devam ediyor")}</SelectItem><SelectItem value="failed">{t("Dikkat istiyor")}</SelectItem>
+            <SelectItem value="all">{t("Tüm durumlar")}</SelectItem><SelectItem value="completed">{t("Analize hazır")}</SelectItem><SelectItem value="active">{t("Devam ediyor")}</SelectItem><SelectItem value="uploading">{t("Yarım yükleme")}</SelectItem><SelectItem value="expiring">{t("Yakında silinecek")}</SelectItem><SelectItem value="failed">{t("Dikkat istiyor")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={periodFilter} onValueChange={value => updateView({ period: value as HistoryPeriodFilter })}>
@@ -339,7 +339,7 @@ export function HistoryPage() {
       </label> : <div className="flex min-h-28 items-center gap-2 p-2 sm:gap-3">
         <Link className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-5 sm:px-4" to={buildAnalysisDetailPath(analysis.id, view)}>
           <span className="hidden h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-primary/[0.07] text-primary dark:bg-secondary/[0.08] dark:text-secondary sm:flex"><span className="text-lg font-bold leading-none">{new Date(analysis.createdAt).toLocaleDateString(localeTag(), { day: "2-digit" })}</span><span className="mt-1 text-[10px] font-semibold uppercase">{new Date(analysis.createdAt).toLocaleDateString(localeTag(), { month: "short" })}</span></span>
-          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold tracking-tight sm:text-base"><bdi dir="auto">{analysis.title}</bdi></span><span className="mt-1.5 block break-words text-xs text-muted-foreground"><bdi dir="auto">{analysis.business}</bdi> <span aria-hidden="true">·</span> {new Date(analysis.createdAt).toLocaleString(localeTag())}</span><span className={"mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium sm:hidden " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span></span>
+          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold tracking-tight sm:text-base"><bdi dir="auto">{analysis.title}</bdi></span><span className="mt-1.5 block break-words text-xs text-muted-foreground"><bdi dir="auto">{analysis.business}</bdi> <span aria-hidden="true">·</span> {new Date(analysis.createdAt).toLocaleString(localeTag())}{(() => { const exp = resolveBetaExpiryMs(analysis); return exp !== null ? <span className="block text-[11px] text-amber-700 dark:text-amber-300">{t("Planlanan silinme: {0}", new Date(exp).toLocaleDateString(localeTag()))}</span> : null; })()}</span><span className={"mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium sm:hidden " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span></span>
           <ArrowUpRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" aria-hidden="true" />
         </Link>
         <div className="flex shrink-0 items-center gap-1 pe-1 sm:gap-2 sm:pe-2">

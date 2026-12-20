@@ -1415,5 +1415,9 @@
   "Satır {0} bu kaynakta bulunmuyor.": "Zeile {0} ist in dieser Quelle nicht vorhanden.",
   "Satır numarasına git": "Zu Zeilennummer springen",
   "Satır no": "Zeile Nr.",
-  "Git": "Gehen"
+  "Git": "Gehen",
+  "Yarım yükleme": "Unvollständiger Upload",
+  "Yakında silinecek": "Läuft bald ab",
+  "Planlanan silinme: {0}": "Geplante Löschung: {0}",
+  "Tanı bilgisini önizle": "Diagnoseinfos ansehen"
 }

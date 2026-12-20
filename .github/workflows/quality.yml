@@ -45,6 +45,10 @@ jobs:
         id: build
         run: npm run build
 
+      - name: Verify reference index integrity
+        id: reference_index
+        run: node scripts/evaluate-analysis-offline.mjs --verify-index
+
       - name: Run Firebase security and lifecycle tests
         id: integration_tests
         run: npm run test:integration

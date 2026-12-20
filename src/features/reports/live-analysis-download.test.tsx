@@ -637,4 +637,18 @@ describe("report metric export", () => {
 
     expect(mocks.anchorClickMock).not.toHaveBeenCalled();
   });
+
+  it("exports only selected findings with renumbered headings and excludes unselected findings", () => {
+    const artifact = createTestArtifact(source);
+    const ev = artifact.result.metrics[0].evidence;
+    const mid = artifact.result.metrics[0].id;
+    artifact.result.findings = [
+      { id: "finding-first", title: "Birinci seçilmeyen bulgu", kind: "observation", statements: [{ text: "İlk bulgu metni.", metricIds: [mid], evidence: ev }] },
+      { id: "finding-second", title: "İkinci seçili bulgu", kind: "observation", statements: [{ text: "İkinci bulgu metni.", metricIds: [mid], evidence: ev }] },
+    ];
+
+    const subsetMd = createReportMarkdown(artifact, { findingIds: ["finding-second"] });
+    expect(subsetMd).toContain("### 1. ` İkinci seçili bulgu `");
+    expect(subsetMd).not.toContain("Birinci seçilmeyen bulgu");
+  });
 });

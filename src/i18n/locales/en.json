@@ -1415,5 +1415,9 @@
   "Satır {0} bu kaynakta bulunmuyor.": "Row {0} does not exist in this source.",
   "Satır numarasına git": "Jump to row number",
   "Satır no": "Row no",
-  "Git": "Go"
+  "Git": "Go",
+  "Yarım yükleme": "Incomplete upload",
+  "Yakında silinecek": "Expiring soon",
+  "Planlanan silinme: {0}": "Scheduled deletion: {0}",
+  "Tanı bilgisini önizle": "Preview diagnostic info"
 }

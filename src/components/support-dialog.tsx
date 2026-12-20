@@ -102,12 +102,18 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
         {state === "error" && <p role="alert" className="text-sm leading-6 text-red-700 dark:text-red-300">{t("Gönderimi doğrulayamadık. Mesajınız korundu; yeniden deneyebilir veya bize e-posta yazabilirsiniz.")}</p>}
         {config.accessKey ? <Button type="submit" disabled={state === "sending" || !message.trim()} className="min-h-11 w-full gap-2">{state === "sending" && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{state === "sending" ? t("Gönderiliyor…") : t("Mesajı gönder")}</Button> : config.email && <Button type="button" className="min-h-11 w-full" onClick={event => { if (event.currentTarget.closest("form")?.reportValidity()) window.location.href = supportMailto(config.email, { email, topic, message }); }}>{t("E-postada aç")}</Button>}
         <p className="text-xs leading-5 text-muted-foreground">{config.accessKey ? t("Mesajınız yalnız destek ekibine iletilir. Analiz belgelerinizi veya parolanızı paylaşmayın.") : t("Göndermeyi e-posta uygulamanızda tamamlayın.")}</p>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
-          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs" onClick={copyDiagnostic}>
-            {diagCopied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-            {diagCopied ? t("Tanı bilgisi kopyalandı") : t("Tanı bilgisini kopyala")}
-          </Button>
-          <span className="text-[11px] text-muted-foreground">{t("Kişisel e-posta veya belge içeriği içermez.")}</span>
+        <div className="space-y-2 border-t border-border/70 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs" onClick={copyDiagnostic}>
+              {diagCopied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+              {diagCopied ? t("Tanı bilgisi kopyalandı") : t("Tanı bilgisini kopyala")}
+            </Button>
+            <span className="text-[11px] text-muted-foreground">{t("Kişisel e-posta veya belge içeriği içermez.")}</span>
+          </div>
+          <details className="text-[11px] text-muted-foreground">
+            <summary className="w-fit cursor-pointer rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t("Tanı bilgisini önizle")}</summary>
+            <pre className="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-muted/50 p-2.5 font-mono text-[10px] leading-5 text-foreground">{buildSupportDiagnosticSnippet({ topic, locale: getLocale(), pathname: typeof window !== "undefined" ? window.location.pathname : "/", timestamp: "ISO-8601" })}</pre>
+          </details>
         </div>
       </form> : <><div className="mt-6 divide-y divide-border/70">{questions.map(([question, answer]) => <details name={`${id}-faq`} key={question} className="group py-1"><summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">{t(question)}<ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" /></summary><p className="px-2 pb-4 text-sm leading-7 text-muted-foreground">{t(answer)}</p></details>)}</div><div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5"><Link to="/" onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-secondary">{t("Nasıl çalışır?")}<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>{(config.email || config.accessKey) && <Button onClick={() => setCompose(true)} className="gap-2"><Mail className="h-4 w-4" aria-hidden="true" />{t("Bize yazın")}</Button>}</div></>}
       {config.email && <a href={supportMailto(config.email)} className="mt-5 block w-fit max-w-full break-all rounded text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{config.email}</a>}

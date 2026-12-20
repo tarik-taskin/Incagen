@@ -7,12 +7,21 @@ import { matchesEvidence } from "./source-view";
 // Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
 export function createReportMarkdown(
   { result, sources, scope, locale, meta }: AiArtifact,
-  options: { preparationAttempt?: string; aiAttemptId?: string } = {},
+  options: { preparationAttempt?: string; aiAttemptId?: string; findingIds?: readonly string[] } = {},
 ) {
   const label = (key: string, ...values: unknown[]) => translateForLocale(locale ?? "tr", key, ...values);
   const sourceById = new Map(sources.map(source => [source.sourceId, source]));
   const references = new Map<string, { number: number; description: string }>();
-  const findingNumbers = new Map(result.findings.map((finding, index) => [finding.id, index + 1]));
+  const selectedFindings = options.findingIds
+    ? result.findings.filter(finding => options.findingIds!.includes(finding.id))
+    : result.findings;
+  const selectedMetricIds = options.findingIds
+    ? new Set(selectedFindings.flatMap(finding => finding.statements.flatMap(statement => statement.metricIds)))
+    : null;
+  const visibleMetrics = selectedMetricIds
+    ? result.metrics.filter(metric => selectedMetricIds.has(metric.id))
+    : result.metrics;
+  const findingNumbers = new Map(selectedFindings.map((finding, index) => [finding.id, index + 1]));
   const metrics = new Map(result.metrics.map(metric => [metric.id, metric.label]));
 
   // Aynı konum bir kez listelenir. Katılımcı metninden veya dosya adından kaynak kimliği türetilmez.
@@ -91,9 +100,9 @@ export function createReportMarkdown(
     ...result.summary.map(statementLine),
   ];
 
-  if (result.metrics.length) {
+  if (visibleMetrics.length) {
     lines.push("", "## " + label("Rapor metrikleri"), "");
-    for (const metric of result.metrics) {
+    for (const metric of visibleMetrics) {
       const value = metric.status === "available" ? String(metric.value) : "—";
       lines.push("- " + literal(metric.label) + " · " + value + " · " + literal(metric.unit) + " " + cite(metric.evidence));
       lines.push("  - " + literal(metric.method));
@@ -102,19 +111,23 @@ export function createReportMarkdown(
   }
 
   lines.push("", "## " + label("Bulgular"));
-  for (const [index, finding] of result.findings.entries()) {
+  for (const [index, finding] of selectedFindings.entries()) {
     lines.push("", "### " + (index + 1) + ". " + literal(finding.title) + " · " + label(finding.kind === "observation" ? "Gözlem" : "Yorum"), "");
     lines.push(...finding.statements.map(statementLine));
   }
 
-  if (result.recommendations.length) {
+  const visibleRecommendations = options.findingIds
+    ? result.recommendations.filter(rec => rec.basisFindingIds.some(id => findingNumbers.has(id)))
+    : result.recommendations;
+  if (visibleRecommendations.length) {
     lines.push("", "## " + label("Sonraki adımlar"), "");
-    for (const recommendation of result.recommendations) {
-      const basis = recommendation.basisFindingIds.map(id => {
-        const number = findingNumbers.get(id);
-        if (number === undefined) throw new Error("invalid-report-finding");
-        return number;
-      });
+    for (const recommendation of visibleRecommendations) {
+      const basis = recommendation.basisFindingIds
+        .map(id => findingNumbers.get(id))
+        .filter((num): num is number => num !== undefined);
+      if (options.findingIds === undefined && basis.length !== recommendation.basisFindingIds.length) {
+        throw new Error("invalid-report-finding");
+      }
       lines.push("- " + literal(recommendation.action) + " · " + label("Bulgular") + " " + basis.join(", "));
     }
   }

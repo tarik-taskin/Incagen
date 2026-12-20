@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, AnalysisStatus } from "../../../functions/src/contracts";
 import { PREPARATION_LEASE_MS } from "../../../functions/src/preparation-lease";
-import { buildAnalysisDetailPath, buildHistoryReturnTarget, buildHistoryView, parseHistoryView, serializeHistoryView, summarizeHistory } from "./history-view";
+import { buildAnalysisDetailPath, buildHistoryReturnTarget, buildHistoryView, parseHistoryView, resolveBetaExpiryMs, serializeHistoryView, summarizeHistory } from "./history-view";
 
 function analysis(id: string, status: AnalysisStatus): Analysis {
   return { id, title: id, business: "Sentetik İşletme", status, createdAt: 1, updatedAt: 1 };
@@ -166,4 +166,24 @@ it("builds sanitized history return targets and detail paths without leaking ext
     .toBe("/app/analyses/a1?q=Sat%C4%B1%C5%9F&status=completed&period=30d&sort=title");
   expect(buildAnalysisDetailPath("a1", { query: "", status: "all", period: "all", sort: "newest" }))
     .toBe("/app/analyses/a1");
+});
+
+it("resolves real betaExpiresAt values without guessing untagged rows and filters uploading/expiring records", () => {
+  const now = Date.UTC(2026, 11, 20);
+  const soon = now + 3 * 86_400_000;
+  const later = now + 20 * 86_400_000;
+
+  expect(resolveBetaExpiryMs({ betaExpiresAt: soon })).toBe(soon);
+  expect(resolveBetaExpiryMs({ betaExpiresAt: { seconds: Math.floor(soon / 1000) } })).toBe(Math.floor(soon / 1000) * 1000);
+  expect(resolveBetaExpiryMs({ betaExpiresAt: { seconds: 1, toMillis: () => soon } })).toBe(soon);
+  expect(resolveBetaExpiryMs({})).toBeNull();
+
+  const rows: Analysis[] = [
+    { ...analysis("up", "uploading"), createdAt: now },
+    { ...analysis("soon", "completed"), createdAt: now, betaExpiresAt: soon },
+    { ...analysis("later", "completed"), createdAt: now, betaExpiresAt: later },
+    { ...analysis("untagged", "completed"), createdAt: now },
+  ];
+  expect(buildHistoryView(rows, { query: "", status: "uploading", period: "all", sort: "newest" }, now).map(r => r.id)).toEqual(["up"]);
+  expect(buildHistoryView(rows, { query: "", status: "expiring", period: "all", sort: "newest" }, now).map(r => r.id)).toEqual(["soon"]);
 });
