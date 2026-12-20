@@ -140,8 +140,8 @@ export function validatePriorInviteEvidence(evidence, expectedLiveCommit, { now 
   if (evidence.site !== undefined && evidence.site !== siteUrl) {
     throw new Error("Önceki davetli yayın kanıtındaki site adresi eşleşmiyor.");
   }
-  if (evidence.beta !== "invite-only" || typeof evidence.deployId !== "string" || !evidence.deployId.trim()) {
-    throw new Error("Önceki davetli yayın kanıtı invite-only modu ve deployId içermelidir.");
+  if (evidence.beta !== "invite-only" || typeof evidence.deployId !== "string" || !/^[a-f0-9]{8,24}$/.test(evidence.deployId.trim())) {
+    throw new Error("Önceki davetli yayın kanıtı invite-only modu ve geçerli hex deployId içermelidir.");
   }
   assertNonFutureTimestamp(evidence.verifiedAt ?? evidence.observedAt, now, "Önceki davetli yayın kanıtı");
   return {
@@ -203,23 +203,30 @@ export function validateQualityRunEvidence(runOrList, candidateCommit) {
   if (repoMatched.length === 0) {
     throw new Error(`GitHub Quality kaydı ${expectedRepoSlug} deposuna ait değil.`);
   }
-  const succeeded = repoMatched.find(run => run.status === "completed" && run.conclusion === "success");
-  if (succeeded) {
+  const sorted = [...repoMatched].sort((a, b) => {
+    const idA = Number(a.databaseId ?? 0);
+    const idB = Number(b.databaseId ?? 0);
+    if (idA !== idB) return idB - idA;
+    const tA = typeof a.createdAt === "string" ? Date.parse(a.createdAt) : 0;
+    const tB = typeof b.createdAt === "string" ? Date.parse(b.createdAt) : 0;
+    return tB - tA;
+  });
+  const latest = sorted[0];
+  if (latest.status === "completed" && latest.conclusion === "success") {
     return {
       status: "verified",
       repository: expectedRepoSlug,
       workflowName: "Quality",
       branch: "main",
       commit: candidateCommit,
-      runId: succeeded.databaseId ?? null,
-      url: succeeded.url ?? null,
+      runId: latest.databaseId ?? null,
+      url: latest.url ?? null,
     };
   }
-  const sample = repoMatched[0];
-  if (sample.status !== "completed") {
-    throw new Error(`Aday SHA’nın GitHub Quality koşusu henüz tamamlanmadı (status: ${sample.status ?? "unknown"}).`);
+  if (latest.status !== "completed") {
+    throw new Error(`Aday SHA’nın en güncel GitHub Quality koşusu henüz tamamlanmadı (status: ${latest.status ?? "unknown"}).`);
   }
-  throw new Error(`Aday SHA’nın GitHub Quality koşusu başarılı değil (conclusion: ${sample.conclusion ?? "unknown"}).`);
+  throw new Error(`Aday SHA’nın en güncel GitHub Quality koşusu başarılı değil (conclusion: ${latest.conclusion ?? "unknown"}).`);
 }
 
 // GitHub Quality koşusunu salt okunur planda --ci-evidence ile, gerçek mutasyonda resmî gh erişimiyle doğrular.
@@ -362,13 +369,21 @@ export async function inspectInviteBetaPreflight(root, deps = {}) {
         if (typeof manifestCommit !== "string" || !shaPattern.test(manifestCommit)) {
           return { status: "unreadable", commit: null, error: "Canlı Netlify manifestinde 40 karakterlik SHA eksik." };
         }
+        // 046: dirty ve iki bayrak açıkça boolean olmalıdır; eksik false örtülü kabul edilmez.
+        if (
+          typeof manifest?.revision?.dirty !== "boolean"
+          || typeof manifest?.flags?.tabularAnalysisEnabled !== "boolean"
+          || typeof manifest?.flags?.authOnlyPreview !== "boolean"
+        ) {
+          return { status: "unreadable", commit: manifestCommit, error: "Canlı Netlify manifestinde dirty veya bayrak boolean alanları eksik." };
+        }
         return {
           status: "verified",
           commit: manifestCommit,
-          dirty: Boolean(manifest?.revision?.dirty),
+          dirty: manifest.revision.dirty,
           mode: manifest?.mode ?? null,
-          tabularAnalysisEnabled: manifest?.flags?.tabularAnalysisEnabled === true,
-          authOnlyPreview: manifest?.flags?.authOnlyPreview === true,
+          tabularAnalysisEnabled: manifest.flags.tabularAnalysisEnabled,
+          authOnlyPreview: manifest.flags.authOnlyPreview,
         };
       })
       .catch(error => ({
@@ -501,11 +516,14 @@ export async function deployClosedFunctions(args, deps = {}) {
     let expectedAcceptanceSha256;
     const expectedLive = parsedArgs.expectedLiveCommit ?? plan.liveReleaseCommit ?? undefined;
 
-    if (parsedArgs.acceptanceEvidencePath) {
+    if (parsedArgs.launchDecisionPath && !parsedArgs.acceptanceEvidencePath) {
+      evidenceError = "İlk açılış mutasyonunda tam kabul kanıtı (--acceptance-evidence) zorunludur.";
+      missingGates.push("release-evidence");
+    } else if (parsedArgs.acceptanceEvidencePath) {
       try {
         const acceptanceRaw = readEvidence(parsedArgs.acceptanceEvidencePath);
         const acceptanceParsed = JSON.parse(acceptanceRaw);
-        if (acceptanceParsed?.gitCommit && acceptanceParsed.gitCommit !== plan.commit) {
+        if (acceptanceParsed?.gitCommit !== plan.commit) {
           throw new Error("Tam kabul kanıtındaki SHA güncel aday ile eşleşmiyor.");
         }
         expectedAcceptanceSha256 = createHash("sha256").update(acceptanceRaw, "utf8").digest("hex");
@@ -592,14 +610,19 @@ export async function deployClosedFunctions(args, deps = {}) {
       throw new Error(reasons.join(" "));
     }
 
-    // Plan ile mutasyon arasında eşzamanlı bir canlı değişiklik oluşmadığını son okumada doğrular (TOCTOU koruması).
+    // Plan ile mutasyon arasında eşzamanlı bir canlı değişiklik (SHA, bayrak, mod, worker veya revizyon) oluşmadığını doğrular.
     const preDeploySnapshot = await inspectInviteBetaPreflight(root, planDeps);
     if (
       preDeploySnapshot.commit !== plan.commit
       || preDeploySnapshot.worker.digest !== plan.worker.digest
       || preDeploySnapshot.liveReleaseCommit !== plan.liveReleaseCommit
       || preDeploySnapshot.liveManifest?.commit !== plan.liveManifest?.commit
+      || preDeploySnapshot.liveManifest?.dirty !== plan.liveManifest?.dirty
+      || preDeploySnapshot.liveManifest?.mode !== plan.liveManifest?.mode
+      || preDeploySnapshot.liveManifest?.tabularAnalysisEnabled !== plan.liveManifest?.tabularAnalysisEnabled
+      || preDeploySnapshot.liveManifest?.authOnlyPreview !== plan.liveManifest?.authOnlyPreview
       || preDeploySnapshot.diagnosticRevisionBefore !== plan.diagnosticRevisionBefore
+      || preDeploySnapshot.diagnosticEnabledBefore !== plan.diagnosticEnabledBefore
       || JSON.stringify(preDeploySnapshot.previousRevisions) !== JSON.stringify(plan.previousRevisions)
     ) {
       throw new Error("Plan ile mutasyon arasında eşzamanlı canlı yayın değişikliği algılandı; yeni plan ile yeniden doğrulayın.");

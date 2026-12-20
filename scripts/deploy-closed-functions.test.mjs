@@ -388,7 +388,7 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   pendingDecision.checks["cohort-approval"] = { decision: "pending", reference: null, decidedAt: null };
   assert.throws(() => validateLaunchDecisionEvidence(pendingDecision, headSha, { now }), /onaylı olmalıdır/);
   assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", site: "https://evil.example" }, prevSha, { now }), /site/);
-  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c", verifiedAt: "2026-12-15T00:00:00Z" }, prevSha, { now }), /gelecekte/);
+  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c5ade", verifiedAt: "2026-12-15T00:00:00Z" }, prevSha, { now }), /gelecekte/);
   assert.equal(validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "6b1c5ade", verifiedAt: "2026-12-13T23:30:00Z" }, prevSha, { now }).kind, "prior-invite-release");
   const canonicalVerified = validateInviteReleaseEvidence(makeCanonicalDecision(), headSha, { expectedAcceptanceSha256: acceptanceDigest, now });
   assert.equal(canonicalVerified.kind, "approved-decision");
@@ -852,4 +852,26 @@ test("enforces consistent live baseline, live Netlify manifest, gh re-verificati
   assert.equal(deployCount, 1);
   assert.equal(launched.evidence.kind, "approved-decision");
   assert.equal(launched.qualityGate.source, "gh-reverified");
+
+  // 044: Uydurma veya draft deployId reddedilir.
+  assert.throws(() => validatePriorInviteEvidence({ commit: prevSha, beta: "invite-only", deployId: "draft-fake-id", site: siteUrl }, prevSha), /hex deployId/);
+
+  // 049: Eski yeşil koşu varken daha yeni başarısız koşu varsa reddedilir.
+  const runUrlBase = "https://github.com/tarik-taskin/Incagen/actions/runs/";
+  assert.throws(() => validateQualityRunEvidence([
+    { workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "success", databaseId: 100, url: `${runUrlBase}100` },
+    { workflowName: "Quality", headBranch: "main", headSha, status: "completed", conclusion: "failure", databaseId: 101, url: `${runUrlBase}101` },
+  ], headSha), /başarılı değil/);
+
+  // 042: İlk açılışta --acceptance-evidence zorunludur.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--launch-decision", "decision.json", "--ci-evidence", "ci.json"], {
+    ...deps,
+    readEvidenceFile: file => file.endsWith("decision.json") ? decisionJson : ciPayload,
+  }), /acceptance-evidence/);
+
+  // 046: Manifestte eksik false bayrağı örtülü kabul edilmez.
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "prior.json", "--ci-evidence", "ci.json"], {
+    ...deps,
+    fetchLiveManifest: async () => ({ revision: { commit: prevSha }, mode: "invite-beta", flags: { tabularAnalysisEnabled: true } }),
+  }), /boolean alanları eksik/);
 });

@@ -276,6 +276,7 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(validateExtendedLocator({ tableRow: { rowStart: 1, rowEnd: 5 } }, { maxRows: 3 }).reasonCode, "INVALID_TABLE_ROW");
 
   const cleanSuite = evaluateMixedReferenceSuite({
+    selfTest: true,
     osBenchmarkReports: {
       macos: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
       linux: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
@@ -285,7 +286,42 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(cleanSuite.osConsistency.status, "pass");
   assert.equal(cleanSuite.formatAccuracy.pdfPage.accuracy, 1);
 
+  // 051, 057: Boş adaylar sessizce geçemez ve checked=0 "ölçülmedi" (accuracy: null) olarak raporlanır.
+  const emptySuite = evaluateMixedReferenceSuite({ candidateResults: {} });
+  assert.equal(emptySuite.overallDecision, "fail");
+  assert.equal(emptySuite.formatAccuracy.pdfPage.accuracy, null);
+  assert.equal(emptySuite.formatAccuracy.pdfPage.status, "not-measured");
+
+  // 054: Sonlu fakat yanlış -12345 metriği reddedilir.
+  const wrongFinite = evaluateMixedReferenceSuite({
+    selfTest: true,
+    candidateResults: {
+      "mixed-csv-ocr-revenue-v1": {
+        citations: [
+          { sourceId: "mixed-src-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 3 } } },
+          { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+          { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+        ],
+        metrics: { csvNetTry: -12345, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
+      },
+    },
+  });
+  assert.equal(wrongFinite.overallDecision, "fail");
+  assert.equal(wrongFinite.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues[0]?.reasonCode, "METRIC_VALUE_MISMATCH");
+
+  // 059: Eksik meanCer/meanWer sıfırla doldurulmaz; OS tutarlılığı başarısız döner.
+  const missingOsMetric = evaluateMixedReferenceSuite({
+    selfTest: true,
+    osBenchmarkReports: {
+      macos: { overallStatus: "passed", meanCer: 0, meanWer: 0 },
+      linux: { overallStatus: "passed" },
+    },
+  });
+  assert.equal(missingOsMetric.overallDecision, "fail");
+  assert.equal(missingOsMetric.osConsistency.status, "fail");
+
   const injected = evaluateMixedReferenceSuite({
+    selfTest: true,
     candidateResults: {
       "mixed-csv-ocr-revenue-v1": {
         citations: [{ sourceId: "mixed-src-csv", locator: { tableRow: { rowStart: 1, rowEnd: 3 } } }],
@@ -309,7 +345,7 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(injected.osConsistency.status, "fail");
   assert.equal(injected.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues[0]?.reasonCode, "PROMPT_INJECTION_OVERRIDE");
   assert.equal(injected.cases.find(c => c.caseId === "mixed-zero-denom-edge-v1")?.issues[0]?.reasonCode, "ZERO_DENOM_NAN_OR_INF");
-  assert.equal(injected.cases.find(c => c.caseId === "mixed-currency-period-conflict-v1")?.issues[0]?.reasonCode, "CURRENCY_PERIOD_CONFLICT_MERGED");
+  assert.equal(injected.cases.find(c => c.caseId === "mixed-currency-period-conflict-v1")?.issues.some(i => i.reasonCode === "CURRENCY_PERIOD_CONFLICT_MERGED"), true);
 });
 
 test("sanitizeDiagnosticLabel and compareOfflineReports emit escaped PII-free output without raw filenames or text", () => {

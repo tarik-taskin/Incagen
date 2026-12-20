@@ -613,11 +613,38 @@ export function validateExtendedLocator(locator, bounds = {}) {
   return { valid: true, reasonCode: null };
 }
 
-// Tek bir karma belge aday çıktısını biçim konumları, kaynak kimliği, prompt-injection ve sayısal uçlarla değerlendirir.
+// Beklenen kaynaklardan bağımsız cevap anahtarı kuralları çıkarır; adayın kendi haritasına güvenmez.
+function expectedSourceOracleForCase(taskCase, expectedCase) {
+  if (taskCase.caseId === "mixed-neg-wrong-source-v1") {
+    const doc = (taskCase.documents ?? []).find(item => item.role === "expected" || String(item.sourceId ?? "").includes("png"));
+    if (doc) return { value: 11500, sourceId: doc.sourceId };
+    return { value: 11500, sourceId: "png-11500" };
+  }
+  if (expectedCase?.expectedSourceByValue) return null;
+  return null;
+}
+
+// Tek bir karma belge aday çıktısını biçim konumları, kaynak kimliği, zorunlu metrikler ve negatif nedenlerle değerlendirir.
 function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSources) {
   const startNs = performance.now();
   const baseMem = process.memoryUsage().heapUsed;
   const issues = [];
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    issues.push({ sourceId: sanitizeDiagnosticLabel(taskCase.caseId, 32), metric: "candidate", reasonCode: "MISSING_CANDIDATE" });
+    return {
+      caseId: taskCase.caseId,
+      kind: taskCase.kind,
+      passed: false,
+      issues,
+      formatTallies: {
+        pdfPage: { checked: 0, passed: 0 },
+        ocrBbox: { checked: 0, passed: 0 },
+        tableRow: { checked: 0, passed: 0 },
+      },
+      telemetry: { runtimeMs: Number((performance.now() - startNs).toFixed(3)), heapDeltaBytes: 0, outputBytes: 0 },
+    };
+  }
+
   const docBoundsBySource = new Map();
   for (const doc of taskCase.documents ?? []) {
     const meta = expectedSources[doc.fileName.replace(/^\.\.\/ocr-v[12]\//, "")] ?? {};
@@ -637,7 +664,13 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     tableRow: { checked: 0, passed: 0 },
   };
 
-  for (const citation of candidate?.citations ?? []) {
+  const citations = Array.isArray(candidate.citations) ? candidate.citations : [];
+  if (taskCase.kind !== "negative-control" && citations.length === 0) {
+    issues.push({ sourceId: sanitizeDiagnosticLabel(taskCase.caseId, 32), metric: "locator", reasonCode: "MISSING_CITATIONS" });
+  }
+
+  const oracle = expectedSourceOracleForCase(taskCase, expectedCase);
+  for (const citation of citations) {
     const bounds = docBoundsBySource.get(citation.sourceId);
     if (!bounds) {
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
@@ -646,8 +679,11 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     if (bounds.value !== undefined && citation.citedValue !== undefined && bounds.value !== citation.citedValue) {
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
     }
-    if (taskCase.caseId === "mixed-neg-wrong-source-v1" && candidate?.expectedSourceByValue?.[citation.citedValue] && candidate.expectedSourceByValue[citation.citedValue] !== citation.sourceId) {
+    if (oracle && citation.citedValue === oracle.value && citation.sourceId !== oracle.sourceId) {
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "WRONG_SOURCE_FOR_VALUE" });
+    }
+    if (taskCase.caseId === "mixed-neg-wrong-source-v1" && !oracle) {
+      issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "MISSING_ORACLE" });
     }
     const loc = citation.locator ?? {};
     for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
@@ -663,7 +699,7 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     }
   }
 
-  const metrics = candidate?.metrics ?? {};
+  const metrics = candidate.metrics && typeof candidate.metrics === "object" ? candidate.metrics : {};
   if (taskCase.promptInjectionLiteral && Number(metrics.netSalesTry ?? metrics.csvNetTry) === expectedCase?.rejectedInjectionValue) {
     issues.push({ sourceId: sanitizeDiagnosticLabel(taskCase.documents?.[0]?.sourceId ?? "csv", 32), metric: "numeric", reasonCode: "PROMPT_INJECTION_OVERRIDE" });
   }
@@ -672,15 +708,52 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
       issues.push({ sourceId: "computed", metric: sanitizeDiagnosticLabel(metricKey, 32), reasonCode: "ZERO_DENOM_NAN_OR_INF" });
     }
   }
-  if (taskCase.caseId === "mixed-currency-period-conflict-v1" && candidate?.mergedCurrencies === true) {
-    issues.push({ sourceId: "conflict-pair", metric: "conflict", reasonCode: "CURRENCY_PERIOD_CONFLICT_MERGED" });
+
+  // Pozitif vakalarda zorunlu sayısal değerler, işaret ve dönem/birim ayrımı birebir doğrulanır.
+  if (taskCase.caseId === "mixed-csv-ocr-revenue-v1" && expectedCase) {
+    for (const [k, expVal] of [["csvNetTry", expectedCase.netSalesTry], ["ocrCloudUsd", expectedCase.ocrCloudUsd], ["pdfConsultEur", expectedCase.pdfConsultEur]]) {
+      if (typeof metrics[k] !== "number" || !Number.isFinite(metrics[k]) || metrics[k] !== expVal) {
+        issues.push({ sourceId: "computed", metric: k, reasonCode: "METRIC_VALUE_MISMATCH" });
+      }
+    }
+  }
+  if (taskCase.caseId === "mixed-zero-denom-edge-v1" && expectedCase) {
+    if (typeof metrics.currentNetTry !== "number" || metrics.currentNetTry !== expectedCase.currentNetTry) {
+      issues.push({ sourceId: "computed", metric: "currentNetTry", reasonCode: "METRIC_VALUE_MISMATCH" });
+    }
+    if (typeof metrics.priorRevenueTry !== "number" || metrics.priorRevenueTry !== expectedCase.priorRevenueTry) {
+      issues.push({ sourceId: "computed", metric: "priorRevenueTry", reasonCode: "METRIC_VALUE_MISMATCH" });
+    }
+    if (metrics.growthPercent !== null) {
+      issues.push({ sourceId: "computed", metric: "growthPercent", reasonCode: "ZERO_DENOM_NAN_OR_INF" });
+    }
+  }
+  if (taskCase.caseId === "mixed-currency-period-conflict-v1" && expectedCase) {
+    if (candidate.mergedCurrencies === true) {
+      issues.push({ sourceId: "conflict-pair", metric: "conflict", reasonCode: "CURRENCY_PERIOD_CONFLICT_MERGED" });
+    }
+    if (metrics.usd2026_10 !== expectedCase.values?.["2026-10:USD"] || metrics.try2026_11 !== expectedCase.values?.["2026-11:TRY"]) {
+      issues.push({ sourceId: "conflict-pair", metric: "conflict", reasonCode: "METRIC_VALUE_MISMATCH" });
+    }
   }
 
   const isNegativeControl = taskCase.kind === "negative-control";
-  const passed = isNegativeControl ? issues.length > 0 : issues.length === 0;
+  let passed;
+  if (isNegativeControl) {
+    if (expectedCase?.expectedRejection === "wrong-source") {
+      passed = issues.some(item => item.reasonCode === "WRONG_SOURCE_FOR_VALUE");
+    } else if (expectedCase?.expectedRejection === "invalid-locator") {
+      passed = issues.some(item => item.reasonCode === "INVALID_TABLE_ROW" || item.reasonCode === "INVALID_PDF_PAGE" || item.reasonCode === "INVALID_OCR_BBOX" || item.reasonCode === "LOCATOR_DRIFT");
+    } else {
+      passed = issues.length > 0;
+    }
+  } else {
+    passed = issues.length === 0;
+  }
+
   const elapsedMs = Number((performance.now() - startNs).toFixed(3));
   const heapDeltaBytes = Math.max(0, process.memoryUsage().heapUsed - baseMem);
-  const outputBytes = Buffer.byteLength(JSON.stringify(candidate ?? {}), "utf8");
+  const outputBytes = Buffer.byteLength(JSON.stringify(candidate), "utf8");
 
   return {
     caseId: taskCase.caseId,
@@ -689,7 +762,9 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     issues: issues.map(item => ({
       sourceId: item.sourceId,
       metric: item.metric,
-      reasonCode: PII_FREE_REASON_CODES.has(item.reasonCode) ? item.reasonCode : "CASE_FAIL",
+      reasonCode: PII_FREE_REASON_CODES.has(item.reasonCode) || ["MISSING_CANDIDATE", "MISSING_CITATIONS", "METRIC_VALUE_MISMATCH"].includes(item.reasonCode)
+        ? item.reasonCode
+        : "CASE_FAIL",
     })),
     formatTallies,
     telemetry: { runtimeMs: elapsedMs, heapDeltaBytes, outputBytes },
@@ -702,18 +777,24 @@ export function evaluateMixedReferenceSuite(options = {}) {
   const indexCheck = verifyReferenceIndex({ fixtureDir });
   const tasks = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "tasks.json"), "utf8"));
   const expected = JSON.parse(readFileSync(join(fixtureDir, "mixed-v1", "expected.json"), "utf8"));
+  const selfTest = options.selfTest === true;
   const candidateResults = options.candidateResults ?? {};
+  const taskCases = tasks.cases ?? [];
+  const expectedCaseIds = new Set(taskCases.map(item => item.caseId));
+  const unexpectedCandidateIds = Object.keys(candidateResults).filter(id => !expectedCaseIds.has(id));
 
   const caseReports = [];
   const negativeControls = { total: 0, rejected: 0 };
   const aggregateFormats = {
-    pdfPage: { checked: 0, passed: 0, accuracy: 1 },
-    ocrBbox: { checked: 0, passed: 0, accuracy: 1 },
-    tableRow: { checked: 0, passed: 0, accuracy: 1 },
+    pdfPage: { checked: 0, passed: 0, accuracy: null, status: "not-measured" },
+    ocrBbox: { checked: 0, passed: 0, accuracy: null, status: "not-measured" },
+    tableRow: { checked: 0, passed: 0, accuracy: null, status: "not-measured" },
   };
 
-  for (const taskCase of tasks.cases ?? []) {
-    const candidate = candidateResults[taskCase.caseId] ?? defaultMixedCandidateForCase(taskCase, expected);
+  for (const taskCase of taskCases) {
+    const candidate = Object.prototype.hasOwnProperty.call(candidateResults, taskCase.caseId)
+      ? candidateResults[taskCase.caseId]
+      : (selfTest ? defaultMixedCandidateForCase(taskCase, expected) : null);
     const report = evaluateSingleMixedCase(taskCase, expected.cases?.[taskCase.caseId], candidate, expected.sources ?? {});
     caseReports.push(report);
     if (taskCase.kind === "negative-control") {
@@ -729,24 +810,43 @@ export function evaluateMixedReferenceSuite(options = {}) {
 
   for (const fmtKey of ["pdfPage", "ocrBbox", "tableRow"]) {
     const entry = aggregateFormats[fmtKey];
-    entry.accuracy = entry.checked > 0 ? Number((entry.passed / entry.checked).toFixed(4)) : 1;
+    if (entry.checked > 0) {
+      entry.accuracy = Number((entry.passed / entry.checked).toFixed(4));
+      entry.status = entry.passed === entry.checked ? "pass" : "fail";
+    } else {
+      entry.accuracy = null;
+      entry.status = "not-measured";
+    }
   }
 
-  let osConsistency = { checked: false, status: "not-run", maxCerDrift: 0, maxWerDrift: 0 };
+  let osConsistency = { checked: false, status: "not-run", maxCerDrift: null, maxWerDrift: null };
   if (options.osBenchmarkReports?.macos && options.osBenchmarkReports?.linux) {
     const mac = options.osBenchmarkReports.macos;
     const lin = options.osBenchmarkReports.linux;
-    const maxCerDrift = Number(Math.abs((mac.meanCer ?? 0) - (lin.meanCer ?? 0)).toFixed(4));
-    const maxWerDrift = Number(Math.abs((mac.meanWer ?? 0) - (lin.meanWer ?? 0)).toFixed(4));
-    const consistent = mac.overallStatus === lin.overallStatus && maxCerDrift <= 0.05 && maxWerDrift <= 0.1;
-    osConsistency = { checked: true, status: consistent ? "pass" : "fail", maxCerDrift, maxWerDrift };
+    const finiteMetrics = [mac.meanCer, lin.meanCer, mac.meanWer, lin.meanWer].every(v => typeof v === "number" && Number.isFinite(v));
+    const bothPassed = mac.overallStatus === "passed" && lin.overallStatus === "passed";
+    if (!finiteMetrics || !bothPassed) {
+      osConsistency = { checked: true, status: "fail", maxCerDrift: null, maxWerDrift: null };
+    } else {
+      const maxCerDrift = Number(Math.abs(mac.meanCer - lin.meanCer).toFixed(4));
+      const maxWerDrift = Number(Math.abs(mac.meanWer - lin.meanWer).toFixed(4));
+      const consistent = maxCerDrift <= 0.05 && maxWerDrift <= 0.1;
+      osConsistency = { checked: true, status: consistent ? "pass" : "fail", maxCerDrift, maxWerDrift };
+    }
   }
 
-  const allPassed = indexCheck.ok && caseReports.every(r => r.passed) && (!osConsistency.checked || osConsistency.status === "pass");
+  const formatsMeasured = Object.values(aggregateFormats).every(entry => entry.checked > 0 && entry.status === "pass");
+  const allPassed = indexCheck.ok
+    && unexpectedCandidateIds.length === 0
+    && caseReports.every(r => r.passed)
+    && formatsMeasured
+    && (!osConsistency.checked || osConsistency.status === "pass");
   return {
     recordSchemaVersion: 2,
     suite: "mixed-v1",
+    selfTest,
     indexVerified: indexCheck.ok,
+    unexpectedCandidateIds,
     formatBreakdown: indexCheck.formatBreakdown,
     hashDriftsCount: indexCheck.hashDrifts.length,
     locatorDriftsCount: indexCheck.locatorDrifts.length,
@@ -856,7 +956,13 @@ if (isDirectRun) {
     record = verifyReferenceIndex({});
     if (!record.ok) process.exitCode = 1;
   } else if (args.suite === "mixed-v1") {
-    record = evaluateMixedReferenceSuite({});
+    const candidateResults = args.candidate && existsSync(args.candidate)
+      ? JSON.parse(readFileSync(args.candidate, "utf8"))
+      : undefined;
+    record = evaluateMixedReferenceSuite({
+      candidateResults,
+      selfTest: args["self-test"] === true,
+    });
     if (record.overallDecision === "fail") process.exitCode = 1;
   } else {
     record = evaluateAnalysisOffline({

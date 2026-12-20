@@ -2,7 +2,9 @@ import { Timestamp } from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import {
   betaAnalysisExpiry,
+  compareRetentionCursor,
   deleteExpiredBetaAnalyses,
+  parseRetentionCursor,
   retentionFailureCode,
   type RetentionCursor,
 } from "./analysis-deletion";
@@ -107,8 +109,14 @@ describe("analysis-deletion retention cursor pagination and PII-free diagnostics
       pageSize: 1,
       maxPages,
       cursorStore: { read: async () => storedCursor, write: async c => { storedCursor = c; } },
-      fetchPage: async (_d, limit, afterDoc, minExp) => {
+      fetchPage: async (_d, limit, afterDoc, minExp, startAfterCursor) => {
         let slice = docs.filter(d => !minExp || d.data().betaExpiresAt.toMillis() >= minExp.toMillis());
+        if (startAfterCursor) {
+          slice = slice.filter(d => compareRetentionCursor(
+            { lastExpiresAtMs: d.data().betaExpiresAt.toMillis(), lastExpiresAtNanos: d.data().betaExpiresAt.nanoseconds, lastDocPath: d.ref.path, updatedAt: 0 },
+            startAfterCursor,
+          ) > 0);
+        }
         if (afterDoc) {
           const path = (afterDoc as { ref: { path: string } }).ref.path;
           const idx = slice.findIndex(d => d.ref.path === path);
@@ -259,5 +267,125 @@ describe("analysis-deletion retention cursor pagination and PII-free diagnostics
     }
     expect(new Set(activeDeleted).size).toBe(7);
     expect(activeDeleted).toHaveLength(7);
+  });
+
+  it("reaches doc 0351 when 350 earlier equal-expiry docs are locked (no starvation under 25x4 budget)", async () => {
+    const sameExpiry = Date.UTC(2026, 11, 1);
+    const docs = Array.from({ length: 351 }, (_, i) =>
+      fakeDoc("u-starve", `doc-${String(i + 1).padStart(4, "0")}`, sameExpiry),
+    );
+    let storedCursor: RetentionCursor | null = null;
+    const cursorPaths: Array<string | null> = [];
+    const deleted: string[] = [];
+
+    const fetchPage = async (_d: Timestamp, limit: number, afterDoc: unknown, minExp?: Timestamp, startAfterCursor?: RetentionCursor | null) => {
+      let slice = docs.filter(d => !minExp || d.data().betaExpiresAt.toMillis() >= minExp.toMillis());
+      if (startAfterCursor) {
+        slice = slice.filter(d => {
+          const ms = d.data().betaExpiresAt.toMillis();
+          return ms > startAfterCursor.lastExpiresAtMs || (ms === startAfterCursor.lastExpiresAtMs && d.ref.path > startAfterCursor.lastDocPath);
+        });
+      }
+      if (afterDoc) {
+        const afterPath = (afterDoc as { ref: { path: string } }).ref.path;
+        const idx = slice.findIndex(d => d.ref.path === afterPath);
+        slice = idx >= 0 ? slice.slice(idx + 1) : slice;
+      }
+      return { docs: slice.slice(0, limit) };
+    };
+
+    for (let turn = 0; turn < 4; turn++) {
+      await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+        pageSize: 25,
+        maxPages: 4,
+        cursorStore: {
+          read: async () => storedCursor,
+          write: async c => {
+            storedCursor = c;
+            cursorPaths.push(c?.lastDocPath ?? null);
+          },
+        },
+        fetchPage,
+        deleteOne: async (_uid, id) => {
+          if (id !== "doc-0351") return false;
+          deleted.push(id);
+          return true;
+        },
+      });
+    }
+
+    expect(deleted).toEqual(["doc-0351"]);
+    expect(storedCursor).toBeNull();
+    expect(cursorPaths.slice(0, 3)).toEqual([
+      "users/u-starve/analyses/doc-0100",
+      "users/u-starve/analyses/doc-0200",
+      "users/u-starve/analyses/doc-0300",
+    ]);
+  });
+
+  it("handles same analysis ID across two users, legacy ms-only cursor sub-ms precision, wrap cleanup of unlocked docs, and monotonic cursor comparison", async () => {
+    const baseMs = Date.UTC(2026, 11, 1);
+    const sameIdA = fakeDoc("user-a", "shared-id", baseMs);
+    const sameIdB = fakeDoc("user-b", "shared-id", baseMs);
+    const deletedPaths: string[] = [];
+    let locked = new Set(["users/user-a/analyses/shared-id"]);
+    let cursor: RetentionCursor | null = null;
+
+    const fetchPage = async (_d: Timestamp, limit: number, afterDoc: unknown, _minExp?: Timestamp, startAfterCursor?: RetentionCursor | null, isLegacy?: boolean) => {
+      let slice = [sameIdA, sameIdB].filter(d => !deletedPaths.includes(d.ref.path));
+      if (startAfterCursor) {
+        slice = slice.filter(d => {
+          const ts = d.data().betaExpiresAt;
+          if (isLegacy) return ts.toMillis() >= startAfterCursor.lastExpiresAtMs;
+          return compareRetentionCursor(
+            { lastExpiresAtMs: ts.toMillis(), lastExpiresAtNanos: ts.nanoseconds, lastDocPath: d.ref.path, updatedAt: 0 },
+            startAfterCursor,
+          ) > 0;
+        });
+      }
+      if (afterDoc) {
+        const afterPath = (afterDoc as { ref: { path: string } }).ref.path;
+        const idx = slice.findIndex(d => d.ref.path === afterPath);
+        slice = idx >= 0 ? slice.slice(idx + 1) : slice;
+      }
+      return { docs: slice.slice(0, limit) };
+    };
+
+    const deleteOne = async (uid: string, id: string) => {
+      const path = `users/${uid}/analyses/${id}`;
+      if (locked.has(path)) return false;
+      deletedPaths.push(path);
+      return true;
+    };
+
+    // 003: Aynı analiz ID farklı kullanıcılarda ayrı işlenir; user-a kilitliyken user-b silinir.
+    await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 1, maxPages: 1, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage, deleteOne,
+    });
+    expect(cursor?.lastDocPath).toBe("users/user-a/analyses/shared-id");
+    await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 1, maxPages: 1, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage, deleteOne,
+    });
+    expect(deletedPaths).toEqual(["users/user-b/analyses/shared-id"]);
+
+    // 007: Kilit kalkıp başa dönüldüğünde (wrap) ertelenen user-a kaydı temizlenir.
+    locked = new Set();
+    cursor = null;
+    await deleteExpiredBetaAnalyses(Date.UTC(2026, 11, 13), {
+      pageSize: 2, maxPages: 1, cursorStore: { read: async () => cursor, write: async c => { cursor = c; } }, fetchPage, deleteOne,
+    });
+    expect(deletedPaths).toEqual(["users/user-b/analyses/shared-id", "users/user-a/analyses/shared-id"]);
+
+    // 005: Nanosaniyesiz eski ms imleci legacy=true olarak tanınır ve alt-ms komşusunu atlamaz.
+    const legacyParsed = parseRetentionCursor({ lastExpiresAtMs: baseMs, lastDocPath: "users/user-a/analyses/doc-1", updatedAt: baseMs }, Date.UTC(2026, 11, 13));
+    expect(legacyParsed.legacy).toBe(true);
+    expect(legacyParsed.fallback).toBe(false);
+    const subMsNext = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 500_000, lastDocPath: "users/user-a/analyses/doc-0", updatedAt: baseMs };
+    expect(compareRetentionCursor(subMsNext, legacyParsed.cursor!)).toBeGreaterThan(0);
+
+    // 008: Daha ileri imleç, eski bir çalışmanın konumuyla geriye alınmaz.
+    const newer: RetentionCursor = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 0, lastDocPath: "users/u/analyses/doc-0300", version: 2, updatedAt: 2 };
+    const older: RetentionCursor = { lastExpiresAtMs: baseMs, lastExpiresAtNanos: 0, lastDocPath: "users/u/analyses/doc-0100", version: 2, updatedAt: 1 };
+    expect(compareRetentionCursor(older, newer)).toBeLessThan(0);
   });
 });
