@@ -1454,5 +1454,12 @@
   "{0} bulgu seçili": "{0} bulgu seçili",
   "Aramanızla eşleşen bulgu bulunamadı.": "Aramanızla eşleşen bulgu bulunamadı.",
   "Temizle": "Temizle",
-  "Filtreleri sıfırla": "Filtreleri sıfırla"
+  "Filtreleri sıfırla": "Filtreleri sıfırla",
+  "Yerel belge mutabakatı": "Yerel belge mutabakatı",
+  "Yalnız yerel emülatör": "Yalnız yerel emülatör",
+  "Belge tutarı": "Belge tutarı",
+  "Tablo toplamı": "Tablo toplamı",
+  "Para birimi": "Para birimi",
+  "OCR güveni": "OCR güveni",
+  "Mutabakat tutanağını indir": "Mutabakat tutanağını indir"
 }

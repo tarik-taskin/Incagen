@@ -1454,5 +1454,12 @@
   "{0} bulgu seçili": "{0} hallazgos seleccionados",
   "Aramanızla eşleşen bulgu bulunamadı.": "No se encontraron hallazgos para su búsqueda.",
   "Temizle": "Limpiar",
-  "Filtreleri sıfırla": "Restablecer filtros"
+  "Filtreleri sıfırla": "Restablecer filtros",
+  "Yerel belge mutabakatı": "Conciliación local de documentos",
+  "Yalnız yerel emülatör": "Solo emulador local",
+  "Belge tutarı": "Importe del documento",
+  "Tablo toplamı": "Total de tabla",
+  "Para birimi": "Moneda",
+  "OCR güveni": "Confianza OCR",
+  "Mutabakat tutanağını indir": "Descargar informe de conciliación"
 }

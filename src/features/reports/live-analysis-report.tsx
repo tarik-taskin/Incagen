@@ -195,7 +195,9 @@ export default function LiveAnalysisReport({
   const [compareB, setCompareB] = useState("");
 
   const groupMetrics = useMemo(
-    () => artifact.result.metrics.filter(m => m.id.startsWith("group-") && m.status === "available" && typeof m.value === "number"),
+    () => artifact.result.metrics
+      .filter(m => m.id.startsWith("group-") && m.status === "available" && typeof m.value === "number")
+      .map(m => ({ id: m.id, label: m.label, value: m.value as number, unit: m.unit, method: m.method, evidence: m.evidence })),
     [artifact.result.metrics],
   );
   const groupCompareResult = useMemo(() => {

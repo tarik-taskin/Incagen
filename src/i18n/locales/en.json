@@ -1454,5 +1454,12 @@
   "{0} bulgu seçili": "{0} findings selected",
   "Aramanızla eşleşen bulgu bulunamadı.": "No findings matched your search.",
   "Temizle": "Clear",
-  "Filtreleri sıfırla": "Reset filters"
+  "Filtreleri sıfırla": "Reset filters",
+  "Yerel belge mutabakatı": "Local document reconciliation",
+  "Yalnız yerel emülatör": "Local emulator only",
+  "Belge tutarı": "Document amount",
+  "Tablo toplamı": "Table total",
+  "Para birimi": "Currency",
+  "OCR güveni": "OCR confidence",
+  "Mutabakat tutanağını indir": "Download reconciliation report"
 }

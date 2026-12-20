@@ -113,7 +113,7 @@ it("does not show the previous account's saved artifact while the new result is 
 });
 
 it("coalesces concurrent getAnalysisResult calls for two consumers of the same report fingerprint", async () => {
-  let resolveResult!: (value: { data: { result: { objective: string } } }) => void;
+  let resolveResult!: (value: { data: { result: { objective: string }; meta?: { attemptId: string; artifactSha256: string } } }) => void;
   mocks.result.mockReturnValue(new Promise(resolve => { resolveResult = resolve; }));
   const ready = { ...analysis, ai: { ...failed, status: "completed" as const, artifactSha256: "digest-1" } };
 
@@ -218,7 +218,7 @@ it("offers read-only recovery without calling startAnalysis again when Firestore
 });
 
 it("detaches old artifact immediately when artifactSha256 changes and ignores late old-SHA responses", async () => {
-  let resolveOld!: (value: { data: { result: { objective: string } } }) => void;
+  let resolveOld!: (value: { data: { result: { objective: string }; meta?: { attemptId: string; artifactSha256: string } } }) => void;
   mocks.result
     .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 1" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-1" } } })
     .mockResolvedValueOnce({ data: { result: { objective: "Artifact SHA 2" }, meta: { attemptId: failed.attemptId, artifactSha256: "sha-2" } } });

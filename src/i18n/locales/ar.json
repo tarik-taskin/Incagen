@@ -1454,5 +1454,12 @@
   "{0} bulgu seçili": "{0} نتائج محددة",
   "Aramanızla eşleşen bulgu bulunamadı.": "لم يتم العثور على نتائج مطابقة لبحثك.",
   "Temizle": "مسح",
-  "Filtreleri sıfırla": "إعادة ضبط المرشحات"
+  "Filtreleri sıfırla": "إعادة ضبط المرشحات",
+  "Yerel belge mutabakatı": "مطابقة المستندات المحلية",
+  "Yalnız yerel emülatör": "محاكي محلي فقط",
+  "Belge tutarı": "مبلغ المستند",
+  "Tablo toplamı": "إجمالي الجدول",
+  "Para birimi": "العملة",
+  "OCR güveni": "ثقة OCR",
+  "Mutabakat tutanağını indir": "تنزيل تقرير المطابقة"
 }

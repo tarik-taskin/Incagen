@@ -1454,5 +1454,12 @@
   "{0} bulgu seçili": "{0} Befunde ausgewählt",
   "Aramanızla eşleşen bulgu bulunamadı.": "Keine Befunde entsprechen Ihrer Suche.",
   "Temizle": "Leeren",
-  "Filtreleri sıfırla": "Filter zurücksetzen"
+  "Filtreleri sıfırla": "Filter zurücksetzen",
+  "Yerel belge mutabakatı": "Lokaler Dokumentabgleich",
+  "Yalnız yerel emülatör": "Nur lokaler Emulator",
+  "Belge tutarı": "Dokumentbetrag",
+  "Tablo toplamı": "Tabellensumme",
+  "Para birimi": "Währung",
+  "OCR güveni": "OCR-Vertrauen",
+  "Mutabakat tutanağını indir": "Abgleichbericht herunterladen"
 }

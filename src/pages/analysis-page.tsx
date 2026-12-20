@@ -34,6 +34,9 @@ const LocalGroundedSummaryPanel = localOcrSummaryEnabled
 const LocalPeriodComparisonPanel = localOcrSummaryEnabled
   ? lazy(() => import("../features/reports/local-period-comparison-panel").then(module => ({ default: module.LocalPeriodComparisonPanel })))
   : null;
+const LocalInvoiceReconciliationPanel = localOcrSummaryEnabled
+  ? lazy(() => import("../features/reports/local-invoice-reconciliation-panel").then(module => ({ default: module.LocalInvoiceReconciliationPanel })))
+  : null;
 
 // Yerel işlem ve dialog durumunu hem oturum hem kayıt değişiminde yeni bir ekrana ayırır.
 export function AnalysisPage() {
@@ -317,6 +320,11 @@ function AnalysisScreen({ id }: { id: string }) {
           {LocalPeriodComparisonPanel && report.sources.some(source => /\.(csv|xlsx)$/i.test(source.name)) && (
             <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}>
               <LocalPeriodComparisonPanel key={id} analysis={visibleAnalysis} />
+            </Suspense>
+          )}
+          {LocalInvoiceReconciliationPanel && report.sources.some(source => /\.(csv|xlsx)$/i.test(source.name)) && report.sources.some(source => /\.(pdf|png|jpg|jpeg|txt)$/i.test(source.name)) && (
+            <Suspense fallback={<PageLoading label="Analiz yükleniyor…" />}>
+              <LocalInvoiceReconciliationPanel key={`${id}-rec`} analysis={visibleAnalysis} />
             </Suspense>
           )}
           <PreparedDocuments key={id} report={report} tabularClosed={tabularClosed} />
