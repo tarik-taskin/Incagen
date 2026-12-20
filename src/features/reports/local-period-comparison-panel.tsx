@@ -71,10 +71,16 @@ export function LocalPeriodComparisonPanel({ analysis }: { analysis: Analysis })
         const findTable = (sel?: PeriodScopeSelection) => sel
           ? loaded.find(item => item.sourceId === sel.sourceId && item.sheet === sel.sheet)
           : undefined;
-        const t1 = findTable(restored?.first) ?? loaded[0];
-        const t2 = findTable(restored?.second) ?? loaded[1] ?? loaded[0];
-        setFirstScope(restored?.first && findTable(restored.first) ? restored.first : defaultSelection(t1));
-        setSecondScope(restored?.second && findTable(restored.second) ? restored.second : defaultSelection(t2));
+        // 080: Kaydedilmiş ikinci tablo kaybolduysa ilk tabloya sessizce dönme; kullanıcıdan yeni seçim iste.
+        const savedFirstMissing = Boolean(restored?.first && !findTable(restored.first));
+        const savedSecondMissing = Boolean(restored?.second && !findTable(restored.second));
+        const t1 = savedFirstMissing ? undefined : (findTable(restored?.first) ?? loaded[0]);
+        const t2 = savedSecondMissing ? undefined : (findTable(restored?.second) ?? loaded[1] ?? loaded[0]);
+        setFirstScope(restored?.first && findTable(restored.first) ? restored.first : t1 ? defaultSelection(t1) : null);
+        setSecondScope(restored?.second && findTable(restored.second) ? restored.second : t2 ? defaultSelection(t2) : null);
+        if (savedFirstMissing || savedSecondMissing) {
+          setError(t("Önceki karşılaştırma tablosu artık mevcut değil; lütfen tabloyu yeniden seçin."));
+        }
       })
       .catch(err => {
         if (active) setError(userError(err));

@@ -513,7 +513,24 @@ export function LocalGroundedSummaryPanel({ analysis }: { analysis: Analysis }) 
                 {t("Okunan kaynak metni")}
               </p>
               <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm leading-6 text-foreground">
-                <bdi dir="auto">{preview.data.text}</bdi>
+                <bdi dir="auto">
+                  {(() => {
+                    const range = preview.citation.textRange;
+                    const text = preview.data.text;
+                    if (!range || !Number.isInteger(range.start) || !Number.isInteger(range.end) || range.start < 0 || range.end <= range.start || range.end > text.length) {
+                      return text;
+                    }
+                    return (
+                      <>
+                        {text.slice(0, range.start)}
+                        <mark data-testid="local-text-range-highlight" className="rounded bg-amber-300/60 px-0.5 text-foreground dark:bg-amber-400/35">
+                          {text.slice(range.start, range.end)}
+                        </mark>
+                        {text.slice(range.end)}
+                      </>
+                    );
+                  })()}
+                </bdi>
               </pre>
             </div>
           </div>

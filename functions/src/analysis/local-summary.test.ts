@@ -4,6 +4,8 @@ import type { ParsedDocument, ReportSource } from "../contracts";
 import {
   assertEmulatorLocalSummaryEnabled,
   buildLocalGroundedSummaryFromEntries,
+  mapCsvPhysicalStartLines,
+  normalizeRotatedBbox,
   resolveLocalSummarySourceSlice,
   verifyLocalSummaryProvenance,
   verifySourceHashIntegrity,
@@ -280,5 +282,15 @@ describe("emulator-only local grounded summary", () => {
     // 074: Sayfa dışına taşan bbox reddedilir.
     const badBbox = { ...baseCitation, bbox: { x: 0.8, y: 0.1, width: 0.5, height: 0.1 } };
     expect(verifyLocalSummaryProvenance([{ ...badBbox, text: "Bulut Geliri: 11.500 USD", sources: [badBbox] }], [doc]).valid).toBe(false);
+  });
+
+  it("078-079, 088: maps physical CSV lines across blank lines/BOM/quoted newlines and rotates OCR bboxes back to 0°", () => {
+    expect(mapCsvPhysicalStartLines("\uFEFFid,v\n1,10\n\n2,20\n")).toEqual([2, 4]);
+    expect(mapCsvPhysicalStartLines("id,note\n1,\"satır\ndevam\"\n2,\"son\"\n")).toEqual([2, 4]);
+
+    expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 0)).toEqual({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 });
+    expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 90)).toEqual({ x: 0.2, y: 0.6, width: 0.1, height: 0.3 });
+    expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 180)).toEqual({ x: 0.6, y: 0.7, width: 0.3, height: 0.1 });
+    expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 270)).toEqual({ x: 0.7, y: 0.1, width: 0.1, height: 0.3 });
   });
 });

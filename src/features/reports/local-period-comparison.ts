@@ -72,7 +72,7 @@ function formatFiniteNumberPlain(value: number): string {
   return `${sign}0.${"0".repeat(-point)}${digits}`;
 }
 
-// Normalleştirilmiş düz ondalık metni 10^6 ölçekli kesin BigInt değerine dönüştürür.
+// Normalleştirilmiş düz ondalık metni 10^6 ölçekli kesin BigInt değerine ROUND_HALF_EVEN (bankacı yuvarlaması) ile dönüştürür.
 function parsePlainDecimal(text: string): bigint | null {
   if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
   const sign = text.startsWith("-") ? -1n : 1n;
@@ -80,7 +80,9 @@ function parsePlainDecimal(text: string): bigint | null {
   const [intPart, fracPart = ""] = unsigned.split(".");
   const paddedFrac = `${fracPart}0000000`;
   const baseFrac = BigInt(paddedFrac.slice(0, SCALE_DIGITS));
-  const roundUp = Number(paddedFrac[SCALE_DIGITS] ?? "0") >= 5 ? 1n : 0n;
+  const nextDigit = Number(paddedFrac[SCALE_DIGITS] ?? "0");
+  const hasTrailingNonZero = /[1-9]/.test(paddedFrac.slice(SCALE_DIGITS + 1));
+  const roundUp = nextDigit > 5 || (nextDigit === 5 && (hasTrailingNonZero || baseFrac % 2n === 1n)) ? 1n : 0n;
   return sign * (BigInt(intPart) * SCALE_FACTOR + baseFrac + roundUp);
 }
 
@@ -122,7 +124,7 @@ export function scaledToNumber(value: bigint): number {
   return sign * Number(`${intPart}.${String(fracPart).padStart(SCALE_DIGITS, "0")}`);
 }
 
-// İki ölçekli değer arasındaki yüzde değişimini 2 ondalık basamağa yuvarlayarak hesaplar; sıfır bazda null döner.
+// İki ölçekli değer arasındaki yüzde değişimini Python ROUND_HALF_EVEN ile 2 ondalık basamağa yuvarlar; sıfır bazda null döner.
 export function computePercentChangeScaled(first: bigint, second: bigint): number | null {
   if (first === 0n) return null;
   const delta = second - first;
@@ -130,8 +132,12 @@ export function computePercentChangeScaled(first: bigint, second: bigint): numbe
   const sign = delta < 0n ? -1n : 1n;
   const absDelta = delta < 0n ? -delta : delta;
   // 100 * 100 = 10_000 ölçeği ile yüzde × 100 (örn. %20.00 -> 2000) hesaplanır.
-  const scaledHundredths = (absDelta * 10_000n + absFirst / 2n) / absFirst;
-  return Number(sign * scaledHundredths) / 100;
+  const scaledNum = absDelta * 10_000n;
+  const quotient = scaledNum / absFirst;
+  const remainder = scaledNum % absFirst;
+  const twoRem = remainder * 2n;
+  const roundUp = twoRem > absFirst || (twoRem === absFirst && quotient % 2n === 1n) ? 1n : 0n;
+  return Number(sign * (quotient + roundUp)) / 100;
 }
 
 // Seçili tek dönem tablosunun toplamını, grup değerlerini ve geçersiz/boş satır konumlarını deterministik hesaplar.

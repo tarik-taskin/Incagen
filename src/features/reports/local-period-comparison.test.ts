@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalComparisonTable } from "../../../functions/src/analysis/local-summary";
-import { comparePeriodTables, parseScaledDecimal, type PeriodScopeSelection } from "./local-period-comparison";
+import { comparePeriodTables, computePercentChangeScaled, parseScaledDecimal, scaledToNumber, type PeriodScopeSelection } from "./local-period-comparison";
 
 function makeTable(overrides: Partial<LocalComparisonTable> = {}): LocalComparisonTable {
   return {
@@ -242,5 +242,15 @@ describe("deterministic two-period tabular comparison", () => {
     );
     expect(distinctGroups.status).toBe("comparable");
     expect(distinctGroups.groups.map(g => g.group).sort()).toEqual(["(boş)", "—"]);
+  });
+
+  it("077: matches Python ROUND_HALF_EVEN banker's rounding on exact halfway ties", () => {
+    // 0.0000005 -> 0 (çift), 0.0000015 -> 0.000002 (çift), 0.0000025 -> 0.000002 (çift)
+    expect(scaledToNumber(parseScaledDecimal("0.0000005", "plain")!)).toBe(0);
+    expect(scaledToNumber(parseScaledDecimal("0.0000015", "plain")!)).toBe(0.000002);
+    expect(scaledToNumber(parseScaledDecimal("0.0000025", "plain")!)).toBe(0.000002);
+    // Yüzde: 1/40000 = 0.0025% -> 0.00% (çift), 3/40000 = 0.0075% -> 0.01% (çift)
+    expect(computePercentChangeScaled(40000n, 40001n)).toBe(0);
+    expect(computePercentChangeScaled(40000n, 40003n)).toBe(0.01);
   });
 });

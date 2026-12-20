@@ -980,6 +980,76 @@ export interface LocalComparisonTable {
   rows: { row: number; values: ParsedCell[] }[];
 }
 
+// 088: Döndürülmüş görselde OCR kutusunu özgün (0°) belge yönüne dönüştürür.
+export function normalizeRotatedBbox(
+  bbox: { x: number; y: number; width: number; height: number },
+  rotationDeg: 0 | 90 | 180 | 270,
+): { x: number; y: number; width: number; height: number } {
+  const clamp = (v: number) => Math.min(1, Math.max(0, Number(v.toFixed(6))));
+  if (rotationDeg === 0) return { x: clamp(bbox.x), y: clamp(bbox.y), width: clamp(bbox.width), height: clamp(bbox.height) };
+  if (rotationDeg === 90) {
+    return { x: clamp(bbox.y), y: clamp(1 - bbox.x - bbox.width), width: clamp(bbox.height), height: clamp(bbox.width) };
+  }
+  if (rotationDeg === 180) {
+    return { x: clamp(1 - bbox.x - bbox.width), y: clamp(1 - bbox.y - bbox.height), width: clamp(bbox.width), height: clamp(bbox.height) };
+  }
+  return { x: clamp(1 - bbox.y - bbox.height), y: clamp(bbox.x), width: clamp(bbox.height), height: clamp(bbox.width) };
+}
+
+// 078-079: CSV fiziksel satır numaralarını BOM, boş satır ve tırnak içi satır sonlarıyla birlikte hesaplar.
+export function mapCsvPhysicalStartLines(rawCsv: string, delimiter = ","): number[] {
+  const text = rawCsv.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const lines: number[] = [];
+  let line = 1;
+  let inQuotes = false;
+  let recordStartLine = 1;
+  let hasContent = false;
+  let field = "";
+  let seenRecord = false;
+  const finishRecord = () => {
+    if (hasContent) {
+      if (seenRecord) lines.push(recordStartLine);
+      seenRecord = true;
+    }
+    hasContent = false;
+    field = "";
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (!hasContent && ch !== "\n" && ch !== delimiter && ch.trim() !== "") {
+      hasContent = true;
+    }
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 1; }
+        else inQuotes = false;
+      } else {
+        if (ch === "\n") line += 1;
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      if (!hasContent && field.length === 0) recordStartLine = line;
+      inQuotes = true;
+      continue;
+    }
+    if (ch === "\n") {
+      finishRecord();
+      line += 1;
+      recordStartLine = line;
+      continue;
+    }
+    if (!hasContent && ch.trim() !== "" && ch !== delimiter) {
+      recordStartLine = line;
+      hasContent = true;
+    }
+    field += ch;
+  }
+  if (hasContent || field.length > 0) finishRecord();
+  return lines;
+}
+
 // Yalnız yerel emülatörde hazırlanmış CSV/XLSX tablolarının satırlarını fiziksel satır numaralarıyla döner; üretimde kapalıdır.
 export const getLocalComparisonTables = onCall(emulatorCallOptions, async request => {
   assertEmulatorLocalSummaryEnabled();
@@ -996,9 +1066,19 @@ export const getLocalComparisonTables = onCall(emulatorCallOptions, async reques
     } catch {
       continue;
     }
+    let csvPhysicalLines: number[] | null = null;
+    if (/\.csv$/i.test(source.name)) {
+      try {
+        const [rawBytes] = await getStorage().bucket().file(`users/${uid}/analyses/${parsed.data.id}/${source.id}`).download();
+        csvPhysicalLines = mapCsvPhysicalStartLines(rawBytes.toString("utf8"));
+      } catch {
+        csvPhysicalLines = null;
+      }
+    }
     const tableChunks = doc.chunks.filter(chunk => chunk.kind === "table" && chunk.table);
-    const hasFileLines = tableChunks.every(chunk => typeof chunk.locator.rowStart === "number");
+    const hasFileLines = Boolean(csvPhysicalLines) || tableChunks.every(chunk => typeof chunk.locator.rowStart === "number");
     const rowNumbering: "file-line" | "record" = hasFileLines ? "file-line" : "record";
+    let csvRowCursor = 0;
     for (const chunk of tableChunks) {
       const sheet = chunk.locator.sheet ?? null;
       let existing = tables.find(item => item.sourceId === source.id && item.sheet === sheet);
@@ -1019,7 +1099,9 @@ export const getLocalComparisonTables = onCall(emulatorCallOptions, async reques
       const startRow = hasFileLines ? chunk.locator.rowStart! : existing.rows.length + 1;
       chunk.table!.rows.forEach((values, offset) => {
         if (values.some(hasCellValue)) {
-          existing!.rows.push({ row: startRow + offset, values });
+          const physRow = csvPhysicalLines?.[csvRowCursor] ?? (startRow + offset);
+          csvRowCursor += 1;
+          existing!.rows.push({ row: physRow, values });
         }
       });
     }
