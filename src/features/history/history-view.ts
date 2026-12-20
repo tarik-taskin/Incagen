@@ -8,9 +8,27 @@ export interface HistorySummary {
   failed: number;
 }
 
-export type HistoryStatusFilter = "all" | "completed" | "active" | "failed";
+export type HistoryStatusFilter = "all" | "completed" | "active" | "failed" | "uploading" | "expiring";
 export type HistoryPeriodFilter = "all" | "7d" | "30d" | "90d";
 export type HistorySort = "newest" | "oldest" | "title";
+
+const EXPIRING_SOON_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Yalnız gerçek betaExpiresAt alanı olan kayıtlarda planlanan silme zamanını milisaniye olarak döndürür.
+export function resolveBetaExpiryMs(analysis: Pick<Analysis, "betaExpiresAt">): number | null {
+  const raw = analysis.betaExpiresAt;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (raw && typeof raw === "object") {
+    if (typeof raw.toMillis === "function") {
+      const ms = raw.toMillis();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+    if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds) && raw.seconds > 0) {
+      return raw.seconds * 1000;
+    }
+  }
+  return null;
+}
 
 export interface HistoryViewOptions {
   query: string;
@@ -20,7 +38,7 @@ export interface HistoryViewOptions {
 }
 
 export const DEFAULT_HISTORY_VIEW: HistoryViewOptions = { query: "", status: "all", period: "all", sort: "newest" };
-const historyStatuses: HistoryStatusFilter[] = ["all", "completed", "active", "failed"];
+const historyStatuses: HistoryStatusFilter[] = ["all", "completed", "active", "failed", "uploading", "expiring"];
 const historyPeriods: HistoryPeriodFilter[] = ["all", "7d", "30d", "90d"];
 const historySorts: HistorySort[] = ["newest", "oldest", "title"];
 
@@ -75,6 +93,11 @@ function normalizeSearch(value: string) {
  */
 function matchesStatus(analysis: Analysis, status: HistoryStatusFilter, now = Date.now()): boolean {
   if (status === "all") return true;
+  if (status === "uploading") return analysis.status === "uploading";
+  if (status === "expiring") {
+    const expiry = resolveBetaExpiryMs(analysis);
+    return expiry !== null && expiry - now <= EXPIRING_SOON_MS;
+  }
   const { category } = resolveAnalysisState(analysis, now);
   return category === status;
 }

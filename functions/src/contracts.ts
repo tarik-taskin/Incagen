@@ -213,6 +213,7 @@ export interface Analysis {
   status: AnalysisStatus;
   createdAt: number;
   updatedAt: number;
+  betaExpiresAt?: number | { seconds: number; nanoseconds?: number; toMillis?: () => number };
   error?: string | null;
   artifactAttempt?: string;
   preparationReview?: PreparationReview | null;

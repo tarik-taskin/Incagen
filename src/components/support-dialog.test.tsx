@@ -55,9 +55,10 @@ describe("SupportDialog", () => {
       expect(writeText).toHaveBeenCalledOnce();
       const copied = writeText.mock.calls[0][0] as string;
       const parsed = JSON.parse(copied) as Record<string, string>;
-      expect(parsed.appVersion).toBe("incagen-web");
+      expect(parsed.product).toBe("incagen-web");
+      expect(parsed.buildVersion).toBe("bilinmiyor");
       expect(parsed.category).toBe("question");
-      expect(parsed.route).toBe("/app/analyses/<id>");
+      expect(parsed.route).toBe("analysis-detail");
       expect(typeof parsed.timestamp).toBe("string");
       expect(copied).not.toContain("hidden-user@example.com");
       expect(copied).not.toContain("Gizli rapor satiri");

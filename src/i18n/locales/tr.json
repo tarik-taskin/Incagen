@@ -1403,5 +1403,17 @@
   "Dosyayı değiştir": "Dosyayı değiştir",
   "{0} dosyasını değiştir": "{0} dosyasını değiştir",
   "Değiştirme iptal edildi; mevcut inceleme korundu.": "Değiştirme iptal edildi; mevcut inceleme korundu.",
-  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin."
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.",
+  "CSV indir": "CSV indir",
+  "Tabloyu kontrol et": "Tabloyu kontrol et",
+  "Örnek kontrolü: {0} / {1} satır incelendi": "Örnek kontrolü: {0} / {1} satır incelendi",
+  "Boş ölçüm: {0}": "Boş ölçüm: {0}",
+  "Benzersiz grup: {0}": "Benzersiz grup: {0}",
+  "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.": "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.",
+  "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).": "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).",
+  "Geçerli bir satır numarası girin.": "Geçerli bir satır numarası girin.",
+  "Satır {0} bu kaynakta bulunmuyor.": "Satır {0} bu kaynakta bulunmuyor.",
+  "Satır numarasına git": "Satır numarasına git",
+  "Satır no": "Satır no",
+  "Git": "Git"
 }

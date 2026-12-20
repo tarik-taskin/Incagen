@@ -24,20 +24,41 @@ export function supportMailto(address: string, message?: SupportMessage) {
   return `mailto:${address}?${params.toString().replace(/\+/g, "%20")}`;
 }
 
+const ALLOWED_ROUTE_NAMES = [
+  [/^\/$/, "home"],
+  [/^\/app\/history\/?$/, "history"],
+  [/^\/app\/new-analysis\/?$/, "new-analysis"],
+  [/^\/app\/analyses\/[^/]+\/?$/, "analysis-detail"],
+  [/^\/app\/settings\/?$/, "settings"],
+  [/^\/app\/plan\/?$/, "plan"],
+  [/^\/examples\/?/, "example-report"],
+] as const;
+
+// Bilinmeyen yol, sorgu, kimlik ve serbest metni dışarıda bırakarak izinli kısa rota adını üretir.
+function sanitizeDiagnosticRoute(raw?: string): string {
+  const pathOnly = (raw ?? "/").split(/[?#]/, 1)[0] || "/";
+  for (const [pattern, label] of ALLOWED_ROUTE_NAMES) {
+    if (pattern.test(pathOnly)) return label;
+  }
+  return "other";
+}
+
 // E-posta adresi, mesaj veya dosya/rapor içeriği eklemeden yalnızca tanı meta verisi üretir.
 export function buildSupportDiagnosticSnippet(input: {
   topic: SupportTopic;
   locale: string;
   pathname?: string;
   timestamp?: string;
+  buildVersion?: string;
 }) {
-  const rawPath = (input.pathname ?? "/").split(/[?#]/, 1)[0];
-  const sanitizedRoute = rawPath.replace(/\/app\/analyses\/[^/]+/g, "/app/analyses/<id>");
+  const rawVersion = (input.buildVersion ?? import.meta.env.VITE_APP_VERSION ?? "").trim();
+  const buildVersion = /^[a-zA-Z0-9._-]{1,24}$/.test(rawVersion) ? rawVersion : "bilinmiyor";
   return JSON.stringify({
-    appVersion: "incagen-web",
+    product: "incagen-web",
+    buildVersion,
     category: input.topic,
     locale: input.locale,
-    route: sanitizedRoute || "/",
+    route: sanitizeDiagnosticRoute(input.pathname),
     timestamp: input.timestamp ?? new Date().toISOString(),
   }, null, 2);
 }

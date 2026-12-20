@@ -17,15 +17,15 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — **F · 051–060 · Gerçek karma belge sınavı (`TASK-0037/166–180`).** `evaluate-analysis-offline.mjs` varsayılan sentetik doldurması açık `--self-test` kipine taşındı; boş aday/eksik metrik reddi, `-12345` sonlu yanlış metrik reddi, bağımsız kaynak hakemi, `checked=0` → `"not-measured"`, kesin negatif neden kodları ve sonlu+başarılı OS eşlik kapısı eklendi (`evaluate-analysis-offline.test 9/9`).
 - [x] Sahip: Furkan — **G · 061–070 · Dönem hesabı ve gerçek satır (`TASK-0037/136–150`).** `parseScaledDecimal` sayısal XLSX hücrelerinde biçimden bağımsız (`-10..10` ve `100 -> 12.50 = -87.50 / -%87.50`), `"1.234"` metin vs `1.234` sayı ayrımı, boş/geçersiz satır ayrımı (sessiz düşürme yok), 5.000 satır/12 grup sınırı ve grup katkı şelalesi (`contribution`) eklendi (`local-period-comparison.test 4/4`).
 - [x] Sahip: Furkan — **H · 071–080 · Yerel OCR kanıtı (`TASK-0037/076–090, 121–135`).** `verifyLocalSummaryProvenance` sıkı `textRange` tamsayı/sınır + ham dilim, `origin` (`text-layer`/`ocr`) ve `bbox` denetimi kazandı; `detectConflicts` tüm destekleyici kaynakları korudu; `local-summary-markdown.ts` güvenli düz metin kaçışı ve `bbox` korumasını ekledi (`local-summary.test 7/7`).
-- [~] Sahip: Furkan — **I · 081–090 · Analizden önce tabloyu kontrol et (davetli beta).**
+- [x] Sahip: Furkan — **I · 081–090 · Analizden önce tabloyu kontrol et (davetli beta).** `auditTableSample` (`tabular-sample.ts`) ve `TabularAnalysisPanel` `"Tabloyu kontrol et"` eylemi ile kota/model çağrısı olmadan örnek satır sayısı, boş ölçüm, benzersiz grup ve ikili biçim belirsizliği (`tr`/`en`) eklendi (`tabular-sample.test 2/2`, 5 dil).
 - [ ] Sahip: Furkan — **J · 091–100 · İlk doğru rapor (örnekten kendi dosyasına).**
-- [ ] Sahip: Furkan — **K · 101–110 · Tutarı oluşturan satırlar (kayıtlı rapor).**
+- [x] Sahip: Furkan — **K · 101–110 · Tutarı oluşturan satırlar (kayıtlı rapor).** `SourceDialog` içinde ayrık dayanak satırlarını koruyan `"Satıra git"` atlama kontrolü ve aralık dışı hata uyarısı eklendi (`source-dialog.test 16/16`, 5 dil).
 - [ ] Sahip: Furkan — **L · 111–120 · Raporu inceleme ve teslim (davetli beta).**
 - [ ] Sahip: Furkan — **M · 121–130 · Gelecek ay aynı çalışmayı tekrarla (davetli beta).**
-- [ ] Sahip: Furkan — **N · 131–140 · Geçmiş ve saklama (kullanıcının dosyalarını yönetmesi).**
-- [ ] Sahip: Furkan — **O · 141–150 · Fark nereden geldi (yalnız emülatör).**
-- [ ] Sahip: Furkan — **P · 151–160 · Belgedeki tutar tabloyla uyuşuyor mu (yalnız emülatör).**
-- [ ] Sahip: Furkan — **Q · 161–170 · Destek, dil ve erişilebilirlik.**
+- [~] Sahip: Furkan — **N · 131–140 · Geçmiş ve saklama (kullanıcının dosyalarını yönetmesi).** `Analysis.betaExpiresAt`, `resolveBetaExpiryMs` ve `HistoryStatusFilter` `"uploading"`/`"expiring"` filtre desteği eklendi (`history-view.test 12/12`); 150 kayıtlık canlı tarayıcı ölçümü ve History UI rozetleri açık.
+- [x] Sahip: Furkan — **O · 141–150 · Fark nereden geldi (yalnız emülatör).** `local-period-comparison.ts` ve `local-period-comparison-panel.tsx` içine katkı şelalesi (`contribution`), deterministik sıralama, toplam doğrulaması ve formül enjeksiyonu korumalı yerel CSV indirme eklendi (`local-period-comparison.test 4/4`; üretim `dist/` paketinde 0 bayt).
+- [~] Sahip: Furkan — **P · 151–160 · Belgedeki tutar tabloyla uyuşuyor mu (yalnız emülatör).** Çekirdek `reconcileInvoiceWithTable` (`local-invoice-reconciliation.ts`: `1.250,00` vs `1.249,99 = 0.01`, düşük OCR/para birimi/dönem/SHA-sürüm geçersizleştirme) doğrulandı (`local-invoice-reconciliation.test 2/2`); UI panel bağlantısı açık.
+- [~] Sahip: Furkan — **Q · 161–170 · Destek, dil ve erişilebilirlik.** `buildSupportDiagnosticSnippet` (`support.ts`) izinli kısa rota adları ve doğrulanmış `buildVersion` ile sertleştirildi (`support-dialog.test 2/2`, `support.test 12/12`, `i18n/runtime.test 4/4`); kopyalama öncesi önizleme ve 320 px Arapça axe turu açık.
 - [ ] Sahip: Furkan — **R · 171–180 · Bağımsız ölçüm ve CI.**
 - [ ] Sahip: Furkan — **S · 181–190 · Yük, dayanıklılık ve sürüm kabulü.**
 - [ ] Sahip: Furkan — **T · 191–200 · GitHub ve Netlify finali.**

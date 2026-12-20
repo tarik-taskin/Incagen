@@ -5,7 +5,7 @@ import { t } from "../../i18n/runtime";
 function safePlainText(value: string): string {
   return String(value ?? "")
     .replace(/\r?\n+/g, " ")
-    .replace(/([\\`*_{}[\]()#+\-!|<>])/g, "\\$1")
+    .replace(/([\\`*_{}[\]()#+!|<>])/g, "\\$1")
     .trim();
 }
 

@@ -1403,5 +1403,17 @@
   "Dosyayı değiştir": "استبدال الملف",
   "{0} dosyasını değiştir": "استبدال {0}",
   "Değiştirme iptal edildi; mevcut inceleme korundu.": "أُلغي الاستبدال؛ تم الاحتفاظ بالمراجعة الحالية.",
-  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "إصدار التقرير لا يطابق السجل الحالي؛ يرجى إعادة التحميل."
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "إصدار التقرير لا يطابق السجل الحالي؛ يرجى إعادة التحميل.",
+  "CSV indir": "تنزيل CSV",
+  "Tabloyu kontrol et": "فحص الجدول",
+  "Örnek kontrolü: {0} / {1} satır incelendi": "فحص العينة: {0} / {1} صفًا",
+  "Boş ölçüm: {0}": "قيم فارغة: {0}",
+  "Benzersiz grup: {0}": "مجموعات فريدة: {0}",
+  "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.": "يغطي هذا الفحص صفوف العينة فقط؛ يتم التحقق من جميع الصفوف أثناء التحليل.",
+  "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).": "الصف {0}: يمكن قراءة {1} بتنسيقين مختلفين ({2} / {3}).",
+  "Geçerli bir satır numarası girin.": "أدخل رقم صف صالحًا.",
+  "Satır {0} bu kaynakta bulunmuyor.": "الصف {0} غير موجود في هذا المصدر.",
+  "Satır numarasına git": "الانتقال إلى رقم الصف",
+  "Satır no": "رقم الصف",
+  "Git": "انتقال"
 }

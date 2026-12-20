@@ -73,3 +73,67 @@ export function inspectTableSample(table: AnalysisTable, selection: TableSelecti
   }
   return [...firstRows].map(([code, row]) => ({ code, row }));
 }
+
+export interface TableSampleAudit {
+  checkedRows: number;
+  totalRows: number;
+  emptyMeasureCount: number;
+  uniqueGroupCount: number | null;
+  issues: { code: SampleIssueCode; row: number }[];
+  ambiguities: { row: number; raw: string; trValue: string; enValue: string }[];
+  isPartialSample: boolean;
+}
+
+// Seçili tablonun örnek satırlarından boş ölçüm, biçim çelişkisi, benzersiz grup ve hata konumlarını kota harcamadan çıkarır.
+export function auditTableSample(table: AnalysisTable, selection: TableSelection): TableSampleAudit {
+  const sampleRows = table.sampleRows ?? [];
+  let checkedRows = 0;
+  let emptyMeasureCount = 0;
+  const groups = new Set<string>();
+  const issues: { code: SampleIssueCode; row: number }[] = [];
+  const ambiguities: { row: number; raw: string; trValue: string; enValue: string }[] = [];
+  const ambiguousPattern = /^[+-]?\d{1,3}[.,]\d{3}$/;
+
+  for (const row of sampleRows) {
+    if (!row.values.some(cell => cell !== null && (typeof cell !== "string" || trimCell(cell) !== ""))) continue;
+    checkedRows += 1;
+    const measure = selection.valueColumn;
+    if (selection.aggregation !== "count" && measure !== null && !isClipped(row, measure)) {
+      const rawVal = row.values[measure];
+      if (rawVal === null || rawVal === undefined || (typeof rawVal === "string" && trimCell(rawVal) === "")) {
+        emptyMeasureCount += 1;
+      } else {
+        const issue = measureIssue(rawVal, selection);
+        if (issue) issues.push({ code: issue, row: row.row });
+        if (typeof rawVal === "string") {
+          const trimmed = trimCell(rawVal);
+          if (ambiguousPattern.test(trimmed)) {
+            ambiguities.push({
+              row: row.row,
+              raw: trimmed,
+              trValue: asciiDecimal(trimmed, "tr"),
+              enValue: asciiDecimal(trimmed, "en"),
+            });
+          }
+        }
+      }
+    }
+    const group = selection.groupColumn;
+    if (group !== null && !isClipped(row, group)) {
+      const value = row.values[group];
+      const text = typeof value === "number" || typeof value === "string" ? trimCell(String(value)) : "";
+      if (!text || [...text].length > 200) issues.push({ code: "group", row: row.row });
+      else groups.add(text);
+    }
+  }
+
+  return {
+    checkedRows,
+    totalRows: table.rows,
+    emptyMeasureCount,
+    uniqueGroupCount: selection.groupColumn !== null ? groups.size : null,
+    issues,
+    ambiguities,
+    isPartialSample: checkedRows < table.rows,
+  };
+}

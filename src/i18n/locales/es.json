@@ -1403,5 +1403,17 @@
   "Dosyayı değiştir": "Reemplazar archivo",
   "{0} dosyasını değiştir": "Reemplazar {0}",
   "Değiştirme iptal edildi; mevcut inceleme korundu.": "Reemplazo cancelado; se conservó la revisión actual.",
-  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "La versión del informe no coincide con el registro actual; vuelve a cargar."
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "La versión del informe no coincide con el registro actual; vuelve a cargar.",
+  "CSV indir": "Descargar CSV",
+  "Tabloyu kontrol et": "Revisar tabla",
+  "Örnek kontrolü: {0} / {1} satır incelendi": "Revisión de muestra: {0} / {1} filas inspeccionadas",
+  "Boş ölçüm: {0}": "Valores vacíos: {0}",
+  "Benzersiz grup: {0}": "Grupos únicos: {0}",
+  "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.": "Esta revisión cubre solo las filas de muestra; todas las filas se validan en el análisis.",
+  "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).": "Fila {0}: {1} se puede interpretar en dos formatos ({2} / {3}).",
+  "Geçerli bir satır numarası girin.": "Introduce un número de fila válido.",
+  "Satır {0} bu kaynakta bulunmuyor.": "La fila {0} no existe en esta fuente.",
+  "Satır numarasına git": "Ir al número de fila",
+  "Satır no": "N.º fila",
+  "Git": "Ir"
 }

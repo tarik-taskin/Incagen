@@ -1403,5 +1403,17 @@
   "Dosyayı değiştir": "Datei ersetzen",
   "{0} dosyasını değiştir": "{0} ersetzen",
   "Değiştirme iptal edildi; mevcut inceleme korundu.": "Ersetzen abgebrochen; die aktuelle Prüfung blieb erhalten.",
-  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Die Berichtsversion stimmt nicht mit dem aktuellen Datensatz überein; bitte neu laden."
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "Die Berichtsversion stimmt nicht mit dem aktuellen Datensatz überein; bitte neu laden.",
+  "CSV indir": "CSV herunterladen",
+  "Tabloyu kontrol et": "Tabelle prüfen",
+  "Örnek kontrolü: {0} / {1} satır incelendi": "Stichprobe: {0} / {1} Zeilen geprüft",
+  "Boş ölçüm: {0}": "Leere Werte: {0}",
+  "Benzersiz grup: {0}": "Eindeutige Gruppen: {0}",
+  "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.": "Diese Prüfung umfasst nur Beispielzeilen; alle Zeilen werden bei der Analyse validiert.",
+  "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).": "Zeile {0}: {1} ist in zwei Zahlenformaten lesbar ({2} / {3}).",
+  "Geçerli bir satır numarası girin.": "Geben Sie eine gültige Zeilennummer ein.",
+  "Satır {0} bu kaynakta bulunmuyor.": "Zeile {0} ist in dieser Quelle nicht vorhanden.",
+  "Satır numarasına git": "Zu Zeilennummer springen",
+  "Satır no": "Zeile Nr.",
+  "Git": "Gehen"
 }

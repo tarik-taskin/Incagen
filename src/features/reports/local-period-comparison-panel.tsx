@@ -355,6 +355,48 @@ export function LocalPeriodComparisonPanel({ analysis }: { analysis: Analysis })
               )}
 
               {comparison.groups.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {t("Fark")}: <strong className="tabular-nums text-foreground">
+                        {comparison.groups.reduce((s, r) => s + r.contribution, 0) > 0 ? "+" : ""}
+                        {numFmt.format(Number(comparison.groups.reduce((s, r) => s + r.contribution, 0).toFixed(6)))}
+                      </strong>
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        const esc = (v: unknown) => {
+                          const s = String(v ?? "");
+                          const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+                          return `"${safe.replace(/"/g, "\"\"")}"`;
+                        };
+                        const header = ["group", "status", "firstValue", "secondValue", "contribution", "unit", "firstRows", "secondRows"].join(",");
+                        const rows = comparison.groups.map(r => [
+                          esc(r.group),
+                          esc(r.presence),
+                          r.firstValue ?? "",
+                          r.secondValue ?? "",
+                          r.contribution,
+                          esc(comparison.first?.unit ?? ""),
+                          esc(r.firstPhysicalRows.join(";")),
+                          esc(r.secondPhysicalRows.join(";")),
+                        ].join(","));
+                        const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "local-period-comparison.csv";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      {t("CSV indir")}
+                    </Button>
+                  </div>
                 <div className="overflow-x-auto rounded-2xl border border-border">
                   <Table aria-label={t("Grup karşılaştırması")}>
                     <thead>
@@ -368,7 +410,9 @@ export function LocalPeriodComparisonPanel({ analysis }: { analysis: Analysis })
                       </tr>
                     </thead>
                     <tbody>
-                      {comparison.groups.map(row => (
+                      {[...comparison.groups]
+                        .sort((a, b) => (Math.abs(b.contribution) - Math.abs(a.contribution)) || a.group.localeCompare(b.group))
+                        .map(row => (
                         <tr key={row.group}>
                           <td className="font-medium"><bdi dir="auto">{row.group}</bdi></td>
                           <td>
@@ -378,7 +422,7 @@ export function LocalPeriodComparisonPanel({ analysis }: { analysis: Analysis })
                           </td>
                           <td className="tabular-nums">{row.firstValue !== null ? numFmt.format(row.firstValue) : "—"}</td>
                           <td className="tabular-nums">{row.secondValue !== null ? numFmt.format(row.secondValue) : "—"}</td>
-                          <td className="tabular-nums">{row.delta !== null ? `${row.delta > 0 ? "+" : ""}${numFmt.format(row.delta)}` : "—"}</td>
+                          <td className="tabular-nums">{`${row.contribution > 0 ? "+" : ""}${numFmt.format(row.contribution)}`}</td>
                           <td>
                             <div className="flex flex-wrap gap-1">
                               {row.firstPhysicalRows.length > 0 && comparison.first && (
@@ -415,6 +459,7 @@ export function LocalPeriodComparisonPanel({ analysis }: { analysis: Analysis })
                       ))}
                     </tbody>
                   </Table>
+                </div>
                 </div>
               )}
             </div>

@@ -13,7 +13,7 @@ import { Table } from "../../components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
-import { inspectTableSample } from "./tabular-sample";
+import { auditTableSample, inspectTableSample } from "./tabular-sample";
 import {
   analysisResultRequestKey,
   classifyResultLoadError,
@@ -310,6 +310,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
   const [callableRetryAfter, setCallableRetryAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [chunkRetry, setChunkRetry] = useState(0);
+  const [auditOpen, setAuditOpen] = useState(false);
   const [artifactState, setArtifactState] = useState<{
     mode: "normal" | "recovered";
     uid: string;
@@ -767,6 +768,33 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       )}
 
       {selected && valid && <SampleIssues table={selected} selection={normalizedSelection} />}
+      {selected && (selected.sampleRows?.length ?? 0) > 0 && (() => {
+        const audit = auditOpen ? auditTableSample(selected, normalizedSelection) : null;
+        return (
+          <div className="mt-4">
+            <Button type="button" variant="outline" size="sm" onClick={() => setAuditOpen(v => !v)}>
+              {t("Tabloyu kontrol et")}
+            </Button>
+            {audit && (
+              <div role="status" className="mt-3 rounded-xl border border-border bg-muted/40 p-3 text-xs leading-6">
+                <p className="font-medium text-foreground">
+                  {t("Örnek kontrolü: {0} / {1} satır incelendi", audit.checkedRows, audit.totalRows)}
+                  {audit.emptyMeasureCount > 0 ? ` · ${t("Boş ölçüm: {0}", audit.emptyMeasureCount)}` : ""}
+                  {audit.uniqueGroupCount !== null ? ` · ${t("Benzersiz grup: {0}", audit.uniqueGroupCount)}` : ""}
+                </p>
+                {audit.isPartialSample && (
+                  <p className="mt-1 text-muted-foreground">{t("Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.")}</p>
+                )}
+                {audit.ambiguities.slice(0, 3).map((item, idx) => (
+                  <p key={`${item.row}-${idx}`} className="mt-1 text-amber-800 dark:text-amber-200">
+                    {t("Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).", item.row, item.raw, item.trValue, item.enValue)}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Alt Eylem ve Durum Çubuğu */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">

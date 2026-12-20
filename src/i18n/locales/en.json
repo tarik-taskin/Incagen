@@ -1403,5 +1403,17 @@
   "Dosyayı değiştir": "Replace file",
   "{0} dosyasını değiştir": "Replace {0}",
   "Değiştirme iptal edildi; mevcut inceleme korundu.": "Replacement canceled; the current review was kept.",
-  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "The report version did not match the current record; please reload."
+  "Rapor sürümü güncel kayıtla eşleşmedi; lütfen yeniden yükleyin.": "The report version did not match the current record; please reload.",
+  "CSV indir": "Download CSV",
+  "Tabloyu kontrol et": "Check table",
+  "Örnek kontrolü: {0} / {1} satır incelendi": "Sample check: {0} / {1} rows inspected",
+  "Boş ölçüm: {0}": "Blank measures: {0}",
+  "Benzersiz grup: {0}": "Unique groups: {0}",
+  "Bu denetim yalnız örnek satırları kapsar; tüm satırlar analizde doğrulanır.": "This check covers sample rows only; all rows are validated during analysis.",
+  "Satır {0}: {1} değeri iki farklı biçimde okunabilir ({2} / {3}).": "Row {0}: {1} can be parsed in two formats ({2} / {3}).",
+  "Geçerli bir satır numarası girin.": "Enter a valid row number.",
+  "Satır {0} bu kaynakta bulunmuyor.": "Row {0} does not exist in this source.",
+  "Satır numarasına git": "Jump to row number",
+  "Satır no": "Row no",
+  "Git": "Go"
 }
