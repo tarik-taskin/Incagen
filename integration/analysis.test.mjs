@@ -487,3 +487,99 @@ test("inceleme sırasında tek bozuk PDF değiştirildiğinde sağlam türevler 
     await remove({ id: data.id });
   } finally { await deleteApp(a.app); }
 });
+
+test("iki bozuk belge sırayla düzeltilir, aynı geçerli token yarışı tek hak düşer ve betaExpiresAt korunur", { timeout: 120000 }, async () => {
+  const a = await client();
+  try {
+    const require = createRequire(new URL("../functions/package.json", import.meta.url));
+    const { initializeApp: initializeAdmin, getApps } = require("firebase-admin/app");
+    const { getFirestore, Timestamp } = require("firebase-admin/firestore");
+    if (!getApps().length) initializeAdmin({ projectId: "demo-incagen", storageBucket: "demo-incagen.appspot.com" });
+    const adminDb = getFirestore();
+    const pdfBuffer = await readFile(new URL("../fixtures/analysis-reference/ocr-v1/selectable-report.pdf", import.meta.url));
+    const csvBuffer = Buffer.from("Kanal,Tutar\nWeb,100\n", "utf8");
+    const corruptA = Buffer.from("not-a-valid-pdf-a", "utf8");
+    const corruptB = Buffer.from("not-a-valid-pdf-b", "utf8");
+    const sha = buf => createHash("sha256").update(buf).digest("hex");
+
+    const create = httpsCallable(a.functions, "createAnalysis");
+    const prepare = httpsCallable(a.functions, "prepareAnalysis");
+    const remove = httpsCallable(a.functions, "deleteAnalysis");
+
+    const { data } = await create({
+      requestId: crypto.randomUUID(),
+      title: "Sıralı iki bozuk belge",
+      business: "Sentetik A.Ş.",
+      objective: "İki bozuk PDF belgesini sessizce dışlamadan sırayla değiştir.",
+      files: [
+        { name: "saglam.csv", size: csvBuffer.length, contentType: "text/csv", sha256: sha(csvBuffer) },
+        { name: "bozuk-1.pdf", size: corruptA.length, contentType: "application/pdf", sha256: sha(corruptA) },
+        { name: "bozuk-2.pdf", size: corruptB.length, contentType: "application/pdf", sha256: sha(corruptB) },
+      ],
+    });
+    const recordRef = adminDb.doc(`users/${a.auth.currentUser.uid}/analyses/${data.id}`);
+    const fixedExpiry = Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60_000);
+    await recordRef.update({ betaExpiresAt: fixedExpiry });
+
+    await uploadBytes(ref(a.storage, data.paths[0]), csvBuffer, { contentType: "text/csv" });
+    await uploadBytes(ref(a.storage, data.paths[1]), corruptA, { contentType: "application/pdf" });
+    await uploadBytes(ref(a.storage, data.paths[2]), corruptB, { contentType: "application/pdf" });
+
+    const round1 = (await prepare({ id: data.id })).data;
+    assert.equal(round1.needsReview, true);
+    const rev1 = (await recordRef.get()).data().preparationReview;
+    assert.deepEqual(rev1.rejected.map(item => item.id).sort(), ["file-1", "file-2"]);
+
+    // 021: Aynı geçerli reviewToken ile iki eşzamanlı geçerli replace isteği yarıştırılır.
+    const stage2 = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-2.replacement-${rev1.token}`;
+    const stage1 = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-1.replacement-${rev1.token}`;
+    await uploadBytes(ref(a.storage, stage2), pdfBuffer, { contentType: "application/pdf" });
+    await uploadBytes(ref(a.storage, stage1), csvBuffer, { contentType: "text/csv" });
+
+    const [raceA, raceB] = await Promise.allSettled([
+      prepare({
+        id: data.id,
+        reviewToken: rev1.token,
+        replaceSource: { sourceId: "file-2", name: "duzeltilmis-2.pdf", size: pdfBuffer.length, contentType: "application/pdf", sha256: sha(pdfBuffer), storagePath: stage2 },
+      }),
+      prepare({
+        id: data.id,
+        reviewToken: rev1.token,
+        replaceSource: { sourceId: "file-1", name: "duzeltilmis-1.csv", size: csvBuffer.length, contentType: "text/csv", sha256: sha(csvBuffer), storagePath: stage1 },
+      }),
+    ]);
+    const fulfilled = [raceA, raceB].filter(r => r.status === "fulfilled");
+    const won = fulfilled.filter(r => r.value.data?.needsReview === true || r.value.data?.ready === true);
+    assert.equal(won.length, 1);
+
+    // 030: İlk değişimden sonra diğer bozuk dosya sessizce dışlanmaz; review durumunda kalır.
+    const afterRound2 = (await recordRef.get()).data();
+    assert.equal(afterRound2.status, "review");
+    assert.equal(afterRound2.attempts, 2);
+    assert.equal(afterRound2.preparationReview.rejected.length, 1);
+    assert.equal(afterRound2.preparationReview.ready.length, 2);
+    // 029: betaExpiresAt dosya türü değişiminde bile korunur.
+    assert.equal(afterRound2.betaExpiresAt.toMillis(), fixedExpiry.toMillis());
+
+    const remainingId = afterRound2.preparationReview.rejected[0].id;
+    const rev2 = afterRound2.preparationReview;
+    const nextFile = remainingId === "file-1"
+      ? { name: "duzeltilmis-1.csv", contentType: "text/csv", bytes: csvBuffer }
+      : { name: "duzeltilmis-2.pdf", contentType: "application/pdf", bytes: pdfBuffer };
+    const nextStage = `users/${a.auth.currentUser.uid}/analyses/${data.id}/${remainingId}.replacement-${rev2.token}`;
+    await uploadBytes(ref(a.storage, nextStage), nextFile.bytes, { contentType: nextFile.contentType });
+
+    const round3 = (await prepare({
+      id: data.id,
+      reviewToken: rev2.token,
+      replaceSource: { sourceId: remainingId, name: nextFile.name, size: nextFile.bytes.length, contentType: nextFile.contentType, sha256: sha(nextFile.bytes), storagePath: nextStage },
+    })).data;
+    assert.equal(round3.ready, true);
+    const completed = (await recordRef.get()).data();
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.report.fileCount, 3);
+    assert.equal(completed.betaExpiresAt.toMillis(), fixedExpiry.toMillis());
+
+    await remove({ id: data.id });
+  } finally { await deleteApp(a.app); }
+});

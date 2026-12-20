@@ -208,12 +208,14 @@ export const prepareAnalysis = onCall(options, async request => {
     if (oldRef && oldQuota) tx.set(oldRef, { used: Math.max(0, (oldQuota.data()?.used ?? 0) - 1) });
     tx.set(quotaRef, { used: used + 1 });
     tx.update(ref, { status: "processing", attempt, quotaDay: day, error: null, preparationReview: null, preparationFailures: [], updatedAt: Date.now(), attempts: (data.attempts ?? 0) + 1 });
-    const excludedSources = replaceSource
+    const remainingRejected = replaceSource
       ? (review?.rejected ?? []).filter(item => item.id !== replaceSource.sourceId)
-      : (parsed.data.reviewToken ? review!.rejected : []);
+      : [];
+    const excludedSources = !replaceSource && parsed.data.reviewToken ? review!.rejected : [];
     return {
       manifest: currentManifest,
       excludedSources,
+      remainingRejected,
       priorReview: replaceSource || parsed.data.reviewToken ? review : undefined,
       replaceSource,
     };
@@ -231,9 +233,7 @@ export const prepareAnalysis = onCall(options, async request => {
     };
   }
   const replacementStagingPath = work.replaceSource?.storagePath ?? null;
-  const swapCommitted: { sourceId: string; stagingPath: string } | null = work.replaceSource
-    ? { sourceId: work.replaceSource.sourceId, stagingPath: work.replaceSource.storagePath }
-    : null;
+  let swapCommitted: { sourceId: string; stagingPath: string; bytes: Buffer; contentType: string; sha256: string } | null = null;
   try {
     const sources: ReportSource[] = [];
     let totalBytes = 0;
@@ -244,6 +244,7 @@ export const prepareAnalysis = onCall(options, async request => {
     const priorAttempt = work.priorReview?.artifactAttempt;
     for (const [key, entry] of Object.entries(effectiveManifest)) {
       if (work.excludedSources.some((source: PreparationFailure) => source.id === key)) continue;
+      if (work.remainingRejected.some((source: PreparationFailure) => source.id === key)) continue;
       try {
         const isReplacement = work.replaceSource?.sourceId === key;
         const priorState = !isReplacement ? work.priorReview?.sourceStates?.[key] : undefined;
@@ -318,6 +319,9 @@ export const prepareAnalysis = onCall(options, async request => {
           }
           throw error;
         }
+        if (isReplacement && work.replaceSource) {
+          swapCommitted = { sourceId: key, stagingPath: work.replaceSource.storagePath, bytes: data, contentType: entry.contentType, sha256: rawSha };
+        }
         parsedCount += 1;
         const characterCount = countDocumentCharacters(parsed);
         totalChunks += parsed.chunks.length;
@@ -357,10 +361,11 @@ export const prepareAnalysis = onCall(options, async request => {
     }
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
 
-    // 026 & 027: Kalıcı kaynak kopyasını yalnız işlem kimliği hâlâ geçerliyken yap; başarısız transaction sonrası geçici ve sahipsiz türevleri temizle.
-    const replacedSuccessfully = swapCommitted && sources.some(s => s.id === swapCommitted.sourceId);
+    // 025, 026, 027 & 030: Doğrulanan baytları yalnız transaction kesinleşince yaz; kalan bozuk dosyaları sessizce dışlamadan review durumunda tut.
+    const replacedSuccessfully = Boolean(swapCommitted && sources.some(s => s.id === swapCommitted!.sourceId));
+    const pendingRejected = [...work.remainingRejected, ...failures];
 
-    if (failures.length) {
+    if (pendingRejected.length) {
       // Kısmi sonucu yayınlamaz; onay beklerken kotayı iade eder ve sağlam türevleri sonraki değişim/onay için saklar.
       const sourceStates: Record<string, PreparationSourceState> = Object.fromEntries(
         sources.map(source => [
@@ -377,7 +382,7 @@ export const prepareAnalysis = onCall(options, async request => {
         const current = await tx.get(ref);
         const quota = await tx.get(quotaRef);
         if (current.data()?.attempt !== attempt || current.data()?.status !== "processing") return false;
-        const rejected = [...work.excludedSources, ...failures];
+        const rejected = [...work.excludedSources, ...pendingRejected];
         const nextUpdate: Record<string, unknown> = {
           status: "review",
           preparationReview: { token: attempt, artifactAttempt: attempt, ready: sources.map(({ id, name }) => ({ id, name })), sourceStates, rejected },
@@ -393,7 +398,10 @@ export const prepareAnalysis = onCall(options, async request => {
         await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
         if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       } else if (replacedSuccessfully && swapCommitted) {
-        await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
+        await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
+          resumable: false,
+          metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
+        });
         await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       }
       return committed ? { id: ref.id, needsReview: true, ready: false, reusedCount, parsedCount } : { id: ref.id, ready: false, reusedCount, parsedCount };
@@ -418,7 +426,10 @@ export const prepareAnalysis = onCall(options, async request => {
       await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
       if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     } else if (replacedSuccessfully && swapCommitted) {
-      await bucket.file(swapCommitted.stagingPath).copy(bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`));
+      await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
+        resumable: false,
+        metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
+      });
       await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     }
     return { id: ref.id, ready: committed, reusedCount, parsedCount };

@@ -669,4 +669,15 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/yeni bir analiz başlatın/));
     expect(uploads).toHaveLength(0);
   });
+
+  it("011: passes checkOnly:true during resumeUpload and reports deleted record without uploading", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><WorkspaceProvider><Probe /></WorkspaceProvider></MemoryRouter>);
+    await user.click(screen.getByText("ResumeValid"));
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ checkOnly: true, requestId: "11111111-1111-4111-8111-111111111111" }));
+    await act(async () => create.reject(Object.assign(new Error("Analiz bulunamadı."), { code: "functions/not-found" })));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/bulunamadı/));
+    expect(uploads).toHaveLength(0);
+    expect(api.prepare).not.toHaveBeenCalled();
+  });
 });

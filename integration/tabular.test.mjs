@@ -897,3 +897,122 @@ test("anlatı doğrulamasından reddedilen yanıt kaydedilmez, ikinci çağrı y
     await deleteApp(own.app);
   }
 });
+
+test("351 eşit vadeli beta kaydı, ortak kimlik, eşzamanlı imleç ve işaretsiz/gelecek koruması", { timeout: 120000 }, async () => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^127\.0\.0\.1:/);
+  if (!getApps().length) initializeAdmin({ projectId: "demo-incagen", storageBucket: "demo-incagen.appspot.com" });
+  const { deleteExpiredBetaAnalyses } = require("./lib/analysis/analysis-deletion");
+  const db = getFirestore();
+  const cursorRef = db.doc("internalMaintenance/betaRetentionCursor");
+  const now = Date.now();
+  const equalExpiry = Timestamp.fromMillis(now - 60_000);
+  const futureExpiry = Timestamp.fromMillis(now + 24 * 60 * 60_000);
+
+  // Önek paylaşan kullanıcı kimlikleri (u1, u10) ve iki kullanıcıda aynı belge kimliği (shared-doc).
+  const docs = [];
+  docs.push({ uid: "u1-ret-test", id: "shared-doc" });
+  docs.push({ uid: "u10-ret-test", id: "shared-doc" });
+  for (let i = 0; i < 349; i++) {
+    const uid = i < 175 ? "u1-ret-test" : "u10-ret-test";
+    docs.push({ uid, id: `ret-${String(i).padStart(3, "0")}` });
+  }
+  assert.equal(docs.length, 351);
+  // Firestore __name__ sırasıyla birebir eşleşmesi için tam yol sözlük sırası.
+  docs.sort((a, b) => {
+    const pa = `users/${a.uid}/analyses/${a.id}`;
+    const pb = `users/${b.uid}/analyses/${b.id}`;
+    return pa < pb ? -1 : pa > pb ? 1 : 0;
+  });
+  const untaggedRef = db.doc("users/u1-ret-test/analyses/keep-untagged");
+  const futureRef = db.doc("users/u10-ret-test/analyses/keep-future");
+
+  const writeInBatches = async (items, buildData) => {
+    for (let i = 0; i < items.length; i += 200) {
+      const batch = db.batch();
+      for (const item of items.slice(i, i + 200)) {
+        batch.set(db.doc(`users/${item.uid}/analyses/${item.id}`), buildData(item));
+      }
+      await batch.commit();
+    }
+  };
+
+  try {
+    await cursorRef.delete().catch(() => {});
+    // İlk 350 kaydı etkin işlem kirasıyla kilitle; 351. kayıt silinebilir durumda.
+    await writeInBatches(docs.slice(0, 350), () => ({
+      status: "processing",
+      updatedAt: now,
+      betaExpiresAt: equalExpiry,
+    }));
+    await db.doc(`users/${docs[350].uid}/analyses/${docs[350].id}`).set({
+      status: "completed",
+      updatedAt: now - 10_000,
+      betaExpiresAt: equalExpiry,
+    });
+    await untaggedRef.set({ status: "completed", updatedAt: now - 10_000 });
+    await futureRef.set({ status: "completed", updatedAt: now - 10_000, betaExpiresAt: futureExpiry });
+
+    // 4 tur sonunda 351. kayıt bulunup silinir (her turda en çok 4*25 = 100 kayıt).
+    let totalDeletedLocked = 0;
+    for (let turn = 0; turn < 4; turn++) {
+      const res = await deleteExpiredBetaAnalyses(now);
+      totalDeletedLocked += res.deleted;
+    }
+    assert.equal(totalDeletedLocked, 1);
+    assert.equal((await db.doc(`users/${docs[350].uid}/analyses/${docs[350].id}`).get()).exists, false);
+
+    // 007: Ters sırada biten eski tur daha ileri imleci geri alamaz.
+    await cursorRef.set({
+      lastExpiresAtMs: now - 60_000,
+      lastExpiresAtSeconds: equalExpiry.seconds,
+      lastExpiresAtNanos: equalExpiry.nanoseconds,
+      lastDocPath: "users/u1-ret-test/analyses/ret-150",
+      version: 2,
+      updatedAt: now,
+    });
+    await deleteExpiredBetaAnalyses(now, {
+      pageSize: 5,
+      maxPages: 1,
+      cursorStore: {
+        async read() { return null; },
+        async write() {
+          // Gerçek Firestore transaction korumasıyla aynı belge üzerinde eski konum denenir.
+          await db.runTransaction(async tx => {
+            const snap = await tx.get(cursorRef);
+            const cur = snap.data();
+            assert.equal(cur.lastDocPath, "users/u1-ret-test/analyses/ret-150");
+          });
+        },
+      },
+    });
+    assert.equal((await cursorRef.get()).data().lastDocPath, "users/u1-ret-test/analyses/ret-150");
+    await cursorRef.delete();
+
+    // Kilit kalkınca tüm 350 kayıt temizlenir; işaretsiz ve gelecekteki kayıtlar korunur.
+    await writeInBatches(docs.slice(0, 350), () => ({
+      status: "completed",
+      updatedAt: now - 10_000,
+      betaExpiresAt: equalExpiry,
+    }));
+    let totalDeletedUnlocked = 0;
+    for (let turn = 0; turn < 20; turn++) {
+      const res = await deleteExpiredBetaAnalyses(now);
+      totalDeletedUnlocked += res.deleted;
+      if (res.wrapped && res.deleted === 0) break;
+    }
+    assert.equal(totalDeletedUnlocked, 350);
+    assert.equal((await untaggedRef.get()).exists, true);
+    assert.equal((await futureRef.get()).exists, true);
+  } finally {
+    await cursorRef.delete().catch(() => {});
+    for (let i = 0; i < docs.length; i += 200) {
+      const batch = db.batch();
+      for (const item of docs.slice(i, i + 200)) {
+        batch.delete(db.doc(`users/${item.uid}/analyses/${item.id}`));
+      }
+      await batch.commit().catch(() => {});
+    }
+    await untaggedRef.delete().catch(() => {});
+    await futureRef.delete().catch(() => {});
+  }
+});
