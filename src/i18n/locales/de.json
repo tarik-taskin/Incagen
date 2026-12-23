@@ -1467,5 +1467,16 @@
   "İki grup eşit değerdedir:": "Beide Gruppen haben gleiche Werte:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Prozentuale Änderung wird ausgeblendet, da der kleinere Wert negativ ist.",
   "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Entwurfsvorschau: manuell eingegebene Beträge sind keine bestätigten Ergebnisse; OCR-Vertrauen kann nicht manuell erhöht werden.",
-  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "Wegen eines unvollständigen Scans konnte keine exakte Differenz zur vorherigen Prüfung berechnet werden."
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "Wegen eines unvollständigen Scans konnte keine exakte Differenz zur vorherigen Prüfung berechnet werden.",
+  "Önceki analiz kapsamı hazır": "Vorheriger Analyseumfang bereit",
+  "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.": "Die neue Tabelle kann andere Blätter oder Spalten enthalten; prüfen Sie die Auswahl vor der Übernahme.",
+  "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.": "Berechnungsmethode, Zahlenformat und Einheit können übernommen werden. Die Analyse startet nicht automatisch.",
+  "Önerilen kapsamı uygula": "Vorgeschlagenen Umfang anwenden",
+  "Yoksay": "Verwerfen",
+  "Yerel özet veya tablo kanıtları yüklenemedi.": "Lokale Zusammenfassung oder Tabellennachweise konnten nicht geladen werden.",
+  "Kanıtlar yükleniyor…": "Nachweise werden geladen…",
+  "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "Erstellen Sie vor dem Abgleich zuerst die lokale Zusammenfassung.",
+  "Belge kanıtı": "Dokumentnachweis",
+  "Ölçüm sütunu": "Messspalte",
+  "Kaynak satırlar": "Quellzeilen"
 }

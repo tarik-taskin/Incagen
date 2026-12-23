@@ -5,6 +5,7 @@ import {
   assertEmulatorLocalSummaryEnabled,
   buildLocalGroundedSummaryFromEntries,
   mapCsvPhysicalStartLines,
+  normalizeOcrPageRegions,
   normalizeRotatedBbox,
   resolveLocalSummarySourceSlice,
   verifyLocalSummaryProvenance,
@@ -299,5 +300,12 @@ describe("emulator-only local grounded summary", () => {
     expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 90)).toEqual({ x: 0.2, y: 0.6, width: 0.1, height: 0.3 });
     expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 180)).toEqual({ x: 0.6, y: 0.7, width: 0.3, height: 0.1 });
     expect(normalizeRotatedBbox({ x: 0.1, y: 0.2, width: 0.3, height: 0.1 }, 270)).toEqual({ x: 0.7, y: 0.1, width: 0.1, height: 0.3 });
+
+    // 0040/174: OCR yönelim normalizasyonu bölgeleri 0° koordinatlarına taşır ve provenance doğrulamasından geçer.
+    const rawRegions = [{ text: "Bulut Geliri: 11.500 USD", confidence: 0.96, bbox: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } }];
+    expect(normalizeOcrPageRegions(rawRegions, 0)).toEqual(rawRegions);
+    expect(normalizeOcrPageRegions(rawRegions, 90)[0].bbox).toEqual({ x: 0.2, y: 0.6, width: 0.1, height: 0.3 });
+    expect(normalizeOcrPageRegions(rawRegions, 180)[0].bbox).toEqual({ x: 0.6, y: 0.7, width: 0.3, height: 0.1 });
+    expect(normalizeOcrPageRegions(rawRegions, 270)[0].bbox).toEqual({ x: 0.7, y: 0.1, width: 0.1, height: 0.3 });
   });
 });

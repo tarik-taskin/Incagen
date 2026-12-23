@@ -526,6 +526,7 @@ interface HostOcrPage {
   page: number;
   width: number;
   height: number;
+  rotation?: 0 | 90 | 180 | 270;
   text: string;
   regions: LocalOcrRegion[];
 }
@@ -806,8 +807,9 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
           continue;
         }
         const chunkId = `${source.id}:ocr:image-1`;
-        const avgConf = page.regions.length ? page.regions.reduce((s, r) => s + r.confidence, 0) / page.regions.length : 0.9;
-        const regionsByChunk = new Map([[chunkId, page.regions]]);
+        const normalizedRegions = normalizeOcrPageRegions(page.regions, page.rotation);
+        const avgConf = normalizedRegions.length ? normalizedRegions.reduce((s, r) => s + r.confidence, 0) / normalizedRegions.length : 0.9;
+        const regionsByChunk = new Map([[chunkId, normalizedRegions]]);
         entries.push({
           sourceId: source.id,
           fileName: source.name,
@@ -838,9 +840,10 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
           for (const page of ocr.pages ?? []) {
             if (!page.text.trim()) continue;
             const cid = `${source.id}:ocr:page-${page.page}`;
+            const normalizedRegions = normalizeOcrPageRegions(page.regions, page.rotation);
             extraChunks.push({ id: cid, kind: "text", locator: { page: page.page }, text: page.text });
-            regionsByChunk.set(cid, page.regions);
-            for (const r of page.regions) confs.push(r.confidence);
+            regionsByChunk.set(cid, normalizedRegions);
+            for (const r of normalizedRegions) confs.push(r.confidence);
           }
           const avgConf = confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : (textChunks.length ? 1 : 0);
           entries.push({
@@ -985,6 +988,15 @@ export interface LocalComparisonTable {
   columns: string[];
   rowNumbering: "file-line" | "record";
   rows: { row: number; values: ParsedCell[] }[];
+}
+
+// 0040/174: OCR bölgesinin dönüş açısı varsa kutu koordinatlarını özgün 0° belge yönüne normalize eder.
+export function normalizeOcrPageRegions(regions: readonly LocalOcrRegion[], rotation?: 0 | 90 | 180 | 270): LocalOcrRegion[] {
+  if (!rotation) return [...regions];
+  return regions.map(region => ({
+    ...region,
+    bbox: normalizeRotatedBbox(region.bbox, rotation),
+  }));
 }
 
 // 088: Döndürülmüş görselde OCR kutusunu özgün (0°) belge yönüne dönüştürür.

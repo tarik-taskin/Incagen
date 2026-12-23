@@ -1467,5 +1467,16 @@
   "İki grup eşit değerdedir:": "İki grup eşit değerdedir:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Alt değer negatif olduğu için yüzde oranı gösterilmez.",
   "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.",
-  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı."
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.",
+  "Önceki analiz kapsamı hazır": "Önceki analiz kapsamı hazır",
+  "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.": "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.",
+  "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.": "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.",
+  "Önerilen kapsamı uygula": "Önerilen kapsamı uygula",
+  "Yoksay": "Yoksay",
+  "Yerel özet veya tablo kanıtları yüklenemedi.": "Yerel özet veya tablo kanıtları yüklenemedi.",
+  "Kanıtlar yükleniyor…": "Kanıtlar yükleniyor…",
+  "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "Mutabakat için önce yerel kaynaklı özeti oluşturun.",
+  "Belge kanıtı": "Belge kanıtı",
+  "Ölçüm sütunu": "Ölçüm sütunu",
+  "Kaynak satırlar": "Kaynak satırlar"
 }

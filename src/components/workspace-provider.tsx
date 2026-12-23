@@ -7,6 +7,7 @@ import { computeFileSha256 } from "../features/files/file-hash";
 import { useFileSelectionState } from "../hooks/use-file-selection";
 import { type PreparedFile } from "../features/files/file-rules";
 import { WorkspaceContext, type Draft, type PreparationOutcome, type PreparationPhase, type UploadingFile } from "../lib/workspace-context";
+import type { PreviousScopeHint } from "../features/reports/scope-reuse";
 import { useBeforeUnload } from "../hooks/use-before-unload";
 import { getServices } from "../lib/firebase";
 import { userError } from "../lib/errors";
@@ -40,6 +41,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [draftAnalysisId, setDraftAnalysisId] = useState("");
   const [outcome, setOutcome] = useState<PreparationOutcome | null>(null);
   const [reusedNotice, setReusedNotice] = useState(false);
+  const [reusedScopeHint, setReusedScopeHint] = useState<PreviousScopeHint | null>(null);
   const [pendingJob, setPendingJob] = useState<{ id: string; seq: number } | null>(null);
   const active = useRef(true);
   const task = useRef<UploadTask | null>(null);
@@ -88,7 +90,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
 
   // Önceki bir analizin işletme ve hedef bilgisini seçili yerel dosyaları bozmadan yeni taslağa aktarır.
-  function reuseSetup(setup: { business: string; objective: string }) {
+  function reuseSetup(setup: { business: string; objective: string; scopeHint?: PreviousScopeHint }) {
     if (lock.current) return false;
     const nextBusiness = setup.business.trim().slice(0, 100);
     const nextObjective = setup.objective.trim().slice(0, ANALYSIS_OBJECTIVE_MAX_LENGTH);
@@ -103,12 +105,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         originalObjective: objectiveChanged ? (current.originalObjective ?? current.draft.objective) : current.originalObjective,
       };
     });
+    setReusedScopeHint(setup.scopeHint ?? null);
     setReusedNotice(true);
     return true;
   }
 
   function dismissReusedNotice() {
     setReusedNotice(false);
+  }
+
+  function dismissReusedScopeHint() {
+    setReusedScopeHint(null);
   }
 
   // Yalnız rapor veya gezinmede bildirim görünürlüğünü gizler; arka plandaki tamamlama ve taslak temizleme takibini kesmez.
@@ -535,5 +542,5 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
   function cancel() { cancelled.current = true; task.current?.cancel(); }
   const ownedDraftAnalysisId = selection.files.length > 0 ? draftAnalysisId : "";
-  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, resumeUpload, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, reusedScopeHint, dismissReusedScopeHint, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, resumeUpload, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
 }

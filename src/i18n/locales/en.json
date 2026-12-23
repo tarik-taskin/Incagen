@@ -1467,5 +1467,16 @@
   "İki grup eşit değerdedir:": "Both groups have equal values:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Percentage change is hidden because the lower value is negative.",
   "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Draft preview: manually entered amounts are not verified engine results; OCR confidence cannot be overridden manually.",
-  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "An exact diff against the previous audit could not be calculated because the scan was incomplete."
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "An exact diff against the previous audit could not be calculated because the scan was incomplete.",
+  "Önceki analiz kapsamı hazır": "Previous analysis scope is ready",
+  "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.": "The new table may have different sheets or columns; review the selection before applying.",
+  "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.": "The previous calculation method, number format, and unit can be applied. Analysis will not start automatically.",
+  "Önerilen kapsamı uygula": "Apply suggested scope",
+  "Yoksay": "Dismiss",
+  "Yerel özet veya tablo kanıtları yüklenemedi.": "Could not load local summary or table evidence.",
+  "Kanıtlar yükleniyor…": "Loading evidence…",
+  "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "Generate the local grounded summary before reconciling.",
+  "Belge kanıtı": "Document evidence",
+  "Ölçüm sütunu": "Measure column",
+  "Kaynak satırlar": "Source rows"
 }

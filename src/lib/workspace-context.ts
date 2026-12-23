@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { useFileSelectionState } from "../hooks/use-file-selection";
+import type { PreviousScopeHint } from "../features/reports/scope-reuse";
 export interface Draft {
   title: string;
   business: string;
@@ -21,9 +22,11 @@ export interface WorkspaceState {
   canUndoObjectiveExample: boolean;
   applyObjectiveExample: (objective: string) => void;
   undoObjectiveExample: () => void;
-  reuseSetup?: (setup: { business: string; objective: string }) => boolean;
+  reuseSetup?: (setup: { business: string; objective: string; scopeHint?: PreviousScopeHint }) => boolean;
   reusedNotice?: boolean;
   dismissReusedNotice?: () => void;
+  reusedScopeHint?: PreviousScopeHint | null;
+  dismissReusedScopeHint?: () => void;
   busy: boolean; progress: number; error: string; activeId: string;
   draftAnalysisId: string;
   phase: PreparationPhase;

@@ -340,7 +340,16 @@ function AnalysisScreen({ id }: { id: string }) {
             className="gap-2"
             disabled={workspace.busy || deleting || accountPending}
             onClick={() => {
-              if (workspace.reuseSetup?.({ business: visibleAnalysis.business, objective: visibleAnalysis.objective ?? "" })) {
+              const sel = visibleAnalysis.ai?.selection;
+              const scopeHint = sel ? {
+                sheet: sel.sheet,
+                measureName: null,
+                groupName: null,
+                aggregation: sel.aggregation,
+                numberFormat: sel.numberFormat,
+                unit: sel.unit,
+              } : undefined;
+              if (workspace.reuseSetup?.({ business: visibleAnalysis.business, objective: visibleAnalysis.objective ?? "", scopeHint })) {
                 navigate("/app/new-analysis");
               }
             }}

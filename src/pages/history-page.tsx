@@ -350,7 +350,16 @@ export function HistoryPage() {
             disabled={interactionLocked}
             reuseDisabled={workspace?.busy}
             onReuse={workspace?.reuseSetup ? () => {
-              if (workspace.reuseSetup?.({ business: analysis.business, objective: analysis.objective ?? "" })) {
+              const sel = analysis.ai?.selection;
+              const scopeHint = sel ? {
+                sheet: sel.sheet,
+                measureName: null,
+                groupName: null,
+                aggregation: sel.aggregation,
+                numberFormat: sel.numberFormat,
+                unit: sel.unit,
+              } : undefined;
+              if (workspace.reuseSetup?.({ business: analysis.business, objective: analysis.objective ?? "", scopeHint })) {
                 navigate("/app/new-analysis");
               }
             } : undefined}

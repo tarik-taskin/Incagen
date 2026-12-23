@@ -1467,5 +1467,16 @@
   "İki grup eşit değerdedir:": "Ambos grupos tienen valores iguales:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "El porcentaje se oculta porque el valor inferior es negativo.",
   "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Vista previa de borrador: los importes manuales no son resultados verificados; la confianza OCR no puede cambiarse manualmente.",
-  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "No se pudo calcular la diferencia exacta con la auditoría anterior porque el análisis fue incompleto."
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "No se pudo calcular la diferencia exacta con la auditoría anterior porque el análisis fue incompleto.",
+  "Önceki analiz kapsamı hazır": "Ámbito de análisis anterior listo",
+  "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.": "La nueva tabla puede tener hojas o columnas distintas; revise la selección antes de aplicarla.",
+  "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.": "Se pueden aplicar el método, formato numérico y unidad anteriores. El análisis no se inicia automáticamente.",
+  "Önerilen kapsamı uygula": "Aplicar ámbito sugerido",
+  "Yoksay": "Descartar",
+  "Yerel özet veya tablo kanıtları yüklenemedi.": "No se pudieron cargar el resumen local o las evidencias de tabla.",
+  "Kanıtlar yükleniyor…": "Cargando evidencias…",
+  "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "Genere primero el resumen local fundamentado antes de conciliar.",
+  "Belge kanıtı": "Evidencia documental",
+  "Ölçüm sütunu": "Columna de medida",
+  "Kaynak satırlar": "Filas fuente"
 }

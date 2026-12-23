@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { httpsCallable } from "firebase/functions";
 import { ArrowRight, Check, Database, Eye, Layers, LoaderCircle, PieChart, RotateCcw, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
 import type { Analysis } from "../../../functions/src/contracts";
@@ -7,6 +7,7 @@ import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage
 import { getLocale, localeTag, t, useLocale } from "../../i18n/runtime";
 import { getServices } from "../../lib/firebase";
 import { useAuth } from "../../lib/auth-context";
+import { WorkspaceContext } from "../../lib/workspace-context";
 import { userError } from "../../lib/errors";
 import { Button } from "../../components/ui/button";
 import { Table } from "../../components/ui/table";
@@ -15,6 +16,7 @@ import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
 import { auditTableSample, inspectTableSample } from "./tabular-sample";
 import { createAuditFixListCsv, diffFullTableAudits, mergeServerAuditGroups, type AuditFixIssue } from "./audit-fix-list";
+import { diffScopeForReuse } from "./scope-reuse";
 import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
@@ -295,6 +297,7 @@ export function TabularAnalysisPanel({ analysis, snapshotTimeoutMs = SNAPSHOT_WA
 function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; snapshotTimeoutMs: number }) {
   useLocale();
   const { user } = useAuth();
+  const workspace = useContext(WorkspaceContext);
   const job = analysis.ai;
   const [selection, setSelection] = useState<TableSelection>(job?.selection ?? defaults);
   const [tableKey, setTableKey] = useState("");
@@ -755,6 +758,36 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       <Button variant="outline" onClick={recheckAccess} disabled={checkingAccess}>{t("Erişimi kontrol et")}</Button>
     </div>}
     {tables === null ? <div className="mt-5 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">{error ? <Button variant="outline" onClick={reload}>{t("Tabloları yeniden yükle")}</Button> : <span role="status" className="inline-flex items-center gap-3"><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />{t("Tablolar kontrol ediliyor…")}</span>}</div> : tables.length === 0 ? <p className="mt-5 text-sm leading-6 text-muted-foreground">{t("Bu ilk analiz sürümü CSV ve XLSX tablolarını kullanır. Diğer belgelerinizin hazırlık özetini aşağıda inceleyebilirsiniz.")}</p> : <>
+      {selected && workspace?.reusedScopeHint && (() => {
+        const reuseDiff = diffScopeForReuse(workspace.reusedScopeHint, selected);
+        return (
+          <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] p-4 text-xs dark:border-secondary/30 dark:bg-secondary/[0.05]">
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{t("Önceki analiz kapsamı hazır")}</p>
+              <p className="mt-0.5 text-muted-foreground">
+                {reuseDiff.requiresConfirmation
+                  ? t("Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.")
+                  : t("Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.")}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setSelection(reuseDiff.suggestedSelection);
+                  workspace.dismissReusedScopeHint?.();
+                }}
+              >
+                {t("Önerilen kapsamı uygula")}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => workspace.dismissReusedScopeHint?.()}>
+                {t("Yoksay")}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
       <div className="mt-6 space-y-6">
         {/* Bölüm 1: Veri kaynağı */}
         <div className="rounded-2xl border border-border/70 bg-card/40 p-4 sm:p-5">

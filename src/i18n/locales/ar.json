@@ -1467,5 +1467,16 @@
   "İki grup eşit değerdedir:": "المجموعتان لهما نفس القيمة:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "تُخفى النسبة المئوية لأن القيمة الأدنى سالبة.",
   "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "معاينة مسودة: المبالغ المدخلة يدوياً ليست نتائج محققة؛ لا يمكن رفع ثقة OCR يدوياً.",
-  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "تعذر حساب الفرق الدقيق مقارنة بالتدقيق السابق لأن الفحص كان غير مكتمل."
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "تعذر حساب الفرق الدقيق مقارنة بالتدقيق السابق لأن الفحص كان غير مكتمل.",
+  "Önceki analiz kapsamı hazır": "نطاق التحليل السابق جاهز",
+  "Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.": "قد يحتوي الجدول الجديد على أوراق أو أعمدة مختلفة؛ راجع التحديد قبل التطبيق.",
+  "Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.": "يمكن تطبيق طريقة الحساب وتنسيق الأرقام والوحدة السابقة. لن يبدأ التحليل تلقائيًا.",
+  "Önerilen kapsamı uygula": "تطبيق النطاق المقترح",
+  "Yoksay": "تجاهل",
+  "Yerel özet veya tablo kanıtları yüklenemedi.": "تعذر تحميل الملخص المحلي أو أدلة الجدول.",
+  "Kanıtlar yükleniyor…": "جارٍ تحميل الأدلة…",
+  "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "أنشئ الملخص المحلي الموثق أولًا قبل إجراء المطابقة.",
+  "Belge kanıtı": "دليل المستند",
+  "Ölçüm sütunu": "عمود القياس",
+  "Kaynak satırlar": "صفوف المصدر"
 }
