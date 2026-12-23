@@ -33,6 +33,8 @@ describe("date-auditor (TASK-0041/091-100)", () => {
     });
     expect(convertExcelSerialDate(45658, "1900")).toMatchObject({ valid: true, isoDate: "2025-01-01" });
     expect(convertExcelSerialDate(0, "1904")).toMatchObject({ valid: true, isoDate: "1904-01-01" });
+    expect(convertExcelSerialDate(1e12, "1900")).toEqual({ valid: false, reason: "invalid-serial", phantomLeapDay: false });
+    expect(convertExcelSerialDate(-1, "1900")).toEqual({ valid: false, reason: "invalid-serial", phantomLeapDay: false });
   });
 
   it("097-100: labels naive timestamps local, previews UTC date shift, binds min/max rows, and lists missing calendar days", () => {

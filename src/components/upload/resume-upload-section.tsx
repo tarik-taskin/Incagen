@@ -22,6 +22,9 @@ export function ResumeUploadSection({ analysis }: { analysis: Analysis }) {
   const [checkError, setCheckError] = useState("");
   const [mismatchError, setMismatchError] = useState("");
   const [validating, setValidating] = useState(false);
+  const hashAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => { hashAbortRef.current?.abort(); }, []);
 
   const entries = useMemo(() => {
     if (!analysis.manifest) return [];
@@ -84,6 +87,9 @@ export function ResumeUploadSection({ analysis }: { analysis: Analysis }) {
     if (!list || list.length === 0) return;
     setMismatchError("");
     setValidating(true);
+    hashAbortRef.current?.abort();
+    const controller = new AbortController();
+    hashAbortRef.current = controller;
     try {
       const next = { ...filesByKey };
       const errors: string[] = [];
@@ -104,7 +110,8 @@ export function ResumeUploadSection({ analysis }: { analysis: Analysis }) {
           }
           continue;
         }
-        const candidateHash = await computeFileSha256(file);
+        const candidateHash = await computeFileSha256(file, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         const matched = candidates.find(([, entry]) => !entry.sha256 || entry.sha256 === candidateHash);
         if (matched) {
           next[matched[0]] = file;
@@ -115,8 +122,11 @@ export function ResumeUploadSection({ analysis }: { analysis: Analysis }) {
 
       setFilesByKey(next);
       if (errors.length) setMismatchError(errors.join(" "));
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError" || controller.signal.aborted) return;
+      throw err;
     } finally {
-      setValidating(false);
+      if (!controller.signal.aborted) setValidating(false);
     }
   }
 

@@ -11,15 +11,29 @@ export function normalizeArabicIndicDigits(raw: string): string {
 }
 
 function parseLocaleNumber(raw: string): number | null {
-  const cleaned = raw.trim().replace(/[\s\u00A0\u202F]/g, "");
-  if (!cleaned) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Binlik boşluk (NBSP/NNBSP/boşluk) kullanıldıysa her grup tam 3 haneli olmalıdır ("12\u00A034" reddedilir).
+  if (/[\s\u00A0\u202F]/.test(trimmed)) {
+    if (!/^-?\d{1,3}(?:[\s\u00A0\u202F]\d{3})+(?:[.,]\d+)?$/.test(trimmed)) return null;
+  }
+  const cleaned = trimmed.replace(/[\s\u00A0\u202F]/g, "");
   const lastComma = cleaned.lastIndexOf(",");
   const lastDot = cleaned.lastIndexOf(".");
   let normalized = cleaned;
   if (lastComma > lastDot) {
+    // Türkçe/Avrupa biçimi: binlik noktası varsa her grup tam 3 haneli olmalıdır.
+    if (lastDot >= 0 && !/^-?\d{1,3}(?:\.\d{3})+,\d+$/.test(cleaned)) return null;
     normalized = cleaned.replace(/\./g, "").replace(",", ".");
   } else if (lastDot > lastComma) {
+    // İngilizce biçim: binlik virgülü varsa her grup tam 3 haneli olmalıdır ("1,2,3.45" reddedilir).
+    if (lastComma >= 0 && !/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(cleaned)) return null;
     normalized = cleaned.replace(/,/g, "");
+  } else if (lastComma >= 0 && !/^-?\d{1,3}(?:,\d{3})+$/.test(cleaned)) {
+    return null;
+  } else if (lastDot >= 0 && (cleaned.match(/\./g) ?? []).length > 1) {
+    if (!/^-?\d{1,3}(?:\.\d{3})+$/.test(cleaned)) return null;
+    normalized = cleaned.replace(/\./g, "");
   }
   if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
   const value = Number(normalized);

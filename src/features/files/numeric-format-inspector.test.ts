@@ -15,9 +15,11 @@ import {
 describe("numeric-format-inspector (TASK-0041/081-090)", () => {
   it("081-084: parses accounting negatives, trailing minus, NBSP thousands, and Arabic-Indic digits", () => {
     expect(parseAccountingNegative("(1,250.50)")).toBe(-1250.5);
+    expect(parseAccountingNegative("(1,2,3.45)")).toBeNull();
     expect(parseAccountingNegative("1,250.50")).toBeNull();
     expect(parseTrailingMinus("1250-")).toEqual({ value: -1250, format: "trailing-minus" });
     expect(parseNbspThousands("1\u00A0250,50")).toBe(1250.5);
+    expect(parseNbspThousands("12\u00A034")).toBeNull();
     expect(normalizeArabicIndicDigits("١٬٢٥٠٫٥٠")).toBe("1,250.50");
   });
 

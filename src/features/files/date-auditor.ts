@@ -25,9 +25,11 @@ export function isValidCalendarDate(year: number, month: number, day: number): b
   return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
-// 095-096: Excel seri numarasını 1900/1904 tabanıyla çözer; hayali 1900 artık gününü (60) işaretler.
+// 095-096: Excel seri numarasını 1900/1904 tabanıyla çözer; hayali 1900 artık gününü (60) ve sınır dışı değerleri güvenli reddeder.
+const MAX_EXCEL_SERIAL = 2_958_465; // 9999-12-31
+
 export function convertExcelSerialDate(serial: number, epoch: "1900" | "1904" = "1900") {
-  if (!Number.isFinite(serial) || serial < 0) {
+  if (!Number.isFinite(serial) || serial < 0 || serial > MAX_EXCEL_SERIAL) {
     return { valid: false as const, reason: "invalid-serial" as const, phantomLeapDay: false };
   }
   const whole = Math.floor(serial);
@@ -37,6 +39,9 @@ export function convertExcelSerialDate(serial: number, epoch: "1900" | "1904" = 
   const baseUtc = epoch === "1904" ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
   const adjustedDays = epoch === "1900" && whole < 60 ? whole + 1 : whole;
   const dt = new Date(baseUtc + adjustedDays * 86_400_000);
+  if (Number.isNaN(dt.getTime())) {
+    return { valid: false as const, reason: "invalid-serial" as const, phantomLeapDay: false };
+  }
   return {
     valid: true as const,
     isoDate: dt.toISOString().slice(0, 10),

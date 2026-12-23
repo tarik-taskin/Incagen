@@ -45,6 +45,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [pendingJob, setPendingJob] = useState<{ id: string; seq: number } | null>(null);
   const active = useRef(true);
   const task = useRef<UploadTask | null>(null);
+  const hashAbortRef = useRef<AbortController | null>(null);
   const lock = useRef(false);
   const cancelled = useRef(false);
   const request = useRef<{ signature: string; id: string } | null>(null);
@@ -65,6 +66,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => {
       active.current = false;
       cancelled.current = true;
+      hashAbortRef.current?.abort();
       task.current?.cancel();
     };
   }, []);
@@ -278,10 +280,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const isSameSession = () => active.current && getServices().auth.currentUser?.uid === expectedUid;
     let createdId = "";
     lock.current = true; cancelled.current = false; setDraftAnalysisId(""); setPhase("creating"); setUploadingFile(null); setProgress(0);
+    hashAbortRef.current?.abort();
+    const hashController = new AbortController();
+    hashAbortRef.current = hashController;
     selection.dismissAcceptance();
     try {
       const services = getServices();
-      const fileHashes = await Promise.all(selection.files.map(({ file }) => computeFileSha256(file)));
+      const fileHashes = await Promise.all(selection.files.map(({ file }) => computeFileSha256(file, { signal: hashController.signal })));
       if (!isSameSession()) return;
       if (cancelled.current) throw new Error("Yükleme iptal edildi.");
       const createPayload: CreateAnalysis = {
@@ -453,6 +458,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return state ? state !== "verified" : !uploadedSet.has(key);
       });
       const missingHashes: Record<string, string> = {};
+      hashAbortRef.current?.abort();
+      const hashController = new AbortController();
+      hashAbortRef.current = hashController;
       for (const [key, entry] of missingEntries) {
         const candidate = filesByKey[key];
         if (!candidate) {
@@ -462,7 +470,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (candidate.name !== entry.name || candidate.size !== entry.size || candidateType !== entry.contentType) {
           throw new Error(`${entry.name}: Seçilen dosya boyutu veya türü orijinal manifest ile eşleşmiyor.`);
         }
-        const candidateHash = await computeFileSha256(candidate);
+        const candidateHash = await computeFileSha256(candidate, { signal: hashController.signal });
         if (!isSameSession()) return;
         if (cancelled.current) throw new Error("Yükleme iptal edildi.");
         if (entry.sha256 && candidateHash !== entry.sha256) {
@@ -540,7 +548,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     jobDraftBindingsRef.current.delete(analysisId);
     clearMatchedDraft(binding.instanceId, binding.signature);
   }
-  function cancel() { cancelled.current = true; task.current?.cancel(); }
+  function cancel() { cancelled.current = true; hashAbortRef.current?.abort(); task.current?.cancel(); }
   const ownedDraftAnalysisId = selection.files.length > 0 ? draftAnalysisId : "";
   return <WorkspaceContext.Provider value={{ selection: wrappedSelection, draft, setDraft, canUndoObjectiveExample: originalObjective !== null, applyObjectiveExample, undoObjectiveExample, reuseSetup, reusedNotice, dismissReusedNotice, reusedScopeHint, dismissReusedScopeHint, busy, progress, error, activeId, draftAnalysisId: ownedDraftAnalysisId, phase, uploadingFile, outcome, dismissOutcome, closeOutcome, start, resumeUpload, completeDraft, cancel }}>{children}</WorkspaceContext.Provider>;
 }

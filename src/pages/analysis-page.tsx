@@ -61,7 +61,14 @@ function AnalysisScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [replacingSourceId, setReplacingSourceId] = useState<string | null>(null);
   const replaceTaskRef = useRef<UploadTask | null>(null);
+  const replaceHashAbortRef = useRef<AbortController | null>(null);
   const replaceCancelledRef = useRef(false);
+
+  useEffect(() => () => {
+    replaceCancelledRef.current = true;
+    replaceHashAbortRef.current?.abort();
+    replaceTaskRef.current?.cancel();
+  }, []);
   const { progress, pendingIds, accountPending } = useWorkspaceDeletion();
   const deleting = pendingIds.has(id);
   // Ortak lease sinyali snapshot/sekme dönüşünde günceller; saat kopyası veya polling tutmaz.
@@ -127,7 +134,10 @@ function AnalysisScreen({ id }: { id: string }) {
     const expectedUid = user.uid;
     const isSameOwner = () => context.current !== null && getServices().auth.currentUser?.uid === expectedUid;
     try {
-      const sha256 = await computeFileSha256(file);
+      replaceHashAbortRef.current?.abort();
+      const hashController = new AbortController();
+      replaceHashAbortRef.current = hashController;
+      const sha256 = await computeFileSha256(file, { signal: hashController.signal });
       if (!isSameOwner() || replaceCancelledRef.current) return;
       const contentType = file.type || "application/octet-stream";
       const storagePath = `users/${expectedUid}/analyses/${id}/${sourceId}.replacement-${reviewToken}`;
@@ -290,6 +300,7 @@ function AnalysisScreen({ id }: { id: string }) {
                             variant="outline"
                             onClick={() => {
                               replaceCancelledRef.current = true;
+                              replaceHashAbortRef.current?.abort();
                               replaceTaskRef.current?.cancel();
                             }}
                           >
