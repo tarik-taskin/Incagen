@@ -1466,5 +1466,6 @@
   "Önceki denetime göre toplam sorun farkı: {0}": "فرق إجمالي المشكلات مقارنة بالفحص السابق: {0}",
   "İki grup eşit değerdedir:": "المجموعتان لهما نفس القيمة:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "تُخفى النسبة المئوية لأن القيمة الأدنى سالبة.",
-  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "معاينة مسودة: المبالغ المدخلة يدوياً ليست نتائج محققة؛ لا يمكن رفع ثقة OCR يدوياً."
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "معاينة مسودة: المبالغ المدخلة يدوياً ليست نتائج محققة؛ لا يمكن رفع ثقة OCR يدوياً.",
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "تعذر حساب الفرق الدقيق مقارنة بالتدقيق السابق لأن الفحص كان غير مكتمل."
 }

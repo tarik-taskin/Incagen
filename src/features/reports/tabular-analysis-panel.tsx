@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { PageLoading } from "../../components/page-loading";
 import { useDeadlineReached } from "../../hooks/use-deadline-reached";
 import { auditTableSample, inspectTableSample } from "./tabular-sample";
-import { createAuditFixListCsv, diffAuditFixLists, groupAuditFixIssues, type AuditFixIssue } from "./audit-fix-list";
+import { createAuditFixListCsv, diffFullTableAudits, mergeServerAuditGroups, type AuditFixIssue } from "./audit-fix-list";
 import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
@@ -318,7 +318,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
   const [fullAuditPending, setFullAuditPending] = useState(false);
   const [fullAuditError, setFullAuditError] = useState("");
   const [auditBlankOnly, setAuditBlankOnly] = useState(false);
-  const [prevAuditIssues, setPrevAuditIssues] = useState<AuditFixIssue[] | null>(null);
+  const [prevFullAudit, setPrevFullAudit] = useState<FullTableAuditResult | null>(null);
   const fullAuditInFlightRef = useRef<string>("");
   const [artifactState, setArtifactState] = useState<{
     mode: "normal" | "recovered";
@@ -533,8 +533,8 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     fullAuditInFlightRef.current = currentAuditKey;
     const reqKey = currentAuditKey;
     const previous = fullAudit && fullAudit.sourceId === selected.sourceId && fullAudit.sheet === selected.sheet
-      ? fullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet }))
-      : prevAuditIssues;
+      ? fullAudit
+      : prevFullAudit;
     try {
       const response = await httpsCallable<{ id: string; auditSelection: Record<string, unknown> }, { audit?: FullTableAuditResult }>(
         getServices().functions,
@@ -554,9 +554,9 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       if (!lifetime.current.active || fullAuditInFlightRef.current !== reqKey) return;
       if (response.data?.audit) {
         if (fullAudit && fullAudit.preparationAttempt !== response.data.audit.preparationAttempt) {
-          setPrevAuditIssues(fullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet })));
+          setPrevFullAudit(fullAudit);
         } else if (previous) {
-          setPrevAuditIssues(previous);
+          setPrevFullAudit(previous);
         }
         setFullAudit(response.data.audit);
         setFullAuditKey(reqKey);
@@ -839,8 +839,8 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
         const fixIssues: AuditFixIssue[] = activeFullAudit
           ? activeFullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet }))
           : [];
-        const fixGroups = activeFullAudit ? groupAuditFixIssues(fixIssues, auditBlankOnly) : [];
-        const fixDiff = activeFullAudit && prevAuditIssues ? diffAuditFixLists(prevAuditIssues, fixIssues, { hasStableRowIds: false }) : null;
+        const fixGroups = activeFullAudit ? mergeServerAuditGroups(activeFullAudit.countsByCode, fixIssues, auditBlankOnly) : [];
+        const fixDiff = activeFullAudit && prevFullAudit ? diffFullTableAudits(prevFullAudit, activeFullAudit) : null;
         return (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -889,9 +889,9 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                 )}
                 {fixDiff && (
                   <p className="mt-1 text-emerald-800 dark:text-emerald-300">
-                    {fixDiff.mode === "count-only"
-                      ? t("Önceki denetime göre toplam sorun farkı: {0}", fixDiff.deltaTotal > 0 ? `+${fixDiff.deltaTotal}` : fixDiff.deltaTotal)
-                      : t("Önceki denetime göre: {0} çözüldü, {1} açık, {2} yeni.", fixDiff.resolvedCount, fixDiff.openCount, fixDiff.newCount)}
+                    {fixDiff.mode === "incomplete-scan"
+                      ? t("Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.")
+                      : t("Önceki denetime göre toplam sorun farkı: {0}", fixDiff.deltaTotal! > 0 ? `+${fixDiff.deltaTotal}` : fixDiff.deltaTotal)}
                   </p>
                 )}
                 {activeFullAudit.issues.filter(item => item.code === "ambiguous-format" && item.interpretations).slice(0, 3).map((item, idx) => (

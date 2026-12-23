@@ -1466,5 +1466,6 @@
   "Önceki denetime göre toplam sorun farkı: {0}": "Differenz der Problemzahl zur vorherigen Prüfung: {0}",
   "İki grup eşit değerdedir:": "Beide Gruppen haben gleiche Werte:",
   "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Prozentuale Änderung wird ausgeblendet, da der kleinere Wert negativ ist.",
-  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Entwurfsvorschau: manuell eingegebene Beträge sind keine bestätigten Ergebnisse; OCR-Vertrauen kann nicht manuell erhöht werden."
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Entwurfsvorschau: manuell eingegebene Beträge sind keine bestätigten Ergebnisse; OCR-Vertrauen kann nicht manuell erhöht werden.",
+  "Eksik tarama nedeniyle önceki denetimle kesin fark hesaplanamadı.": "Wegen eines unvollständigen Scans konnte keine exakte Differenz zur vorherigen Prüfung berechnet werden."
 }

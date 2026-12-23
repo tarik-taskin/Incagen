@@ -102,4 +102,34 @@ describe("uyarlanabilir sonuç sunumu", () => {
     const bodyRowsDesc = within(firstTable).getAllByRole("row").slice(1);
     expect(bodyRowsDesc[bodyRowsDesc.length - 1]).toHaveTextContent("Eksik grup");
   });
+
+  it("0040/051-060: keeps search-filtered findings printable when unselected and hides excluded scope on print when selected", () => {
+    const result = structuredClone(example.result) as AiResult;
+    const f1 = result.findings[0];
+    const f2 = result.findings[1];
+    // Seçim yokken aktif arama filtresi olsa bile ikinci bulgu baskıda korunur (hidden print:flex).
+    const { rerender, container } = render(
+      <AdaptiveReport result={result} sources={example.sources} visibleFindings={[f1]} selectedFindingIds={[]} />,
+    );
+    const card2Unselected = container.querySelector(`[data-finding-id="${f2.id}"]`);
+    expect(card2Unselected?.className).toContain("hidden");
+    expect(card2Unselected?.className).toContain("print:flex");
+
+    // Seçim varken yalnız seçili bulgu baskıda kalır; seçilmeyen bulgu ve dayanağı dışarıda kalan öneri print:hidden alır.
+    rerender(
+      <AdaptiveReport result={result} sources={example.sources} visibleFindings={[f1]} selectedFindingIds={[f1.id]} />,
+    );
+    const card1Selected = container.querySelector(`[data-finding-id="${f1.id}"]`);
+    const card2Excluded = container.querySelector(`[data-finding-id="${f2.id}"]`);
+    expect(card1Selected?.className).toContain("print:flex");
+    expect(card2Excluded?.className).toContain("print:hidden");
+    for (const rec of result.recommendations) {
+      const recEl = container.querySelector(`[data-recommendation-id="${rec.id}"]`);
+      if (rec.basisFindingIds.every(id => id === f1.id)) {
+        expect(recEl?.className).not.toContain("print:hidden");
+      } else {
+        expect(recEl?.className).toContain("print:hidden");
+      }
+    }
+  });
 });
