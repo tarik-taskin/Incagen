@@ -1480,5 +1480,7 @@
   "Ölçüm sütunu": "Measure column",
   "Kaynak satırlar": "Source rows",
   "Belge dönemi": "Document period",
-  "Tablo dönemi": "Table period"
+  "Tablo dönemi": "Table period",
+  "Önizleme veri kalitesi": "Preview data quality",
+  "Blok": "Block"
 }

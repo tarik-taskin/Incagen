@@ -17,6 +17,7 @@ import { useDeadlineReached } from "../../hooks/use-deadline-reached";
 import { auditTableSample, inspectTableSample } from "./tabular-sample";
 import { createAuditFixListCsv, diffFullTableAudits, mergeServerAuditGroups, type AuditFixIssue } from "./audit-fix-list";
 import { diffScopeForReuse } from "./scope-reuse";
+import { summarizeTablePreviewQuality } from "../files/table-preview-quality";
 import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
@@ -893,6 +894,25 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       )}
 
       {selected && valid && <SampleIssues table={selected} selection={normalizedSelection} />}
+      {selected && (selected.sampleRows?.length ?? 0) > 0 && (() => {
+        const quality = summarizeTablePreviewQuality(selected);
+        return (
+          <details className="mt-3 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">{t("Önizleme veri kalitesi")}</summary>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] leading-5">
+              <span>{t("Satır")}: {quality.checkedSampleRows}</span>
+              <span>{t("Blok")}: {quality.blockCount}</span>
+              {quality.excelErrorCount > 0 && <span>Excel #ERR: {quality.excelErrorCount}</span>}
+              {quality.replacementCharCount > 0 && <span>UTF-8 ?: {quality.replacementCharCount}</span>}
+              {quality.invisibleSpaceCount > 0 && <span>NBSP: {quality.invisibleSpaceCount}</span>}
+              {quality.mixedCurrencyCount > 1 && <span>{t("Para birimi")}: {quality.mixedCurrencyCount}</span>}
+              {quality.ambiguousDateCount > 0 && <span>GG/AA?: {quality.ambiguousDateCount}</span>}
+              {quality.mixedTypeColumnCount > 0 && <span>Tip?: {quality.mixedTypeColumnCount}</span>}
+              {quality.extraColumnRowCount > 0 && <span>+Col: {quality.extraColumnRowCount}</span>}
+            </div>
+          </details>
+        );
+      })()}
       {selected && (selected.sampleRows?.length ?? 0) > 0 && (() => {
         const audit = auditOpen ? auditTableSample(selected, normalizedSelection) : null;
         const fixIssues: AuditFixIssue[] = activeFullAudit

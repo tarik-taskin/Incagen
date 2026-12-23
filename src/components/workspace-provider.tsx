@@ -4,6 +4,7 @@ import { ref, uploadBytesResumable, type UploadTask } from "firebase/storage";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { ANALYSIS_OBJECTIVE_MAX_LENGTH, createSchema, LIMITS, type CreateAnalysis, type UploadFileCheck } from "../../functions/src/contracts";
 import { computeFileSha256 } from "../features/files/file-hash";
+import { applyMonotonicProgress } from "../features/files/upload-progress";
 import { useFileSelectionState } from "../hooks/use-file-selection";
 import { type PreparedFile } from "../features/files/file-rules";
 import { WorkspaceContext, type Draft, type PreparationOutcome, type PreparationPhase, type UploadingFile } from "../lib/workspace-context";
@@ -324,13 +325,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const uploadedSet = new Set(data.uploadedKeys ?? []);
       const total = selection.files.reduce((n, f) => n + f.file.size, 0);
       let completed = 0;
+      let maxBytesShown = 0;
       for (const [i, item] of selection.files.entries()) {
         if (!isSameSession()) return;
         if (cancelled.current) throw new Error("Yükleme iptal edildi.");
         const key = `file-${i}`;
         if (uploadedSet.has(key)) {
           completed += item.file.size;
-          setProgress(Math.round(completed / total * 100));
+          const next = applyMonotonicProgress(maxBytesShown, completed, total);
+          maxBytesShown = next.bytes;
+          setProgress(next.percent);
           continue;
         }
         setPhase("uploading");
@@ -342,7 +346,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           });
           task.current = upload;
           upload.on("state_changed", snapshot => {
-            if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
+            if (isSameSession() && !cancelled.current) {
+              const next = applyMonotonicProgress(maxBytesShown, completed + snapshot.bytesTransferred, total);
+              maxBytesShown = next.bytes;
+              setProgress(next.percent);
+            }
           }, reject, () => {
             if (cancelled.current || !isSameSession()) reject(Object.assign(new Error("Yükleme iptal edildi."), { code: "storage/canceled" }));
             else resolve();
@@ -481,8 +489,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       const total = entries.reduce((sum, [, entry]) => sum + entry.size, 0);
       let completed = entries.reduce((sum, [key, entry]) => sum + (uploadedSet.has(key) ? entry.size : 0), 0);
+      let maxBytesShown = completed;
       let uploadedBytes = 0;
-      if (total > 0) setProgress(Math.round((completed / total) * 100));
+      if (total > 0) setProgress(applyMonotonicProgress(0, completed, total).percent);
 
       for (const [idx, [key, entry]] of entries.entries()) {
         if (!isSameSession()) return;
@@ -498,7 +507,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           });
           task.current = upload;
           upload.on("state_changed", snapshot => {
-            if (isSameSession() && !cancelled.current) setProgress(Math.round((completed + snapshot.bytesTransferred) / total * 100));
+            if (isSameSession() && !cancelled.current) {
+              const next = applyMonotonicProgress(maxBytesShown, completed + snapshot.bytesTransferred, total);
+              maxBytesShown = next.bytes;
+              setProgress(next.percent);
+            }
           }, reject, () => {
             if (cancelled.current || !isSameSession()) reject(Object.assign(new Error("Yükleme iptal edildi."), { code: "storage/canceled" }));
             else resolve();

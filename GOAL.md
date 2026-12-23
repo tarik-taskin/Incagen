@@ -16,7 +16,10 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
   - Dört `computeFileSha256` çağrısına (`workspace-provider.tsx` x2, `resume-upload-section.tsx`, `analysis-page.tsx`) iptal/hesap/unmount `AbortSignal` bağlandı.
   - `local-invoice-reconciliation-panel.tsx` belge ve tablo dönemlerini ayırdı (`documentPeriod`, `tablePeriod`); Ekim/Kasım aynı tutar (`11,500 USD`) `period-mismatch` regresyonu eklendi.
   - `tabular-analysis-panel.tsx` yeniden kullanım onay kartında somut `eski → yeni` kapsam farklarını (sayfa, ölçüm, grup, birim, sayı biçimi) gösterir.
-- [ ] Sahip: Furkan — **Kalan `TASK-0042` işleri.** `0040/041–050` gerçek PDF/PNG aday çıktısı, `0041/001–100` ekran bağlantıları, `0041/101–500` ve `0042/001–500` (.incagen-local/task-0042/ledger.json — 1660 tekil satır).
+- [x] Sahip: Furkan — **Dalga 2 · Gerçek PDF/PNG parser çıktısı (`0040/041–050`) ve `0041/001–100` canlı arayüz bağlantısı.**
+  - `scripts/evaluate-analysis-offline.mjs` `buildMixedCandidateFromParsers` artık `parsePdfDocument` ve `runOcrEngine` çıktılarından gerçek tutar/sayfa/normalize `ocrBbox` üretiyor; `duplicate-a` → `duplicate-b` değişim regresyonu `14200` okuyup eski cevap anahtarında reddediliyor; Ubuntu `quality.yml` içine `tesseract-ocr` + `poppler-utils` eklendi.
+  - `selected-file-list.tsx` (`computeFileSizeShares`, `suggestDelimitedFormat`), `workspace-provider.tsx` (`applyMonotonicProgress`) ve `tabular-analysis-panel.tsx` (`summarizeTablePreviewQuality` — tek açılır `Önizleme veri kalitesi` bölümü) üzerinden `0041/001–100` modülleri gerçek arayüze bağlandı.
+- [ ] Sahip: Furkan — **Kalan `TASK-0042` işleri.** `0041/101–500`, `0042/001–500` ve kalan `0038/0039/0040` satırları (.incagen-local/task-0042/ledger.json — 1660 tekil satır).
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0041, eski açıkların kapatılması ve 500 ek iş
 
