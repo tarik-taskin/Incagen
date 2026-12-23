@@ -1,5 +1,5 @@
 import { WorkspaceDeletionProvider } from "../components/workspace-deletion-provider";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -569,7 +569,7 @@ it("supports replacing a single rejected file during review with size, extension
   // 024: Yükleme iptal edildiğinde mevcut inceleme korunur ve prepare çağrılmaz.
   const goodPdf = new File(["%PDF-1.4\nok"], "duzeltilmis.pdf", { type: "application/pdf" });
   await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), goodPdf);
-  expect(state.uploadSpy).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(state.uploadSpy).toHaveBeenCalledTimes(1));
   expect(state.uploadSpy.mock.calls[0][0]).toBe("users/owner-a/analyses/a/file-1.replacement-tok-1");
   await user.click(screen.getByRole("button", { name: "Aktarımı durdur" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/inceleme korundu/);
@@ -579,8 +579,9 @@ it("supports replacing a single rejected file during review with size, extension
   const resp = deferred();
   state.call.mockReturnValue(resp.promise);
   await user.upload(screen.getByLabelText("bozuk.pdf dosyasını değiştir"), goodPdf);
+  await waitFor(() => expect(state.uploadSpy).toHaveBeenCalledTimes(2));
   await act(async () => { state.lastUpload!.finish(); });
-  expect(state.call).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(state.call).toHaveBeenCalledTimes(1));
   expect(state.call.mock.calls[0][0]).toMatchObject({
     id: "a",
     reviewToken: "tok-1",
