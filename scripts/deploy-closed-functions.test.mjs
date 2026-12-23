@@ -442,17 +442,20 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     throw new Error(`Unexpected URL: ${url}`);
   };
 
+  const priorManifestObj = {
+    revision: { commit: prevSha, dirty: false },
+    mode: "cloud-preview",
+    flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+  };
+  const priorManifestRaw = JSON.stringify(priorManifestObj);
   const commonDeps = {
     now,
     verifyGit: () => ({ commit: headSha }),
     readEnvFile: () => closedEnv,
     hasSharedEnv: () => false,
     request,
-    fetchLiveManifest: async () => ({
-      revision: { commit: prevSha, dirty: false },
-      mode: "cloud-preview",
-      flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
-    }),
+    fetchLiveManifest: async () => priorManifestObj,
+    fetchManifestRawByUrl: async () => ({ rawText: priorManifestRaw, manifest: priorManifestObj }),
     checkQuality: () => ({ status: "verified", workflowName: "Quality", branch: "main", commit: headSha, runId: 49038294479 }),
     readEvidenceFile: () => JSON.stringify({ commit: prevSha, beta: "invite-only", deployId: "6b1dd852930311aa9ce10b1b", project, site: siteUrl }),
   };
@@ -559,6 +562,26 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     env: { INCAGEN_INVITE_BETA_DEPLOY: "1", INCAGEN_NARRATIVE_PROVIDER: "invalid" },
     prepareAndDeploy: async () => { deployCalls += 1; },
   }), /INCAGEN_NARRATIVE_PROVIDER/);
+  assert.equal(deployCalls, 2);
+
+  // 0040/031-040: Ham bayt uyumsuzluğunda veya production dışı deploy bağlamında sıfır mutasyon ile reddeder.
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    fetchManifestRawByUrl: async url => ({
+      rawText: url === siteUrl ? priorManifestRaw : `${priorManifestRaw} `,
+      manifest: priorManifestObj,
+    }),
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /ham baytları eşleşmiyor|uyuşmuyor/);
+  assert.equal(deployCalls, 2);
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    fetchDeployRecord: async id => ({ site_id: "9a03e44c-44d8-4c0b-8443-91fba5b9abf9", id, context: "deploy-preview" }),
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /production/);
   assert.equal(deployCalls, 2);
 
   // 037: Kısmi başarısızlıkta succeeded, mismatched ve untouched sınıfları ile rollbackCommand döner.

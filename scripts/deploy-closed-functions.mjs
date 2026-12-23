@@ -609,6 +609,18 @@ async function executeArchiveFunctionsDeploy(root, commit, only, targetEnvConten
   }
 }
 
+// Ham bayt manifest okuyucusunu çözer; özel okuyucu verilmezse gerçek HTTPS okuyucuyu zorunlu kullanır.
+function resolveManifestRawFetcher(deps) {
+  if (deps.fetchManifestRawByUrl) return deps.fetchManifestRawByUrl;
+  if (deps.fetchManifestByUrl) {
+    return async url => {
+      const manifest = await deps.fetchManifestByUrl(url);
+      return { rawText: undefined, manifest };
+    };
+  }
+  return defaultFetchManifestRawByUrl;
+}
+
 // Temiz revizyondaki Functions kaynaklarını ve güvenli kapalı/davetli yayın ortamını hazırlar; kanıt ve kalite kapılarını uygular.
 export async function deployClosedFunctions(args, deps = {}) {
   const parsedArgs = parseDeployArgs(args);
@@ -634,13 +646,7 @@ export async function deployClosedFunctions(args, deps = {}) {
     if (!rawDeployUrl || !rawDeployUrl.startsWith("https://")) {
       throw new Error("Değişmez dağıtım manifest URL’si geçersiz veya eksik.");
     }
-    const fetchManifestRawByUrl = deps.fetchManifestRawByUrl
-      ?? (deps.fetchManifestByUrl
-        ? async url => {
-            const manifest = await deps.fetchManifestByUrl(url);
-            return { rawText: undefined, manifest };
-          }
-        : defaultFetchManifestRawByUrl);
+    const fetchManifestRawByUrl = resolveManifestRawFetcher(deps);
     const [prodEntry, deployEntry, diagnosticRecord, endpointRecords] = await Promise.all([
       fetchManifestRawByUrl(siteUrl),
       fetchManifestRawByUrl(rawDeployUrl),
@@ -784,18 +790,29 @@ export async function deployClosedFunctions(args, deps = {}) {
     ) {
       throw new Error("Plan ile mutasyon arasında eşzamanlı canlı yayın değişikliği algılandı; yeni plan ile yeniden doğrulayın.");
     }
-    // 0040/031-040: Önceki davetli yayın deployId biliniyorsa mutasyon öncesi ham bayt manifest çifti de doğrulanır.
-    if (verifiedEvidence?.kind === "prior-invite-release" && verifiedEvidence.deployId && deps.fetchManifestRawByUrl) {
+    // 0040/031-040: Önceki davetli yayın deployId biliniyorsa gerçek CLI yolunda da ham bayt manifest çifti zorunlu doğrulanır.
+    if (verifiedEvidence?.kind === "prior-invite-release" && verifiedEvidence.deployId) {
+      const fetchManifestRawByUrl = resolveManifestRawFetcher(deps);
+      const deployRecord = deps.fetchDeployRecord
+        ? await deps.fetchDeployRecord(verifiedEvidence.deployId)
+        : {
+            site_id: verifiedEvidence.siteId ?? (verifiedEvidence.site === siteUrl ? defaultNetlifySiteId : ""),
+            id: verifiedEvidence.deployId,
+            context: verifiedEvidence.context ?? "production",
+          };
+      const deployUrl = deployRecord?.deploy_ssl_url
+        ?? deployRecord?.deploy_url
+        ?? `https://${verifiedEvidence.deployId}--incagen.netlify.app`;
       const [prodEntry, deployEntry] = await Promise.all([
-        deps.fetchManifestRawByUrl(siteUrl),
-        deps.fetchManifestRawByUrl(`https://${verifiedEvidence.deployId}--incagen.netlify.app`),
+        fetchManifestRawByUrl(siteUrl),
+        fetchManifestRawByUrl(deployUrl),
       ]);
       validateLiveManifestPair({
         prodManifest: prodEntry.manifest,
         deployManifest: deployEntry.manifest,
         prodRawText: prodEntry.rawText,
         deployRawText: deployEntry.rawText,
-        deployRecord: { site_id: defaultNetlifySiteId, id: verifiedEvidence.deployId, context: "production" },
+        deployRecord,
         expectedSiteId: defaultNetlifySiteId,
         expectedCommit: verifiedEvidence.commit,
         diagnosticEnabled: preDeploySnapshot.diagnosticEnabledBefore === true,

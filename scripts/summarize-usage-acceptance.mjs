@@ -20,17 +20,27 @@ export function validatePricingInput(pricing) {
   if (typeof pricing !== "object" || Array.isArray(pricing)) {
     throw new Error("Geçersiz fiyat tarifesi nesnesi.");
   }
-  const { model, effectiveDate, currency, inputPer1MTokens, outputPer1MTokens } = pricing;
+  const { model, effectiveDate, currency, inputPer1MTokens, outputPer1MTokens, cachedInputPer1MTokens } = pricing;
   const effectiveTime = typeof effectiveDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)
     ? Date.parse(`${effectiveDate}T00:00:00.000Z`) : NaN;
+  const cachedRateInvalid = cachedInputPer1MTokens !== undefined && cachedInputPer1MTokens !== null
+    && (typeof cachedInputPer1MTokens !== "number" || !Number.isFinite(cachedInputPer1MTokens) || cachedInputPer1MTokens < 0);
   if (typeof model !== "string" || !model.trim()
     || !Number.isFinite(effectiveTime) || new Date(effectiveTime).toISOString().slice(0, 10) !== effectiveDate
     || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)
     || typeof inputPer1MTokens !== "number" || !Number.isFinite(inputPer1MTokens) || inputPer1MTokens < 0
-    || typeof outputPer1MTokens !== "number" || !Number.isFinite(outputPer1MTokens) || outputPer1MTokens < 0) {
+    || typeof outputPer1MTokens !== "number" || !Number.isFinite(outputPer1MTokens) || outputPer1MTokens < 0
+    || cachedRateInvalid) {
     throw new Error("Fiyat tarifesi model, YYYY-MM-DD tarih, 3 harfli para birimi ve negatif olmayan fiyatları içermelidir.");
   }
-  return { model: model.trim(), effectiveDate, currency, inputPer1MTokens, outputPer1MTokens };
+  return {
+    model: model.trim(),
+    effectiveDate,
+    currency,
+    inputPer1MTokens,
+    outputPer1MTokens,
+    ...(typeof cachedInputPer1MTokens === "number" ? { cachedInputPer1MTokens } : {}),
+  };
 }
 
 // Tekil sentetik analiz koşusunu süre, token kullanımı, ölçülmeyen alanlar ve isteğe bağlı fiyat tahminiyle özetler.
@@ -69,12 +79,21 @@ export function summarizeSingleRun(run, pricingInput) {
     const promptTokens = readValidTokenCount(run.usage.promptTokens);
     const outputTokens = readValidTokenCount(run.usage.outputTokens);
     const totalTokens = readValidTokenCount(run.usage.totalTokens);
-    if (promptTokens === null || outputTokens === null || totalTokens === null) {
+    const hasCached = run.usage.cachedInputTokens !== undefined && run.usage.cachedInputTokens !== null;
+    const cachedInputTokens = hasCached ? readValidTokenCount(run.usage.cachedInputTokens) : 0;
+    if (promptTokens === null || outputTokens === null || totalTokens === null || cachedInputTokens === null) {
       measurementErrors.push("Token alanları geçerli negatif olmayan tam sayı değil.");
+    } else if (cachedInputTokens > promptTokens) {
+      measurementErrors.push("Önbellek giriş token sayısı toplam giriş token sayısını aşamaz (cachedInputTokens > promptTokens).");
     } else if (promptTokens + outputTokens !== totalTokens) {
       measurementErrors.push("Token tutarsızlığı: promptTokens + outputTokens !== totalTokens.");
     } else {
-      usage = { promptTokens, outputTokens, totalTokens };
+      usage = {
+        promptTokens,
+        outputTokens,
+        totalTokens,
+        ...(hasCached ? { cachedInputTokens } : {}),
+      };
     }
   }
 
@@ -90,9 +109,15 @@ export function summarizeSingleRun(run, pricingInput) {
     estimatedCost = { status: "hesaplanamadı", reason: "Token kullanımı ölçülmedi." };
   } else if (run?.model !== pricing.model) {
     estimatedCost = { status: "hesaplanamadı", reason: `Model uyuşmazlığı: koşu (${String(run?.model ?? "yok")}), tarife (${pricing.model}).` };
+  } else if ((usage.cachedInputTokens ?? 0) > 0 && typeof pricing.cachedInputPer1MTokens !== "number") {
+    estimatedCost = { status: "hesaplanamadı", reason: "Önbellek giriş tokenları var ancak cachedInputPer1MTokens tarifesi verilmedi." };
   } else {
+    const cachedInputTokens = usage.cachedInputTokens ?? 0;
+    const regularInputTokens = usage.promptTokens - cachedInputTokens;
+    const cachedRate = pricing.cachedInputPer1MTokens ?? 0;
     const amount = Number(
-      ((usage.promptTokens / 1_000_000) * pricing.inputPer1MTokens
+      ((regularInputTokens / 1_000_000) * pricing.inputPer1MTokens
+        + (cachedInputTokens / 1_000_000) * cachedRate
         + (usage.outputTokens / 1_000_000) * pricing.outputPer1MTokens).toFixed(6)
     );
     estimatedCost = {

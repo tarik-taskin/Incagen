@@ -300,3 +300,53 @@ test("does not count six unmeasured completed runs as sufficient sample size", (
   assert.equal(measuredReport.byFormat.csv.measuredSampleCount, 6);
   assert.equal(measuredReport.byFormat.csv.smallSample, false);
 });
+
+test("prices cached input tokens separately, blocks missing cached rates, and rejects cachedInputTokens > promptTokens", () => {
+  const baseRun = {
+    runId: "cached-1",
+    status: "completed",
+    model: "gpt-6-luna",
+    pythonMs: 20,
+    modelMs: 100,
+    durationMs: 150,
+    usage: { promptTokens: 1_000_000, cachedInputTokens: 400_000, outputTokens: 200_000, totalTokens: 1_200_000 },
+  };
+  const withCachedRate = summarizeSingleRun(baseRun, {
+    model: "gpt-6-luna",
+    effectiveDate: "2026-12-23",
+    currency: "USD",
+    inputPer1MTokens: 1.0,
+    cachedInputPer1MTokens: 0.25,
+    outputPer1MTokens: 4.0,
+  });
+  // (0.6M * 1.0) + (0.4M * 0.25) + (0.2M * 4.0) = 0.6 + 0.1 + 0.8 = 1.5
+  assert.equal(withCachedRate.estimatedCost.status, "estimated");
+  assert.equal(withCachedRate.estimatedCost.amount, 1.5);
+  assert.equal(withCachedRate.usage.cachedInputTokens, 400_000);
+
+  // Önbellek fiyatı verilmezse 0 varsayılmaz ve hesaplanamadı döner.
+  const missingCachedRate = summarizeSingleRun(baseRun, {
+    model: "gpt-6-luna",
+    effectiveDate: "2026-12-23",
+    currency: "USD",
+    inputPer1MTokens: 1.0,
+    outputPer1MTokens: 4.0,
+  });
+  assert.equal(missingCachedRate.estimatedCost.status, "hesaplanamadı");
+  assert.match(missingCachedRate.estimatedCost.reason, /cachedInputPer1MTokens/);
+
+  // cachedInputTokens > promptTokens geçersiz ölçüm olarak reddedilir.
+  const invalidCached = summarizeSingleRun({
+    ...baseRun,
+    usage: { promptTokens: 100, cachedInputTokens: 101, outputTokens: 50, totalTokens: 150 },
+  }, {
+    model: "gpt-6-luna",
+    effectiveDate: "2026-12-23",
+    currency: "USD",
+    inputPer1MTokens: 1.0,
+    cachedInputPer1MTokens: 0.25,
+    outputPer1MTokens: 4.0,
+  });
+  assert.equal(invalidCached.measurementStatus, "invalid-measurement");
+  assert.equal(invalidCached.estimatedCost.status, "hesaplanamadı");
+});
