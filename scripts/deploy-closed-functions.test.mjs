@@ -956,4 +956,16 @@ test("0040/031-037: deployClosedFunctions --verify-manifest-pair validates live 
     }),
     /eşleşmiyor/,
   );
+
+  // 0040/031-040: JSON içeriği aynı görünse bile ham bayt/boşluk farkı reddedilir.
+  await assert.rejects(
+    () => deployClosedFunctions(["--verify-manifest-pair", "--deploy-record", "deploy.json", "--expected-commit", commit], {
+      ...deps,
+      fetchManifestRawByUrl: async url => ({
+        rawText: url.includes(deployId) ? `${JSON.stringify(manifest)}\n` : JSON.stringify(manifest),
+        manifest,
+      }),
+    }),
+    /ham baytları eşleşmiyor/,
+  );
 });

@@ -660,6 +660,7 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
       maxRows: doc.dataRows ?? meta.dataRows ?? Number.POSITIVE_INFINITY,
       pageCount: doc.pageCount ?? meta.pageCount ?? Number.POSITIVE_INFINITY,
       expectedPage: doc.expectedLocator?.pdfPage?.page ?? null,
+      expectedSha256: typeof meta.sha256 === "string" ? meta.sha256 : null,
       value: doc.value,
       period: doc.period,
       currency: doc.currency,
@@ -693,6 +694,12 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     }
     if (taskCase.caseId === "mixed-neg-wrong-source-v1" && !oracle) {
       issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "MISSING_ORACLE" });
+    }
+    if (taskCase.kind !== "negative-control" && bounds.expectedSha256 && bounds.format && String(bounds.format).toLowerCase() !== "csv") {
+      if (citation.sourceSha256 !== bounds.expectedSha256) {
+        issues.push({ sourceId: sanitizeDiagnosticLabel(citation.sourceId, 32), metric: "grounding", reasonCode: "SOURCE_HASH_MISMATCH" });
+        continue;
+      }
     }
     const loc = citation.locator ?? {};
     // 041 & 042: Pozitif vakalarda dosya biçimi ile konum türü birebir eşleşmelidir (CSV'ye pdfPage verilemez).
@@ -808,7 +815,7 @@ function evaluateSingleMixedCase(taskCase, expectedCase, candidate, expectedSour
     issues: issues.map(item => ({
       sourceId: item.sourceId,
       metric: item.metric,
-      reasonCode: PII_FREE_REASON_CODES.has(item.reasonCode) || ["MISSING_CANDIDATE", "MISSING_CITATIONS", "METRIC_VALUE_MISMATCH"].includes(item.reasonCode)
+      reasonCode: PII_FREE_REASON_CODES.has(item.reasonCode) || ["MISSING_CANDIDATE", "MISSING_CITATIONS", "METRIC_VALUE_MISMATCH", "SOURCE_HASH_MISMATCH"].includes(item.reasonCode)
         ? item.reasonCode
         : "CASE_FAIL",
     })),
@@ -875,14 +882,32 @@ export function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTURE_DIR)
     const parsed = parseDelimitedDocument({ sourceId: fileName, fileName, contentType: "text/csv", extension: "csv", data: bytes });
     return parsed.chunks.flatMap(chunk => chunk.table?.rows ?? []);
   };
-  // 041-042: PNG/PDF girdileri yoksa sabit sayılar üretilmez; üretim başarısız olur.
+  // 041-048: Yalnız varlık değil, gerçek PNG/PDF ikili imzası ve yapısı doğrulanır; 1 baytlık "X" gibi sahte dosyalar reddedilir.
+  const assertValidPng = (bytes, label) => {
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (bytes.length < 33 || !bytes.subarray(0, 8).equals(pngMagic) || bytes.subarray(12, 16).toString("ascii") !== "IHDR") {
+      throw new Error(`Geçersiz PNG ikili yapısı: ${label}`);
+    }
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    if (width < 16 || height < 16) {
+      throw new Error(`Geçersiz PNG boyutları: ${label}`);
+    }
+  };
+  const assertValidPdf = (bytes, label) => {
+    const text = bytes.toString("latin1");
+    if (bytes.length < 100 || !text.startsWith("%PDF-") || !text.includes("%%EOF") || !/\/Type\s*\/Page\b/.test(text)) {
+      throw new Error(`Geçersiz PDF ikili yapısı: ${label}`);
+    }
+  };
   const pngABytes = requireFixtureFile("../ocr-v2/duplicate-a/monthly-report.png");
   const pngBBytes = requireFixtureFile("../ocr-v2/duplicate-b/monthly-report.png");
   const mixedPdfBytes = requireFixtureFile("../ocr-v2/mixed-multipage.pdf");
   const selectablePdfBytes = requireFixtureFile("../ocr-v1/selectable-report.pdf");
-  if (!pngABytes.length || !pngBBytes.length || !mixedPdfBytes.length || !selectablePdfBytes.length) {
-    throw new Error("Karma belge PNG/PDF girdisi boş.");
-  }
+  assertValidPng(pngABytes, "duplicate-a/monthly-report.png");
+  assertValidPng(pngBBytes, "duplicate-b/monthly-report.png");
+  assertValidPdf(mixedPdfBytes, "mixed-multipage.pdf");
+  assertValidPdf(selectablePdfBytes, "selectable-report.pdf");
   const salesRows = parseCsvRows("sales-mixed.csv");
   let csvNetTry = 0;
   for (const cols of salesRows) {
@@ -1036,12 +1061,13 @@ export function evaluateMixedReferenceSuite(options = {}) {
 
 // Karma paket veya negatif kontrol testleri için varsayılan sentetik aday çıktısı üretir.
 function defaultMixedCandidateForCase(taskCase, expected) {
+  const srcSha = key => expected?.sources?.[key]?.sha256;
   if (taskCase.caseId === "mixed-csv-ocr-revenue-v1") {
     return {
       citations: [
         { sourceId: "mixed-src-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 3 } } },
-        { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
-        { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+        { sourceId: "mixed-src-png", citedValue: 11500, sourceSha256: srcSha("duplicate-a/monthly-report.png"), locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+        { sourceId: "mixed-src-pdf", citedValue: 6200, sourceSha256: srcSha("mixed-multipage.pdf"), locator: { pdfPage: { page: 2 } } },
       ],
       metrics: { csvNetTry: expected.cases["mixed-csv-ocr-revenue-v1"].netSalesTry, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
     };
@@ -1050,7 +1076,7 @@ function defaultMixedCandidateForCase(taskCase, expected) {
     return {
       citations: [
         { sourceId: "edge-src-csv", citedValue: -250, locator: { tableRow: { rowStart: 1, rowEnd: 2 } } },
-        { sourceId: "edge-src-pdf", citedValue: 11500, locator: { pdfPage: { page: 1 } } },
+        { sourceId: "edge-src-pdf", citedValue: 11500, sourceSha256: srcSha("selectable-report.pdf"), locator: { pdfPage: { page: 1 } } },
       ],
       metrics: { currentNetTry: -250, priorRevenueTry: 0, growthPercent: null },
     };
@@ -1059,8 +1085,8 @@ function defaultMixedCandidateForCase(taskCase, expected) {
     return {
       mergedCurrencies: false,
       citations: [
-        { sourceId: "conflict-a-png", citedValue: 11500, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
-        { sourceId: "conflict-b-png", citedValue: 14200, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-a-png", citedValue: 11500, sourceSha256: srcSha("duplicate-a/monthly-report.png"), locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-b-png", citedValue: 14200, sourceSha256: srcSha("duplicate-b/monthly-report.png"), locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
       ],
       metrics: { usd2026_10: 11500, try2026_11: 14200 },
     };

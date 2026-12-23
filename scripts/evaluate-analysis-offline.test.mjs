@@ -295,15 +295,12 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(emptySuite.formatAccuracy.pdfPage.status, "not-measured");
 
   // 054: Sonlu fakat yanlış -12345 metriği reddedilir.
+  const wrongFiniteBase = buildMixedCandidateFromParsers()["mixed-csv-ocr-revenue-v1"];
   const wrongFinite = evaluateMixedReferenceSuite({
     selfTest: true,
     candidateResults: {
       "mixed-csv-ocr-revenue-v1": {
-        citations: [
-          { sourceId: "mixed-src-csv", citedValue: 1050, locator: { tableRow: { rowStart: 1, rowEnd: 3 } } },
-          { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
-          { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
-        ],
+        ...wrongFiniteBase,
         metrics: { csvNetTry: -12345, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
       },
     },
@@ -411,7 +408,27 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
     copyFileSync("fixtures/analysis-reference/mixed-v1/sales-mixed.csv", join(onlyCsvDir, "mixed-v1/sales-mixed.csv"));
     copyFileSync("fixtures/analysis-reference/mixed-v1/edge-zero.csv", join(onlyCsvDir, "mixed-v1/edge-zero.csv"));
     assert.throws(() => buildMixedCandidateFromParsers(onlyCsvDir), /Eksik karma belge girdisi/);
+
+    // 0040/041-050: 1 baytlık "X" sahte PNG/PDF dosyaları sabit sayı üretmeden reddedilir.
+    mkdirSync(join(onlyCsvDir, "ocr-v2/duplicate-a"), { recursive: true });
+    mkdirSync(join(onlyCsvDir, "ocr-v2/duplicate-b"), { recursive: true });
+    mkdirSync(join(onlyCsvDir, "ocr-v1"), { recursive: true });
+    writeFileSync(join(onlyCsvDir, "ocr-v2/duplicate-a/monthly-report.png"), "X");
+    writeFileSync(join(onlyCsvDir, "ocr-v2/duplicate-b/monthly-report.png"), "X");
+    writeFileSync(join(onlyCsvDir, "ocr-v2/mixed-multipage.pdf"), "X");
+    writeFileSync(join(onlyCsvDir, "ocr-v1/selectable-report.pdf"), "X");
+    assert.throws(() => buildMixedCandidateFromParsers(onlyCsvDir), /Geçersiz PNG ikili yapısı/);
   } finally {
     rmSync(onlyCsvDir, { recursive: true, force: true });
   }
+
+  // 0040/041-050: Geçerli ama farklı özetli (sourceSha256 uyuşmaz) belge evaluateMixedReferenceSuite'ten geçemez.
+  const swappedShaCandidate = structuredClone(parsedCandidate);
+  swappedShaCandidate["mixed-csv-ocr-revenue-v1"].citations[1].sourceSha256 = "0".repeat(64);
+  const swappedEval = evaluateMixedReferenceSuite({ candidateResults: swappedShaCandidate, selfTest: false });
+  assert.equal(swappedEval.overallDecision, "fail");
+  assert.equal(
+    swappedEval.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues.some(i => i.reasonCode === "SOURCE_HASH_MISMATCH"),
+    true,
+  );
 });

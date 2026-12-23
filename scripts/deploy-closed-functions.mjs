@@ -386,6 +386,8 @@ function readWorkerOrigin(root, deps, readEnv) {
 export function validateLiveManifestPair({
   prodManifest,
   deployManifest,
+  prodRawText,
+  deployRawText,
   deployRecord,
   expectedSiteId,
   expectedCommit,
@@ -422,7 +424,11 @@ export function validateLiveManifestPair({
       throw new Error(`Manifest (${label}) commit SHA değeri eşleşmiyor.`);
     }
   }
-  if (JSON.stringify(prodManifest) !== JSON.stringify(deployManifest)) {
+  if (typeof prodRawText === "string" && typeof deployRawText === "string") {
+    if (!Buffer.from(prodRawText, "utf8").equals(Buffer.from(deployRawText, "utf8"))) {
+      throw new Error("Üretim ve değişmez dağıtım manifest ham baytları eşleşmiyor.");
+    }
+  } else if (JSON.stringify(prodManifest) !== JSON.stringify(deployManifest)) {
     throw new Error("Üretim ve değişmez dağıtım manifest baytları eşleşmiyor.");
   }
   if (diagnosticEnabled === true) {
@@ -442,14 +448,19 @@ export function validateLiveManifestPair({
   };
 }
 
-// Canlı Netlify manifestini salt okunur okur; uçlar arası sürüm tutarlılığını sınamak için kullanılır.
-async function defaultFetchManifestByUrl(baseUrl) {
+// Canlı Netlify manifestini ham bayt metniyle birlikte salt okunur okur.
+async function defaultFetchManifestRawByUrl(baseUrl) {
   const normalized = baseUrl.replace(/\/$/, "");
   const response = await fetch(`${normalized}/release-manifest.json`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
     throw new Error(`Canlı Netlify manifesti okunamadı (HTTP ${response.status}).`);
   }
-  return response.json();
+  const rawText = await response.text();
+  return { rawText, manifest: JSON.parse(rawText) };
+}
+
+async function defaultFetchManifestByUrl(baseUrl) {
+  return (await defaultFetchManifestRawByUrl(baseUrl)).manifest;
 }
 
 async function defaultFetchLiveManifest() {
@@ -623,10 +634,16 @@ export async function deployClosedFunctions(args, deps = {}) {
     if (!rawDeployUrl || !rawDeployUrl.startsWith("https://")) {
       throw new Error("Değişmez dağıtım manifest URL’si geçersiz veya eksik.");
     }
-    const fetchManifestByUrl = deps.fetchManifestByUrl ?? defaultFetchManifestByUrl;
-    const [prodManifest, deployManifest, diagnosticRecord, endpointRecords] = await Promise.all([
-      fetchManifestByUrl(siteUrl),
-      fetchManifestByUrl(rawDeployUrl),
+    const fetchManifestRawByUrl = deps.fetchManifestRawByUrl
+      ?? (deps.fetchManifestByUrl
+        ? async url => {
+            const manifest = await deps.fetchManifestByUrl(url);
+            return { rawText: undefined, manifest };
+          }
+        : defaultFetchManifestRawByUrl);
+    const [prodEntry, deployEntry, diagnosticRecord, endpointRecords] = await Promise.all([
+      fetchManifestRawByUrl(siteUrl),
+      fetchManifestRawByUrl(rawDeployUrl),
       request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/checkGemini`),
       Promise.all(inviteBetaFunctions.map(name => request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/${name}`))),
     ]);
@@ -636,8 +653,10 @@ export async function deployClosedFunctions(args, deps = {}) {
       enabled: record?.serviceConfig?.environmentVariables?.INCAGEN_TABULAR_ANALYSIS_ENABLED === "true",
     }));
     return validateLiveManifestPair({
-      prodManifest,
-      deployManifest,
+      prodManifest: prodEntry.manifest,
+      deployManifest: deployEntry.manifest,
+      prodRawText: prodEntry.rawText,
+      deployRawText: deployEntry.rawText,
       deployRecord,
       expectedSiteId: parsedArgs.expectedSiteId,
       expectedCommit: parsedArgs.expectedCommit,
@@ -764,6 +783,23 @@ export async function deployClosedFunctions(args, deps = {}) {
       || JSON.stringify(preDeploySnapshot.previousRevisions) !== JSON.stringify(plan.previousRevisions)
     ) {
       throw new Error("Plan ile mutasyon arasında eşzamanlı canlı yayın değişikliği algılandı; yeni plan ile yeniden doğrulayın.");
+    }
+    // 0040/031-040: Önceki davetli yayın deployId biliniyorsa mutasyon öncesi ham bayt manifest çifti de doğrulanır.
+    if (verifiedEvidence?.kind === "prior-invite-release" && verifiedEvidence.deployId && deps.fetchManifestRawByUrl) {
+      const [prodEntry, deployEntry] = await Promise.all([
+        deps.fetchManifestRawByUrl(siteUrl),
+        deps.fetchManifestRawByUrl(`https://${verifiedEvidence.deployId}--incagen.netlify.app`),
+      ]);
+      validateLiveManifestPair({
+        prodManifest: prodEntry.manifest,
+        deployManifest: deployEntry.manifest,
+        prodRawText: prodEntry.rawText,
+        deployRawText: deployEntry.rawText,
+        deployRecord: { site_id: defaultNetlifySiteId, id: verifiedEvidence.deployId, context: "production" },
+        expectedSiteId: defaultNetlifySiteId,
+        expectedCommit: verifiedEvidence.commit,
+        diagnosticEnabled: preDeploySnapshot.diagnosticEnabledBefore === true,
+      });
     }
 
     const targets = inviteBetaFunctions;
