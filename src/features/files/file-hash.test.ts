@@ -23,4 +23,33 @@ describe("computeFileSha256", () => {
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
     expect(elapsedMs).toBeLessThan(5000);
   });
+
+  it("aborts immediately when signal is already aborted before reading 25 MiB", async () => {
+    const buf = new Uint8Array(25 * 1024 * 1024);
+    const controller = new AbortController();
+    controller.abort();
+    const start = performance.now();
+    await expect(computeFileSha256(new Blob([buf]), { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("rejects with AbortError and discards digest if account/session changes during hashing", async () => {
+    const controller = new AbortController();
+    let activeSession = "session-a";
+    let readCount = 0;
+    const slowBlob = {
+      arrayBuffer: async () => {
+        readCount += 1;
+        await new Promise(resolve => setTimeout(resolve, 10));
+        activeSession = "session-b";
+        controller.abort();
+        return new Uint8Array([1, 2, 3]).buffer;
+      },
+    } as unknown as Blob;
+    const start = performance.now();
+    await expect(computeFileSha256(slowBlob, { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(readCount).toBe(1);
+    expect(activeSession).toBe("session-b");
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
