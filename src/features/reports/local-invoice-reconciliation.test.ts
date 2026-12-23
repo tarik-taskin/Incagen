@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { reconcileInvoiceWithTable, type InvoiceDocumentClaim, type InvoiceTableTotal } from "./local-invoice-reconciliation";
+import {
+  buildClaimFromSummarySentence,
+  extractClaimAmountCandidate,
+  reconcileInvoiceWithTable,
+  sumComparisonTableColumn,
+  type InvoiceDocumentClaim,
+  type InvoiceTableTotal,
+} from "./local-invoice-reconciliation";
 
 const baseClaim: InvoiceDocumentClaim = {
   sourceId: "file-0",
@@ -56,5 +63,46 @@ describe("reconcileInvoiceWithTable (emulator-only)", () => {
     expect(
       reconcileInvoiceWithTable(baseClaim, baseTable, "prep-1", new Map([["file-0", "c".repeat(64)], ["file-1", baseTable.sha256]])).status,
     ).toBe("invalidated");
+  });
+
+  it("0040/181-190: builds claims from real summary sentences, computes real physicalRow sums, and blocks missing OCR confidence", () => {
+    expect(extractClaimAmountCandidate("Fatura Toplamı: 1.250,00 TL")).toEqual({ rawAmount: "1.250,00", unit: "TRY" });
+    expect(extractClaimAmountCandidate("No numeric value")).toBeNull();
+
+    const tableSum = sumComparisonTableColumn(
+      {
+        rows: [
+          { row: 2, values: ["Web", "1.000,00"] },
+          { row: 4, values: ["Store", "249,99"] },
+          { row: 5, values: ["Empty", ""] },
+        ],
+      },
+      1,
+      "tr",
+    );
+    expect(tableSum.physicalRows).toEqual([2, 4]);
+    expect(tableSum.skippedRows).toBe(1);
+
+    const sentence = {
+      text: "Toplam Fatura Tutarı: 1.250,00 TRY",
+      sourceId: "file-0",
+      fileName: "fatura.png",
+      sha256: "a".repeat(64),
+      chunkId: "file-0:ocr:image-1",
+      locator: { section: "tam-görsel" },
+      origin: "ocr" as const,
+      sources: [],
+    };
+    const lowConfClaim = buildClaimFromSummarySentence(sentence, { preparationAttempt: "prep-1", numberFormat: "tr", regionConfidence: null });
+    expect(lowConfClaim?.confidence).toBe(0);
+    const verifiedClaim = buildClaimFromSummarySentence(sentence, { preparationAttempt: "prep-1", numberFormat: "tr", regionConfidence: 0.94 });
+    const rec = reconcileInvoiceWithTable(
+      verifiedClaim,
+      { sourceId: "file-1", fileName: "satis.csv", sha256: "b".repeat(64), preparationAttempt: "prep-1", totalScaled: tableSum.totalScaled, unit: "TRY", period: null, physicalRows: tableSum.physicalRows },
+      "prep-1",
+    );
+    expect(rec.status).toBe("amount-mismatch");
+    expect(rec.difference).toBe(0.01);
+    expect(rec.tablePhysicalRows).toEqual([2, 4]);
   });
 });

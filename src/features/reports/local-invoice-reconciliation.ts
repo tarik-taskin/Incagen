@@ -1,5 +1,90 @@
-import type { LocalSummaryCitation } from "../../../functions/src/analysis/local-summary";
+import type { LocalComparisonTable, LocalSummaryCitation, LocalSummarySentence } from "../../../functions/src/analysis/local-summary";
 import { parseScaledDecimal, scaledToNumber, type ComparisonNumberFormat } from "./local-period-comparison";
+
+export interface ExtractedClaimAmount {
+  rawAmount: string;
+  unit: string | null;
+}
+
+export interface TableColumnSum {
+  totalScaled: bigint;
+  physicalRows: number[];
+  skippedRows: number;
+}
+
+// Gerçek özet cümlesinden yalnız açık sayısal tutar ve isteğe bağlı para birimini çıkarır; belirsiz birimi uydurmaz.
+export function extractClaimAmountCandidate(text: string): ExtractedClaimAmount | null {
+  const match = text.match(/(-?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,4})?|-?\d+(?:[.,]\d{1,4})?)\s*(TRY|TL|USD|EUR|GBP)?\b/i);
+  if (!match) return null;
+  const rawUnit = match[2]?.toUpperCase() ?? null;
+  const unit = rawUnit === "TL" ? "TRY" : rawUnit;
+  return { rawAmount: match[1], unit };
+}
+
+// Gerçek karşılaştırma tablosunun seçili sütununu fiziksel satır numaralarını koruyarak kuruş düzeyinde toplar.
+export function sumComparisonTableColumn(
+  table: Pick<LocalComparisonTable, "rows">,
+  columnIndex: number,
+  numberFormat: ComparisonNumberFormat,
+): TableColumnSum {
+  let totalScaled = 0n;
+  const physicalRows: number[] = [];
+  let skippedRows = 0;
+  for (const entry of table.rows) {
+    const raw = entry.values[columnIndex];
+    if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") {
+      skippedRows += 1;
+      continue;
+    }
+    const scaled = parseScaledDecimal(String(raw), numberFormat);
+    if (scaled === null) {
+      skippedRows += 1;
+      continue;
+    }
+    totalScaled += scaled;
+    physicalRows.push(entry.row);
+  }
+  return { totalScaled, physicalRows, skippedRows };
+}
+
+// Gerçek özet cümlesinden ve OCR bölge güveninden değiştirilemeyen bir belge iddiası oluşturur.
+export function buildClaimFromSummarySentence(
+  sentence: LocalSummarySentence,
+  options: {
+    preparationAttempt?: string;
+    numberFormat: ComparisonNumberFormat;
+    regionConfidence?: number | null;
+    period?: string | null;
+  },
+): InvoiceDocumentClaim | null {
+  const candidate = extractClaimAmountCandidate(sentence.text);
+  if (!candidate) return null;
+  const origin = sentence.origin ?? "ocr";
+  const confidence = origin === "text-layer"
+    ? 1
+    : (typeof options.regionConfidence === "number" && Number.isFinite(options.regionConfidence) ? options.regionConfidence : 0);
+  return {
+    sourceId: sentence.sourceId,
+    fileName: sentence.fileName,
+    sha256: sentence.sha256,
+    preparationAttempt: options.preparationAttempt,
+    rawAmount: candidate.rawAmount,
+    numberFormat: options.numberFormat,
+    unit: candidate.unit,
+    period: options.period ?? null,
+    confidence,
+    citation: {
+      sourceId: sentence.sourceId,
+      fileName: sentence.fileName,
+      sha256: sentence.sha256,
+      chunkId: sentence.chunkId,
+      locator: sentence.locator,
+      origin,
+      ...(sentence.bbox ? { bbox: sentence.bbox } : {}),
+      ...(sentence.textRange ? { textRange: sentence.textRange } : {}),
+    },
+  };
+}
 
 export interface InvoiceDocumentClaim {
   sourceId: string;
