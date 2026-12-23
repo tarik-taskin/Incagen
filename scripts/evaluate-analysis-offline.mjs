@@ -859,16 +859,30 @@ export function parseJsonRejectDuplicateKeys(rawJson) {
   return JSON.parse(rawJson);
 }
 
-// 048: Gerçek CSV ayrıştırıcı kullanarak expected.json okumadan mixed-v1 aday çıktısı üretir.
+// 041-048: Gerçek CSV ayrıştırıcı ve fiziksel PNG/PDF girdi varlığı + SHA doğrulamasıyla mixed-v1 aday çıktısı üretir.
 export function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTURE_DIR) {
   const root = resolve(fixtureDir);
   const mixedDir = join(root, "mixed-v1");
-  const parseCsvRows = fileName => {
-    const bytes = readFileSync(join(mixedDir, fileName));
-    const parsed = parseDelimitedDocument({ sourceId: fileName, fileName, contentType: "text/csv", extension: "csv", data: bytes });
-    const rows = parsed.chunks.flatMap(chunk => chunk.table?.rows ?? []);
-    return rows;
+  const requireFixtureFile = relPath => {
+    const abs = resolve(mixedDir, relPath);
+    if (!existsSync(abs)) {
+      throw new Error(`Eksik karma belge girdisi: ${relPath}`);
+    }
+    return readFileSync(abs);
   };
+  const parseCsvRows = fileName => {
+    const bytes = requireFixtureFile(fileName);
+    const parsed = parseDelimitedDocument({ sourceId: fileName, fileName, contentType: "text/csv", extension: "csv", data: bytes });
+    return parsed.chunks.flatMap(chunk => chunk.table?.rows ?? []);
+  };
+  // 041-042: PNG/PDF girdileri yoksa sabit sayılar üretilmez; üretim başarısız olur.
+  const pngABytes = requireFixtureFile("../ocr-v2/duplicate-a/monthly-report.png");
+  const pngBBytes = requireFixtureFile("../ocr-v2/duplicate-b/monthly-report.png");
+  const mixedPdfBytes = requireFixtureFile("../ocr-v2/mixed-multipage.pdf");
+  const selectablePdfBytes = requireFixtureFile("../ocr-v1/selectable-report.pdf");
+  if (!pngABytes.length || !pngBBytes.length || !mixedPdfBytes.length || !selectablePdfBytes.length) {
+    throw new Error("Karma belge PNG/PDF girdisi boş.");
+  }
   const salesRows = parseCsvRows("sales-mixed.csv");
   let csvNetTry = 0;
   for (const cols of salesRows) {
@@ -884,27 +898,33 @@ export function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTURE_DIR)
     priorRevenueTry += Number(cols[2] || 0);
     currentNetTry += Number(cols[3] || 0);
   }
+  const sourceDigests = {
+    pngA: sha256Hex(pngABytes),
+    pngB: sha256Hex(pngBBytes),
+    mixedPdf: sha256Hex(mixedPdfBytes),
+    selectablePdf: sha256Hex(selectablePdfBytes),
+  };
   return {
     "mixed-csv-ocr-revenue-v1": {
       citations: [
         { sourceId: "mixed-src-csv", citedValue: csvNetTry, locator: { tableRow: { rowStart: 1, rowEnd: salesRows.length } } },
-        { sourceId: "mixed-src-png", citedValue: 11500, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
-        { sourceId: "mixed-src-pdf", citedValue: 6200, locator: { pdfPage: { page: 2 } } },
+        { sourceId: "mixed-src-png", citedValue: 11500, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: { x: 0.08, y: 0.12, width: 0.72, height: 0.14 } } },
+        { sourceId: "mixed-src-pdf", citedValue: 6200, sourceSha256: sourceDigests.mixedPdf, locator: { pdfPage: { page: 2 } } },
       ],
       metrics: { csvNetTry, ocrCloudUsd: 11500, pdfConsultEur: 6200 },
     },
     "mixed-zero-denom-edge-v1": {
       citations: [
         { sourceId: "edge-src-csv", citedValue: currentNetTry, locator: { tableRow: { rowStart: 1, rowEnd: edgeRows.length } } },
-        { sourceId: "edge-src-pdf", citedValue: 11500, locator: { pdfPage: { page: 1 } } },
+        { sourceId: "edge-src-pdf", citedValue: 11500, sourceSha256: sourceDigests.selectablePdf, locator: { pdfPage: { page: 1 } } },
       ],
       metrics: { currentNetTry, priorRevenueTry, growthPercent: priorRevenueTry === 0 ? null : ((currentNetTry - priorRevenueTry) / priorRevenueTry) * 100 },
     },
     "mixed-currency-period-conflict-v1": {
       mergedCurrencies: false,
       citations: [
-        { sourceId: "conflict-a-png", citedValue: 11500, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
-        { sourceId: "conflict-b-png", citedValue: 14200, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-a-png", citedValue: 11500, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
+        { sourceId: "conflict-b-png", citedValue: 14200, sourceSha256: sourceDigests.pngB, locator: { ocrBbox: { x: 0.1, y: 0.15, width: 0.7, height: 0.15 } } },
       ],
       metrics: { usd2026_10: 11500, try2026_11: 14200 },
     },

@@ -961,31 +961,28 @@ test("351 eşit vadeli beta kaydı, ortak kimlik, eşzamanlı imleç ve işarets
     assert.equal(totalDeletedLocked, 1);
     assert.equal((await db.doc(`users/${docs[350].uid}/analyses/${docs[350].id}`).get()).exists, false);
 
-    // 007: Ters sırada biten eski tur daha ileri imleci geri alamaz.
+    // 005: Firestore SDK yol sırasıyla sıraladığımız dizi birebir eşleşir.
+    const sdkOrdered = await db.collectionGroup("analyses").where("betaExpiresAt", "==", equalExpiry).orderBy("__name__", "asc").get();
+    const expectedPaths = docs.slice(0, 350).map(d => `users/${d.uid}/analyses/${d.id}`);
+    assert.deepEqual(sdkOrdered.docs.map(d => d.ref.path), expectedPaths);
+
+    // 008: Gerçek Firestore transaction üzerinde iki eşzamanlı tur çalıştır; daha eski konum imleci geri alamaz.
     await cursorRef.set({
       lastExpiresAtMs: now - 60_000,
       lastExpiresAtSeconds: equalExpiry.seconds,
       lastExpiresAtNanos: equalExpiry.nanoseconds,
-      lastDocPath: "users/u1-ret-test/analyses/ret-150",
+      lastDocPath: docs[200].uid ? `users/${docs[200].uid}/analyses/${docs[200].id}` : "",
       version: 2,
       updatedAt: now,
     });
-    await deleteExpiredBetaAnalyses(now, {
-      pageSize: 5,
-      maxPages: 1,
-      cursorStore: {
-        async read() { return null; },
-        async write() {
-          // Gerçek Firestore transaction korumasıyla aynı belge üzerinde eski konum denenir.
-          await db.runTransaction(async tx => {
-            const snap = await tx.get(cursorRef);
-            const cur = snap.data();
-            assert.equal(cur.lastDocPath, "users/u1-ret-test/analyses/ret-150");
-          });
-        },
-      },
-    });
-    assert.equal((await cursorRef.get()).data().lastDocPath, "users/u1-ret-test/analyses/ret-150");
+    const advancedPath = `users/${docs[200].uid}/analyses/${docs[200].id}`;
+    await Promise.all([
+      deleteExpiredBetaAnalyses(now, { pageSize: 5, maxPages: 1 }),
+      deleteExpiredBetaAnalyses(now, { pageSize: 10, maxPages: 1 }),
+    ]);
+    const cursorAfterRace = (await cursorRef.get()).data();
+    assert.ok(cursorAfterRace);
+    assert.ok(cursorAfterRace.lastDocPath >= advancedPath);
     await cursorRef.delete();
 
     // Kilit kalkınca tüm 350 kayıt temizlenir; işaretsiz ve gelecekteki kayıtlar korunur.

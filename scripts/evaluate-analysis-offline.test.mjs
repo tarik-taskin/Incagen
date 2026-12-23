@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -403,4 +403,15 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
     wrongPageEval.cases.find(c => c.caseId === "mixed-csv-ocr-revenue-v1")?.issues.some(i => i.reasonCode === "INVALID_PDF_PAGE"),
     true,
   );
+
+  // 041: Yalnız 2 CSV bulunan geçici dizinde eksik PNG/PDF girdileri sabit sayı döndürmez, hata verir.
+  const onlyCsvDir = mkdtempSync(join(tmpdir(), "incagen-only-csv-"));
+  try {
+    mkdirSync(join(onlyCsvDir, "mixed-v1"), { recursive: true });
+    copyFileSync("fixtures/analysis-reference/mixed-v1/sales-mixed.csv", join(onlyCsvDir, "mixed-v1/sales-mixed.csv"));
+    copyFileSync("fixtures/analysis-reference/mixed-v1/edge-zero.csv", join(onlyCsvDir, "mixed-v1/edge-zero.csv"));
+    assert.throws(() => buildMixedCandidateFromParsers(onlyCsvDir), /Eksik karma belge girdisi/);
+  } finally {
+    rmSync(onlyCsvDir, { recursive: true, force: true });
+  }
 });

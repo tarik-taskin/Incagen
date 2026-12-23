@@ -123,6 +123,12 @@ export const createAnalysis = onCall(options, async request => {
       }
       try {
         const [bytes] = await storageFile.download();
+        // 024: İndirilen baytların metadata ile aynı Storage nesne sürümüne (generation) ait olduğunu doğrula.
+        const [metaAfter] = await storageFile.getMetadata();
+        if (generation && String(metaAfter?.generation ?? "") !== generation) {
+          fileChecks.push({ key, state: "missing" });
+          continue;
+        }
         const serverSha = createHash("sha256").update(bytes).digest("hex");
         if (serverSha !== entry.sha256) {
           fileChecks.push({ key, state: "missing" });
@@ -295,7 +301,13 @@ export const prepareAnalysis = onCall(options, async request => {
           }
         }
 
-        const readPath = isReplacement && work.replaceSource ? work.replaceSource.storagePath : `users/${uid}/analyses/${ref.id}/${key}`;
+        const entryStoragePath = (entry as { storagePath?: string }).storagePath;
+        const allowedPrefix = `users/${uid}/analyses/${ref.id}/`;
+        const readPath = isReplacement && work.replaceSource
+          ? work.replaceSource.storagePath
+          : entryStoragePath && entryStoragePath.startsWith(allowedPrefix) && !entryStoragePath.includes("..")
+            ? entryStoragePath
+            : `${allowedPrefix}${key}`;
         const file = bucket.file(readPath);
         const [metadata] = await file.getMetadata();
         const size = Number(metadata.size);
@@ -361,8 +373,18 @@ export const prepareAnalysis = onCall(options, async request => {
     }
     if (!sources.length) throw new FileValidationError("Hiçbir belge hazırlanamadı. Dosyaları düzeltip yeniden deneyin.");
 
-    // 025, 026, 027 & 030: Doğrulanan baytları yalnız transaction kesinleşince yaz; kalan bozuk dosyaları sessizce dışlamadan review durumunda tut.
+    // 011-018, 025-030: Doğrulanan değişim baytlarını Firestore transaction'ından ÖNCE sürümlü nesneye yaz; commit sonrası temizlik hatası committed türevleri silmez.
     const replacedSuccessfully = Boolean(swapCommitted && sources.some(s => s.id === swapCommitted!.sourceId));
+    const versionedReplacementPath = replacedSuccessfully && swapCommitted
+      ? `users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}.v-${attempt}`
+      : null;
+    if (replacedSuccessfully && swapCommitted && versionedReplacementPath) {
+      await bucket.file(versionedReplacementPath).save(swapCommitted.bytes, {
+        resumable: false,
+        metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
+      });
+      (effectiveManifest[swapCommitted.sourceId] as CreateAnalysis["files"][number] & { storagePath?: string }).storagePath = versionedReplacementPath;
+    }
     const pendingRejected = [...work.remainingRejected, ...failures];
 
     if (pendingRejected.length) {
@@ -385,7 +407,14 @@ export const prepareAnalysis = onCall(options, async request => {
         const rejected = [...work.excludedSources, ...pendingRejected];
         const nextUpdate: Record<string, unknown> = {
           status: "review",
-          preparationReview: { token: attempt, artifactAttempt: attempt, ready: sources.map(({ id, name }) => ({ id, name })), sourceStates, rejected },
+          preparationReview: {
+            token: attempt,
+            artifactAttempt: attempt,
+            ready: sources.map(({ id, name }) => ({ id, name })),
+            sourceStates,
+            rejected,
+            rejectedIds: rejected.map(item => item.id),
+          },
           preparationFailures: rejected,
           updatedAt: Date.now(),
         };
@@ -396,12 +425,13 @@ export const prepareAnalysis = onCall(options, async request => {
       });
       if (!committed) {
         await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+        if (versionedReplacementPath) await bucket.file(versionedReplacementPath).delete({ ignoreNotFound: true }).catch(() => undefined);
         if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       } else if (replacedSuccessfully && swapCommitted) {
         await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
           resumable: false,
           metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
-        });
+        }).catch(() => undefined);
         await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       }
       return committed ? { id: ref.id, needsReview: true, ready: false, reusedCount, parsedCount } : { id: ref.id, ready: false, reusedCount, parsedCount };
@@ -424,18 +454,20 @@ export const prepareAnalysis = onCall(options, async request => {
     });
     if (!committed) {
       await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
+      if (versionedReplacementPath) await bucket.file(versionedReplacementPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     } else if (replacedSuccessfully && swapCommitted) {
       await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
         resumable: false,
         metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
-      });
+      }).catch(() => undefined);
       await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     }
     return { id: ref.id, ready: committed, reusedCount, parsedCount };
   } catch (error) {
     const message = error instanceof FileValidationError ? error.message : "Belgeler hazırlanamadı. Dosyaları kontrol edip yeniden deneyin.";
     if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+    await bucket.file(`users/${uid}/analyses/${ref.id}/${work.replaceSource?.sourceId ?? "none"}.v-${attempt}`).delete({ ignoreNotFound: true }).catch(() => undefined);
     await bucket.deleteFiles({ prefix: artifactPrefix }).catch(() => undefined);
     const committed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);

@@ -529,6 +529,11 @@ test("iki bozuk belge sırayla düzeltilir, aynı geçerli token yarışı tek h
     assert.equal(round1.needsReview, true);
     const rev1 = (await recordRef.get()).data().preparationReview;
     assert.deepEqual(rev1.rejected.map(item => item.id).sort(), ["file-1", "file-2"]);
+    assert.deepEqual([...rev1.rejectedIds].sort(), ["file-1", "file-2"]);
+
+    // 021: Reddedilmemiş sağlam file-0 için replacement staging yazması storage.rules tarafından reddedilir.
+    const illegalStage = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-0.replacement-${rev1.token}`;
+    await assert.rejects(uploadBytes(ref(a.storage, illegalStage), csvBuffer, { contentType: "text/csv" }));
 
     // 021: Aynı geçerli reviewToken ile iki eşzamanlı geçerli replace isteği yarıştırılır.
     const stage2 = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-2.replacement-${rev1.token}`;

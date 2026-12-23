@@ -4,6 +4,40 @@ import { markdownLiteral as literal } from "./markdown-literal";
 import type { Evidence } from "./source-dialog";
 import { matchesEvidence } from "./source-view";
 
+// 055-058: Seçili bulguların izinli metrik, özet ve öneri kapsamını tek noktadan hesaplar.
+export function computeSelectedReportScope(
+  result: AiArtifact["result"],
+  findingIds: readonly string[],
+) {
+  if (findingIds.length === 0) throw new Error("invalid-report-finding-selection");
+  const uniqueRequested = [...new Set(findingIds)];
+  const findingById = new Map(result.findings.map(finding => [finding.id, finding]));
+  for (const reqId of uniqueRequested) {
+    if (!findingById.has(reqId)) throw new Error("invalid-report-finding-selection");
+  }
+  const selectedFindings = uniqueRequested.map(reqId => findingById.get(reqId)!);
+  const selectedFindingIdSet = new Set(selectedFindings.map(f => f.id));
+  const allowedMetricIds = new Set(
+    selectedFindings.flatMap(finding => finding.statements.flatMap(statement => statement.metricIds)),
+  );
+  // 056: Kısmen seçili çok metrikli özet cümleleri dışarıda bırakılır (her metrik seçili kümede olmalı).
+  const visibleSummary = result.summary.filter(
+    statement => statement.metricIds.length > 0 && statement.metricIds.every(id => allowedMetricIds.has(id)),
+  );
+  // 057: Eksik dayanaklı önerilerde seçilmeyen tutar/öneri sızdırılmaz.
+  const visibleRecommendations = result.recommendations.filter(
+    rec => rec.basisFindingIds.length > 0 && rec.basisFindingIds.every(id => selectedFindingIdSet.has(id)),
+  );
+  const visibleMetrics = result.metrics.filter(metric => allowedMetricIds.has(metric.id));
+  return {
+    selectedFindings,
+    allowedMetricIds,
+    visibleMetrics,
+    visibleSummary,
+    visibleRecommendations,
+  };
+}
+
 // Kayıtlı, doğrulanmış raporu belge içeriğinin tamamını almadan okunabilir bir dosyaya dönüştürür.
 export function createReportMarkdown(
   { result, sources, scope, locale, meta }: AiArtifact,
@@ -12,26 +46,10 @@ export function createReportMarkdown(
   const label = (key: string, ...values: unknown[]) => translateForLocale(locale ?? "tr", key, ...values);
   const sourceById = new Map(sources.map(source => [source.sourceId, source]));
   const references = new Map<string, { number: number; description: string }>();
-  let selectedFindings = result.findings;
-  let selectedMetricIds: Set<string> | null = null;
-  if (options.findingIds !== undefined) {
-    // 039: Boş veya bilinmeyen bulgu seçimi sessizce tam rapora düşmez.
-    if (options.findingIds.length === 0) throw new Error("invalid-report-finding-selection");
-    const uniqueRequested = [...new Set(options.findingIds)];
-    const findingById = new Map(result.findings.map(finding => [finding.id, finding]));
-    for (const reqId of uniqueRequested) {
-      if (!findingById.has(reqId)) throw new Error("invalid-report-finding-selection");
-    }
-    selectedFindings = uniqueRequested.map(reqId => findingById.get(reqId)!);
-    selectedMetricIds = new Set(selectedFindings.flatMap(finding => finding.statements.flatMap(statement => statement.metricIds)));
-  }
-  const visibleMetrics = selectedMetricIds
-    ? result.metrics.filter(metric => selectedMetricIds.has(metric.id))
-    : result.metrics;
-  // 037: Seçili bulgu çıktısında yalnız seçili ölçümlere bağlı özet cümleleri yer alır.
-  const visibleSummary = selectedMetricIds
-    ? result.summary.filter(statement => statement.metricIds.some(id => selectedMetricIds.has(id)))
-    : result.summary;
+  const computedScope = options.findingIds !== undefined ? computeSelectedReportScope(result, options.findingIds) : null;
+  const selectedFindings = computedScope ? computedScope.selectedFindings : result.findings;
+  const visibleMetrics = computedScope ? computedScope.visibleMetrics : result.metrics;
+  const visibleSummary = computedScope ? computedScope.visibleSummary : result.summary;
   const findingNumbers = new Map(selectedFindings.map((finding, index) => [finding.id, index + 1]));
   const metrics = new Map(result.metrics.map(metric => [metric.id, metric.label]));
 
