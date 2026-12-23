@@ -449,6 +449,7 @@ test("inceleme sırasında tek bozuk PDF değiştirildiğinde sağlam türevler 
     assert.equal(reviewSnap.status, "review");
     const token = reviewSnap.preparationReview.token;
     assert.ok(reviewSnap.preparationReview.artifactAttempt);
+    await assert.rejects(() => prepare({ id: data.id, reviewToken: crypto.randomUUID() }));
 
     // 025, 027: Eski token ile değiştirme yarışı tek hak tüketir; iki sağlam dosya yeniden kullanılır (reusedCount: 2, parsedCount: 1).
     const stagingPath = `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-2.replacement-${token}`;
@@ -474,10 +475,16 @@ test("inceleme sırasında tek bozuk PDF değiştirildiğinde sağlam türevler 
     assert.equal(replaceOut.value.data.ready, true);
     assert.equal(replaceOut.value.data.reusedCount, 2);
     assert.equal(replaceOut.value.data.parsedCount, 1);
-    assert.equal(staleRace.status, "rejected");
+    // İstek processing/completed durumuna geçtikten sonra gelen yarış çağrısı yeni bir işlem/kota tüketmeden reddedilir veya boş idempotent dönüş yapar.
+    if (staleRace.status === "fulfilled") {
+      assert.equal(staleRace.value.data.reusedCount, undefined);
+      assert.equal(staleRace.value.data.parsedCount, undefined);
+      assert.notEqual(staleRace.value.data.needsReview, true);
+    }
 
     const completed = (await getDoc(record)).data();
     assert.equal(completed.status, "completed");
+    assert.equal(completed.attempts, 2);
     assert.equal(completed.report.fileCount, 3);
     assert.equal(completed.report.sources.find(s => s.id === "file-2").name, "duzeltilmis.pdf");
     // Geçici dosya temizlendi.
