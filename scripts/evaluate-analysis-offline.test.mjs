@@ -271,7 +271,7 @@ test("verifies reference index hashes/locators across v1, ocr-v1, ocr-v2, and mi
   assert.ok((indexReport.formatBreakdown.png ?? 0) >= 10);
 });
 
-test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents prompt-injection, NaN, conflict merge, and OS drift", () => {
+test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents prompt-injection, NaN, conflict merge, and OS drift", async () => {
   assert.equal(validateExtendedLocator({ pdfPage: { page: 0 } }, { pageCount: 2 }).reasonCode, "INVALID_PDF_PAGE");
   assert.equal(validateExtendedLocator({ pdfPage: { page: 3 } }, { pageCount: 2 }).reasonCode, "INVALID_PDF_PAGE");
   assert.equal(validateExtendedLocator({ ocrBbox: { x: 0.7, y: 0.1, width: 0.5, height: 0.2 } }, {}).reasonCode, "INVALID_OCR_BBOX");
@@ -295,7 +295,7 @@ test("rejects invalid pdfPage, ocrBbox, and tableRow locators and prevents promp
   assert.equal(emptySuite.formatAccuracy.pdfPage.status, "not-measured");
 
   // 054: Sonlu fakat yanlış -12345 metriği reddedilir.
-  const wrongFiniteBase = buildMixedCandidateFromParsers()["mixed-csv-ocr-revenue-v1"];
+  const wrongFiniteBase = (await buildMixedCandidateFromParsers())["mixed-csv-ocr-revenue-v1"];
   const wrongFinite = evaluateMixedReferenceSuite({
     selfTest: true,
     candidateResults: {
@@ -382,16 +382,16 @@ test("sanitizeDiagnosticLabel and compareOfflineReports emit escaped PII-free ou
   assert.equal(serialized.includes("S001"), false);
 });
 
-test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON keys, and passes real parser-generated mixed candidate", () => {
+test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON keys, and passes real parser-generated mixed candidate", async () => {
   assert.throws(() => parseJsonRejectDuplicateKeys('{"case-a": 1, "case-a": 2}'), /Yinelenen JSON anahtarı/);
 
-  const parsedCandidate = buildMixedCandidateFromParsers();
+  const parsedCandidate = await buildMixedCandidateFromParsers();
   const realEval = evaluateMixedReferenceSuite({ candidateResults: parsedCandidate, selfTest: false });
   assert.equal(realEval.overallDecision, "pass");
   assert.equal(realEval.selfTest, false);
   assert.equal(realEval.negativeControls.rejected, 2);
 
-  // 045: Aynı 6200 tutarıyla PDF sayfa 2 yerine sayfa 1 atfı reddedilir.
+  // 045: Aynı tutarla PDF sayfa 2 yerine sayfa 1 atfı reddedilir.
   const wrongPageCandidate = structuredClone(parsedCandidate);
   wrongPageCandidate["mixed-csv-ocr-revenue-v1"].citations[2].locator = { pdfPage: { page: 1 } };
   const wrongPageEval = evaluateMixedReferenceSuite({ candidateResults: wrongPageCandidate, selfTest: false });
@@ -407,7 +407,7 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
     mkdirSync(join(onlyCsvDir, "mixed-v1"), { recursive: true });
     copyFileSync("fixtures/analysis-reference/mixed-v1/sales-mixed.csv", join(onlyCsvDir, "mixed-v1/sales-mixed.csv"));
     copyFileSync("fixtures/analysis-reference/mixed-v1/edge-zero.csv", join(onlyCsvDir, "mixed-v1/edge-zero.csv"));
-    assert.throws(() => buildMixedCandidateFromParsers(onlyCsvDir), /Eksik karma belge girdisi/);
+    await assert.rejects(() => buildMixedCandidateFromParsers(onlyCsvDir), /Eksik karma belge girdisi/);
 
     // 0040/041-050: 1 baytlık "X" sahte PNG/PDF dosyaları sabit sayı üretmeden reddedilir.
     mkdirSync(join(onlyCsvDir, "ocr-v2/duplicate-a"), { recursive: true });
@@ -417,7 +417,18 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
     writeFileSync(join(onlyCsvDir, "ocr-v2/duplicate-b/monthly-report.png"), "X");
     writeFileSync(join(onlyCsvDir, "ocr-v2/mixed-multipage.pdf"), "X");
     writeFileSync(join(onlyCsvDir, "ocr-v1/selectable-report.pdf"), "X");
-    assert.throws(() => buildMixedCandidateFromParsers(onlyCsvDir), /Geçersiz PNG ikili yapısı/);
+    await assert.rejects(() => buildMixedCandidateFromParsers(onlyCsvDir), /Geçersiz PNG ikili yapısı/);
+
+    // 0040/041-050 (Codex regresyonu): duplicate-a yerine geçerli duplicate-b konunca gerçek OCR 14200 okur ve eski cevap anahtarı reddeder.
+    copyFileSync("fixtures/analysis-reference/ocr-v2/duplicate-b/monthly-report.png", join(onlyCsvDir, "ocr-v2/duplicate-a/monthly-report.png"));
+    copyFileSync("fixtures/analysis-reference/ocr-v2/duplicate-b/monthly-report.png", join(onlyCsvDir, "ocr-v2/duplicate-b/monthly-report.png"));
+    copyFileSync("fixtures/analysis-reference/ocr-v2/mixed-multipage.pdf", join(onlyCsvDir, "ocr-v2/mixed-multipage.pdf"));
+    copyFileSync("fixtures/analysis-reference/ocr-v1/selectable-report.pdf", join(onlyCsvDir, "ocr-v1/selectable-report.pdf"));
+    const swappedPngCandidate = await buildMixedCandidateFromParsers(onlyCsvDir);
+    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudUsd, 14200);
+    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].citations[1].citedValue, 14200);
+    const swappedPngEval = evaluateMixedReferenceSuite({ candidateResults: swappedPngCandidate, selfTest: false });
+    assert.equal(swappedPngEval.overallDecision, "fail");
   } finally {
     rmSync(onlyCsvDir, { recursive: true, force: true });
   }
