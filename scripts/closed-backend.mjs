@@ -26,7 +26,7 @@ export function inspectClosedEnvironment(text, { inviteBeta = false } = {}) {
   const keys = ["INCAGEN_TABULAR_ANALYSIS_ENABLED", "INCAGEN_PYTHON_WORKER_URL"];
   const env = parseEnv(text);
   if (keys.some(key => [...text.matchAll(new RegExp(`^ *${key} *=`, "gm"))].length !== 1)
-    || env[keys[0]] !== String(inviteBeta) || Object.hasOwn(env, "GEMINI_API_KEY")) {
+    || env[keys[0]] !== String(inviteBeta) || Object.hasOwn(env, "GEMINI_API_KEY") || Object.hasOwn(env, "OPENAI_API_KEY")) {
     throw new Error("Kapalı backend ortamı eksik, yinelenmiş veya uygunsuz.");
   }
   let url;
@@ -113,6 +113,7 @@ export function verifyClosedFunctions(records, workerOrigin, { inviteBeta = fals
     if (record?.state !== "ACTIVE" || typeof record.updateTime !== "string"
       || env?.INCAGEN_TABULAR_ANALYSIS_ENABLED !== String(inviteBeta) || env.INCAGEN_PYTHON_WORKER_URL?.replace(/\/$/, "") !== workerOrigin
       || Object.hasOwn(env, "GEMINI_API_KEY") || config.secretEnvironmentVariables?.some(secret => secret.key === "GEMINI_API_KEY")
+      || Object.hasOwn(env, "OPENAI_API_KEY") || config.secretEnvironmentVariables?.some(secret => secret.key === "OPENAI_API_KEY")
       || config.serviceAccountEmail !== callerIdentity) {
       throw new Error(`${name} için beklenen Functions ortamı doğrulanamadı.`);
     }
@@ -172,6 +173,7 @@ export function verifyRollbackFunctions(records, workerOrigin, targetFunctions =
     if (record?.state !== "ACTIVE" || typeof record.updateTime !== "string"
       || (flag !== "true" && flag !== "false") || env.INCAGEN_PYTHON_WORKER_URL?.replace(/\/$/, "") !== workerOrigin
       || Object.hasOwn(env, "GEMINI_API_KEY") || config.secretEnvironmentVariables?.some(secret => secret.key === "GEMINI_API_KEY")
+      || Object.hasOwn(env, "OPENAI_API_KEY") || config.secretEnvironmentVariables?.some(secret => secret.key === "OPENAI_API_KEY")
       || config.serviceAccountEmail !== callerIdentity) {
       throw new Error(`${name} için geri kapatma ön koşulu doğrulanamadı.`);
     }
@@ -209,6 +211,7 @@ export function summarizeRollbackStatus(records, workerOrigin, expectedCommit, u
     const validIdentity = record?.state === "ACTIVE" && typeof record.updateTime === "string"
       && env?.INCAGEN_PYTHON_WORKER_URL?.replace(/\/$/, "") === workerOrigin
       && !Object.hasOwn(env, "GEMINI_API_KEY") && !config?.secretEnvironmentVariables?.some(secret => secret.key === "GEMINI_API_KEY")
+      && !Object.hasOwn(env, "OPENAI_API_KEY") && !config?.secretEnvironmentVariables?.some(secret => secret.key === "OPENAI_API_KEY")
       && config?.serviceAccountEmail === callerIdentity;
     const entry = { name, revision, releaseCommit, analysisEnabled };
     if (validIdentity && analysisEnabled === expectedEnabled && releaseCommit === expectedCommit) {
@@ -273,7 +276,7 @@ export async function closedBackendPlan(args, root = process.cwd(), deps = {}) {
   const sharedPath = join(functionsDir, ".env");
   if ((deps.hasSharedEnv ?? existsSync)(sharedPath)) {
     const shared = parseEnv(readEnv(sharedPath));
-    if (["GEMINI_API_KEY", "INCAGEN_TABULAR_ANALYSIS_ENABLED", "INCAGEN_PYTHON_WORKER_URL"].some(key => Object.hasOwn(shared, key))) {
+    if (["GEMINI_API_KEY", "OPENAI_API_KEY", "INCAGEN_NARRATIVE_PROVIDER", "INCAGEN_TABULAR_ANALYSIS_ENABLED", "INCAGEN_PYTHON_WORKER_URL"].some(key => Object.hasOwn(shared, key))) {
       throw new Error("Ortak Functions ortamı üretim kontrolünü gölgeliyor.");
     }
   }

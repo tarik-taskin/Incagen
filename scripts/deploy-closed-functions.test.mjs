@@ -538,6 +538,28 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   assert.equal(deployed.diagnosticUnchanged, true);
   assert.deepEqual(capturedDeploy.targets, inviteBetaFunctions);
   assert.match(capturedDeploy.targetEnvContent, /^INCAGEN_TABULAR_ANALYSIS_ENABLED=true\n/m);
+  assert.match(capturedDeploy.targetEnvContent, /^INCAGEN_NARRATIVE_PROVIDER=openai\n/m);
+
+  // Anlık geri dönüş: INCAGEN_NARRATIVE_PROVIDER=gemini ile tek değişkenle Gemini'ye dönülür; geçersiz değer reddedilir.
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  await deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1", INCAGEN_NARRATIVE_PROVIDER: "gemini" },
+    prepareAndDeploy: async info => {
+      deployCalls += 1;
+      capturedDeploy = info;
+      currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: headSha })));
+    },
+  });
+  assert.equal(deployCalls, 2);
+  assert.match(capturedDeploy.targetEnvContent, /^INCAGEN_NARRATIVE_PROVIDER=gemini\n/m);
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1", INCAGEN_NARRATIVE_PROVIDER: "invalid" },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /INCAGEN_NARRATIVE_PROVIDER/);
+  assert.equal(deployCalls, 2);
 
   // 037: Kısmi başarısızlıkta succeeded, mismatched ve untouched sınıfları ile rollbackCommand döner.
   let partialErr;

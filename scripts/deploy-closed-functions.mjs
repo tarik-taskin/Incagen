@@ -321,7 +321,7 @@ function assertCleanSharedEnv(root, deps, readEnv) {
   const sharedPath = join(root, "functions", ".env");
   if ((deps.hasSharedEnv ?? existsSync)(sharedPath)) {
     const shared = parseEnv(readEnv(sharedPath));
-    if (["GEMINI_API_KEY", "INCAGEN_TABULAR_ANALYSIS_ENABLED", "INCAGEN_PYTHON_WORKER_URL", "INCAGEN_BACKEND_RELEASE_SHA"].some(key => Object.hasOwn(shared, key))) {
+    if (["GEMINI_API_KEY", "OPENAI_API_KEY", "INCAGEN_NARRATIVE_PROVIDER", "INCAGEN_TABULAR_ANALYSIS_ENABLED", "INCAGEN_PYTHON_WORKER_URL", "INCAGEN_BACKEND_RELEASE_SHA"].some(key => Object.hasOwn(shared, key))) {
       throw new Error("Ortak Functions ortamı üretim kontrolünü gölgeliyor.");
     }
   }
@@ -804,8 +804,13 @@ export async function deployClosedFunctions(args, deps = {}) {
 
     const targets = inviteBetaFunctions;
     assert.deepEqual(targets, ["createAnalysis", "prepareAnalysis", "startAnalysis", "getAnalysisTables", "getAnalysisResult"]);
+    const rawProvider = env.INCAGEN_NARRATIVE_PROVIDER?.trim();
+    if (rawProvider && rawProvider !== "openai" && rawProvider !== "gemini") {
+      throw new Error("Geçersiz INCAGEN_NARRATIVE_PROVIDER değeri (openai veya gemini olmalıdır).");
+    }
+    const narrativeProvider = rawProvider === "gemini" ? "gemini" : "openai";
     const only = targets.map(name => `functions:${name}`).join(",");
-    const targetEnvContent = `INCAGEN_TABULAR_ANALYSIS_ENABLED=true\nINCAGEN_PYTHON_WORKER_URL=${plan.workerOrigin}\nINCAGEN_BACKEND_RELEASE_SHA=${plan.commit}\n`;
+    const targetEnvContent = `INCAGEN_TABULAR_ANALYSIS_ENABLED=true\nINCAGEN_PYTHON_WORKER_URL=${plan.workerOrigin}\nINCAGEN_BACKEND_RELEASE_SHA=${plan.commit}\nINCAGEN_NARRATIVE_PROVIDER=${narrativeProvider}\n`;
 
     let deployError;
     try {
