@@ -93,4 +93,26 @@ describe("auditPreparedTable (0039/061-070)", () => {
     expect(res.scannedRows).toBe(5);
     expect(res.unscannedRows).toBe(7);
   });
+
+  it("keeps full server countsByCode across all scanned rows even when issue list is truncated", () => {
+    const rows = Array.from({ length: 65 }, (_, idx) => [`G${idx % 3}`, "not-a-number"]);
+    const res = auditPreparedTable(
+      sampleDoc(rows),
+      {
+        sourceId: "file-0",
+        sheet: null,
+        valueColumn: 1,
+        groupColumn: 0,
+        aggregation: "sum",
+        numberFormat: "plain",
+        unit: "number",
+      },
+      "prep-attempt-3",
+    );
+    expect(res.scannedRows).toBe(65);
+    expect(res.invalidMeasureCount).toBe(65);
+    expect(res.countsByCode?.["invalid-measure"]).toBe(65);
+    expect(res.issues.length).toBeLessThan(65);
+    expect(res.truncatedIssues).toBe(65 - res.issues.length);
+  });
 });

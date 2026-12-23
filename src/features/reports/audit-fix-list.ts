@@ -11,9 +11,11 @@ export interface AuditFixGroup {
 }
 
 export interface AuditFixDiff {
+  mode: "keyed" | "count-only";
   resolvedCount: number;
   openCount: number;
   newCount: number;
+  deltaTotal: number;
 }
 
 // Tam tablo denetimindeki hataları türlerine göre gruplar; kişisel hücre metni tutmaz.
@@ -48,8 +50,21 @@ export function createAuditFixListCsv(issues: readonly AuditFixIssue[]): string 
   return [header, ...lines].join("\n");
 }
 
-// İki dosya sürümünün hata anahtarlarını (sayfa + satır + tür) karşılaştırarak çözülen, açık ve yeni hataları ayırır.
-export function diffAuditFixLists(previous: readonly AuditFixIssue[], next: readonly AuditFixIssue[]): AuditFixDiff {
+// 113-116: Kararlı satır kimliği yoksa (sıra değişebilir) yalnız toplam adet farkını döner; sahte çözülme göstermez.
+export function diffAuditFixLists(
+  previous: readonly AuditFixIssue[],
+  next: readonly AuditFixIssue[],
+  options: { hasStableRowIds?: boolean } = { hasStableRowIds: true },
+): AuditFixDiff {
+  if (options.hasStableRowIds === false) {
+    return {
+      mode: "count-only",
+      resolvedCount: 0,
+      openCount: next.length,
+      newCount: 0,
+      deltaTotal: next.length - previous.length,
+    };
+  }
   const key = (item: AuditFixIssue) => `${item.sheet ?? ""}::${item.row}::${item.code}`;
   const prevSet = new Set(previous.map(key));
   const nextSet = new Set(next.map(key));
@@ -63,5 +78,5 @@ export function diffAuditFixLists(previous: readonly AuditFixIssue[], next: read
   for (const k of prevSet) {
     if (!nextSet.has(k)) resolvedCount += 1;
   }
-  return { resolvedCount, openCount, newCount };
+  return { mode: "keyed", resolvedCount, openCount, newCount, deltaTotal: nextSet.size - prevSet.size };
 }

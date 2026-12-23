@@ -1461,5 +1461,10 @@
   "Tablo toplamı": "Tablo toplamı",
   "Para birimi": "Para birimi",
   "OCR güveni": "OCR güveni",
-  "Mutabakat tutanağını indir": "Mutabakat tutanağını indir"
+  "Mutabakat tutanağını indir": "Mutabakat tutanağını indir",
+  "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.": "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.",
+  "Önceki denetime göre toplam sorun farkı: {0}": "Önceki denetime göre toplam sorun farkı: {0}",
+  "İki grup eşit değerdedir:": "İki grup eşit değerdedir:",
+  "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Alt değer negatif olduğu için yüzde oranı gösterilmez.",
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez."
 }

@@ -265,13 +265,19 @@ export function verifyLocalSummaryProvenance(
         errors.push(`Geçersiz OCR kutu koordinatı: ${ref.sourceId}/${ref.chunkId}`);
         continue;
       }
-      // 081 & 082: OCR bölgeleri sağlandığında kutu, cümle metnini taşıyan gerçek bir bölgeyle kesişmelidir.
-      const chunkRegions = ref.bbox ? regionsByChunk?.get(ref.chunkId) : undefined;
-      if (ref.bbox && chunkRegions?.length) {
+      // 171-173: Belge ve parça anahtarlı (sourceId::chunkId) gerçek OCR bölgesi doğrulaması; bölgesi olmayan kutu reddedilir.
+      const chunkRegions = ref.bbox
+        ? (regionsByChunk?.get(`${ref.sourceId}::${ref.chunkId}`) ?? regionsByChunk?.get(ref.chunkId))
+        : undefined;
+      if (ref.bbox && regionsByChunk) {
+        if (!chunkRegions?.length) {
+          errors.push(`OCR bölgesi bulunamadı: ${ref.sourceId}/${ref.chunkId}`);
+          continue;
+        }
         const needle = normalizeLocalText(sentence.text);
         const matchesRegion = chunkRegions.some(region =>
           bboxesIntersect(ref.bbox!, region.bbox)
-          && normalizeLocalText(region.text).includes(needle),
+          && (normalizeLocalText(region.text).includes(needle) || needle.includes(normalizeLocalText(region.text))),
         );
         if (!matchesRegion) {
           errors.push(`OCR kutusu metin bölgesiyle eşleşmiyor: ${ref.sourceId}/${ref.chunkId}`);
@@ -438,7 +444,7 @@ export function buildLocalGroundedSummaryFromEntries({
     sources: item.sources,
   }));
   const conflicts = detectConflicts(budgeted.selectedDocuments);
-  const provenance = verifyLocalSummaryProvenance(summary, budgeted.selectedDocuments);
+  const provenance = verifyLocalSummaryProvenance(summary, budgeted.selectedDocuments, regionsByChunkKey.size > 0 ? regionsByChunkKey : undefined);
   const extractedTexts = budgeted.selectedDocuments.flatMap(doc => doc.chunks.map(chunk => ({
     sourceId: doc.sourceId,
     fileName: doc.fileName,

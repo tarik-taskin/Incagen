@@ -1461,5 +1461,10 @@
   "Tablo toplamı": "Tabellensumme",
   "Para birimi": "Währung",
   "OCR güveni": "OCR-Vertrauen",
-  "Mutabakat tutanağını indir": "Abgleichbericht herunterladen"
+  "Mutabakat tutanağını indir": "Abgleichbericht herunterladen",
+  "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.": "Die Detailiste ist auf die ersten {0} Probleme begrenzt; {1} weitere wurden ausgeblendet. Die Summen oben umfassen alle gescannten Zeilen.",
+  "Önceki denetime göre toplam sorun farkı: {0}": "Differenz der Problemzahl zur vorherigen Prüfung: {0}",
+  "İki grup eşit değerdedir:": "Beide Gruppen haben gleiche Werte:",
+  "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Prozentuale Änderung wird ausgeblendet, da der kleinere Wert negativ ist.",
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Entwurfsvorschau: manuell eingegebene Beträge sind keine bestätigten Ergebnisse; OCR-Vertrauen kann nicht manuell erhöht werden."
 }

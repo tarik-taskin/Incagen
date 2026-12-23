@@ -840,7 +840,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
           ? activeFullAudit.issues.map(item => ({ code: item.code, row: item.row, sheet: item.sheet }))
           : [];
         const fixGroups = activeFullAudit ? groupAuditFixIssues(fixIssues, auditBlankOnly) : [];
-        const fixDiff = activeFullAudit && prevAuditIssues ? diffAuditFixLists(prevAuditIssues, fixIssues) : null;
+        const fixDiff = activeFullAudit && prevAuditIssues ? diffAuditFixLists(prevAuditIssues, fixIssues, { hasStableRowIds: false }) : null;
         return (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -882,9 +882,16 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                   {` · ${t("Benzersiz grup: {0}", activeFullAudit.uniqueGroupCount)}`}
                   {activeFullAudit.firstErrorRow !== null ? ` · ${t("İlk hata satırı: {0}", activeFullAudit.firstErrorRow)}` : ""}
                 </p>
+                {activeFullAudit.truncatedIssues > 0 && (
+                  <p className="mt-1 text-amber-800 dark:text-amber-200">
+                    {t("Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.", activeFullAudit.issues.length, activeFullAudit.truncatedIssues)}
+                  </p>
+                )}
                 {fixDiff && (
                   <p className="mt-1 text-emerald-800 dark:text-emerald-300">
-                    {t("Önceki denetime göre: {0} çözüldü, {1} açık, {2} yeni.", fixDiff.resolvedCount, fixDiff.openCount, fixDiff.newCount)}
+                    {fixDiff.mode === "count-only"
+                      ? t("Önceki denetime göre toplam sorun farkı: {0}", fixDiff.deltaTotal > 0 ? `+${fixDiff.deltaTotal}` : fixDiff.deltaTotal)
+                      : t("Önceki denetime göre: {0} çözüldü, {1} açık, {2} yeni.", fixDiff.resolvedCount, fixDiff.openCount, fixDiff.newCount)}
                   </p>
                 )}
                 {activeFullAudit.issues.filter(item => item.code === "ambiguous-format" && item.interpretations).slice(0, 3).map((item, idx) => (
@@ -892,7 +899,11 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                     {t("Satır {0}: iki farklı biçimde okunabilir ({1} / {2}).", item.row, item.interpretations!.tr, item.interpretations!.en)}
                   </p>
                 ))}
-                {fixIssues.length > 0 && (
+                {fixIssues.length > 0 && (() => {
+                  const csvIssues = auditBlankOnly
+                    ? fixIssues.filter(item => item.code === "blank-measure" || item.code === "measure" || item.code === "empty")
+                    : fixIssues;
+                  return (
                   <div className="mt-2 border-t border-border/60 pt-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px]">
@@ -904,15 +915,17 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                         variant="outline"
                         size="sm"
                         className="h-7 text-[11px]"
-                        onClick={() => downloadBlob(new Blob([createAuditFixListCsv(fixIssues)], { type: "text/csv;charset=utf-8" }), "incagen-audit-fix-list.csv")}
+                        onClick={() => downloadBlob(new Blob([createAuditFixListCsv(csvIssues)], { type: "text/csv;charset=utf-8" }), "incagen-audit-fix-list.csv")}
                       >
                         {t("Düzeltme listesini indir (.csv)")}
                       </Button>
                     </div>
                     <ul className="mt-2 space-y-1 text-[11px]">
-                      {fixGroups.map(group => (
+                      {fixGroups.map(group => {
+                        const serverCount = activeFullAudit.countsByCode?.[group.code as keyof typeof activeFullAudit.countsByCode] ?? group.count;
+                        return (
                         <li key={group.code} className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-foreground">{group.code} ({group.count})</span>
+                          <span className="font-medium text-foreground">{group.code} ({serverCount})</span>
                           <span className="text-muted-foreground">{t("Örnek satırlar:")} {group.sampleRows.join(", ")}</span>
                           {group.code === "blank-group" && (
                             <button
@@ -924,10 +937,12 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
                             </button>
                           )}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             )}
           </div>

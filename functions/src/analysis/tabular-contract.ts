@@ -80,6 +80,8 @@ export interface FullTableAuditResult {
   uniqueGroupCount: number;
   ambiguousFormatCount: number;
   firstErrorRow: number | null;
+  /** 102: 50 örnek sorun kırpılsa bile tüm taranan satırlardaki gerçek hata türü sayıları. */
+  countsByCode?: Record<FullTableAuditIssueCode, number>;
   issues: FullTableAuditIssue[];
   truncatedIssues: number;
 }

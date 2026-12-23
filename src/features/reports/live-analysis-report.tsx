@@ -328,7 +328,11 @@ export default function LiveAnalysisReport({
           </div>
           {groupCompareResult && (
             <div role="status" data-testid="group-compare-result" className="mt-3 rounded-xl border border-border/70 bg-muted/35 p-3">
-              {groupCompareResult.status === "comparable" || groupCompareResult.status === "zero-base" ? (
+              {groupCompareResult.status === "equal" ? (
+                <p className="font-medium text-foreground">
+                  {t("İki grup eşit değerdedir:")} {groupCompareResult.higher!.label} = {groupCompareResult.lower!.label} ({numberFormatter.format(groupCompareResult.higher!.value)} {groupCompareResult.unit})
+                </p>
+              ) : groupCompareResult.status === "comparable" || groupCompareResult.status === "zero-base" || groupCompareResult.status === "negative-base" ? (
                 <div className="space-y-1.5">
                   <p className="font-medium text-foreground">
                     {groupCompareResult.higher!.label} ({numberFormatter.format(groupCompareResult.higher!.value)}) − {groupCompareResult.lower!.label} ({numberFormatter.format(groupCompareResult.lower!.value)}) = <strong>{numberFormatter.format(groupCompareResult.delta!)} {groupCompareResult.unit}</strong>
@@ -336,6 +340,9 @@ export default function LiveAnalysisReport({
                   </p>
                   {groupCompareResult.status === "zero-base" && (
                     <p className="text-muted-foreground">{t("Alt değer sıfır olduğu için yüzde oranı gösterilmez.")}</p>
+                  )}
+                  {groupCompareResult.status === "negative-base" && (
+                    <p className="text-muted-foreground">{t("Alt değer negatif olduğu için yüzde oranı gösterilmez.")}</p>
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {[groupCompareResult.higher!, groupCompareResult.lower!].map(item => (

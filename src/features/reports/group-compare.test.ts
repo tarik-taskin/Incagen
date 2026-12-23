@@ -28,4 +28,16 @@ describe("compareReportGroups", () => {
     expect(zero.delta).toBe(100);
     expect(zero.percentDiff).toBeNull();
   });
+
+  it("reports equal ties without declaring a winner and hides percent for negative bases", () => {
+    const tie = compareReportGroups(metric("web", 100), metric("store", 100));
+    expect(tie.status).toBe("equal");
+    expect(tie.delta).toBe(0);
+    expect(tie.percentDiff).toBe(0);
+
+    const neg = compareReportGroups(metric("web", 50), metric("store", -25));
+    expect(neg.status).toBe("negative-base");
+    expect(neg.delta).toBe(75);
+    expect(neg.percentDiff).toBeNull();
+  });
 });

@@ -1461,5 +1461,10 @@
   "Tablo toplamı": "إجمالي الجدول",
   "Para birimi": "العملة",
   "OCR güveni": "ثقة OCR",
-  "Mutabakat tutanağını indir": "تنزيل تقرير المطابقة"
+  "Mutabakat tutanağını indir": "تنزيل تقرير المطابقة",
+  "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.": "تقتصر القائمة التفصيلية على أول {0} مشكلة؛ وتم إخفاء {1} مشكلة إضافية. الإجماليات أعلاه تشمل جميع الصفوف المفحوصة.",
+  "Önceki denetime göre toplam sorun farkı: {0}": "فرق إجمالي المشكلات مقارنة بالفحص السابق: {0}",
+  "İki grup eşit değerdedir:": "المجموعتان لهما نفس القيمة:",
+  "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "تُخفى النسبة المئوية لأن القيمة الأدنى سالبة.",
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "معاينة مسودة: المبالغ المدخلة يدوياً ليست نتائج محققة؛ لا يمكن رفع ثقة OCR يدوياً."
 }

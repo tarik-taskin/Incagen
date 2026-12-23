@@ -456,6 +456,14 @@ export function auditPreparedTable(
     uniqueGroupCount: groups.size,
     ambiguousFormatCount,
     firstErrorRow,
+    countsByCode: {
+      "blank-measure": blankMeasureCount,
+      "invalid-measure": invalidMeasureCount,
+      "format-mismatch": formatMismatchCount,
+      "precision-error": precisionErrorCount,
+      "blank-group": blankGroupCount,
+      "ambiguous-format": ambiguousFormatCount,
+    },
     issues,
     truncatedIssues,
   };

@@ -1461,5 +1461,10 @@
   "Tablo toplamı": "Table total",
   "Para birimi": "Currency",
   "OCR güveni": "OCR confidence",
-  "Mutabakat tutanağını indir": "Download reconciliation report"
+  "Mutabakat tutanağını indir": "Download reconciliation report",
+  "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.": "Detailed list is limited to the first {0} issues; {1} additional issues are omitted. Totals above cover all scanned rows.",
+  "Önceki denetime göre toplam sorun farkı: {0}": "Total issue count delta from previous check: {0}",
+  "İki grup eşit değerdedir:": "Both groups have equal values:",
+  "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "Percentage change is hidden because the lower value is negative.",
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Draft preview: manually entered amounts are not verified engine results; OCR confidence cannot be overridden manually."
 }

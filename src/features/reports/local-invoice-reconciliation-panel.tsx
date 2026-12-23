@@ -20,7 +20,6 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
   const [unit, setUnit] = useState("");
   const [period, setPeriod] = useState("");
   const [numberFormat, setNumberFormat] = useState<ComparisonNumberFormat>("tr");
-  const [confidence, setConfidence] = useState("1");
 
   const docSource = docSources.find(s => s.id === docSourceId) ?? null;
   const tableSource = tableSources.find(s => s.id === tableSourceId) ?? null;
@@ -40,7 +39,8 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
         numberFormat,
         unit: unit.trim() || null,
         period: period.trim() || null,
-        confidence: Number(confidence),
+        // 183: Elle güven geçersiz kılması kaldırıldı; görsel kaynaklar doğrulanmamış sayılır.
+        confidence: /\.(png|jpg|jpeg)$/i.test(docSource.name) ? 0 : 1,
         citation: {
           sourceId: docSource.id,
           fileName: docSource.name,
@@ -58,7 +58,7 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
         totalScaled,
         unit: unit.trim() || null,
         period: period.trim() || null,
-        physicalRows: [2],
+        physicalRows: [],
       },
       analysis.artifactAttempt,
       sourceShaMap,
@@ -127,10 +127,9 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
           </div>
         </label>
       </div>
-      <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-muted-foreground">
-        <span>{t("OCR güveni")}:</span>
-        <input type="number" min="0" max="1" step="0.05" value={confidence} onChange={e => setConfidence(e.target.value)} className="h-7 w-20 rounded border border-border bg-background px-2 text-xs" />
-      </label>
+      <p className="mt-2 text-[11px] text-amber-800 dark:text-amber-200">
+        {t("Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.")}
+      </p>
       {result && (
         <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
           <div className="flex items-start gap-2">

@@ -23,7 +23,32 @@ describe("audit-fix-list", () => {
       ["precision", 1],
     ]);
     expect(groupAuditFixIssues(previous, true).map(g => [g.code, g.count])).toEqual([["measure", 2]]);
-    expect(diffAuditFixLists(previous, next)).toEqual({ resolvedCount: 4, openCount: 2, newCount: 0 });
+    expect(diffAuditFixLists(previous, next)).toEqual({
+      mode: "keyed",
+      resolvedCount: 4,
+      openCount: 2,
+      newCount: 0,
+      deltaTotal: -4,
+    });
     expect(createAuditFixListCsv(next)).toBe('sheet,row,code\n"Ocak",3,"format"\n"Ocak",7,"precision"');
+  });
+
+  it("uses count-only diff without false resolved/new counts when row ids are not stable", () => {
+    const previous = [
+      { sheet: "Ocak", row: 2, code: "format" },
+      { sheet: "Ocak", row: 5, code: "measure" },
+    ];
+    const nextReordered = [
+      { sheet: "Ocak", row: 3, code: "format" },
+      { sheet: "Ocak", row: 6, code: "measure" },
+    ];
+    expect(diffAuditFixLists(previous, nextReordered, { hasStableRowIds: false })).toEqual({
+      mode: "count-only",
+      resolvedCount: 0,
+      openCount: 2,
+      newCount: 0,
+      deltaTotal: 0,
+    });
+    expect(diffAuditFixLists(previous, [nextReordered[0]], { hasStableRowIds: false }).deltaTotal).toBe(-1);
   });
 });

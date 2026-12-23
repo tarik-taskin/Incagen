@@ -282,6 +282,13 @@ describe("emulator-only local grounded summary", () => {
     // 074: Sayfa dışına taşan bbox reddedilir.
     const badBbox = { ...baseCitation, bbox: { x: 0.8, y: 0.1, width: 0.5, height: 0.1 } };
     expect(verifyLocalSummaryProvenance([{ ...badBbox, text: "Bulut Geliri: 11.500 USD", sources: [badBbox] }], [doc]).valid).toBe(false);
+
+    // 0040/171-173: Bölge haritası verildiyse eşleşen bölgesi olmayan bbox reddedilir.
+    const validBbox = { ...baseCitation, bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.08 } };
+    const emptyRegions = new Map([["file-0::file-0:page-1:text:0001", []]]);
+    expect(verifyLocalSummaryProvenance([{ ...validBbox, text: "Bulut Geliri: 11.500 USD", sources: [validBbox] }], [doc], emptyRegions).valid).toBe(false);
+    const matchingRegions = new Map([["file-0::file-0:page-1:text:0001", [{ text: "Bulut Geliri: 11.500 USD", confidence: 0.99, bbox: validBbox.bbox }]]]);
+    expect(verifyLocalSummaryProvenance([{ ...validBbox, text: "Bulut Geliri: 11.500 USD", sources: [validBbox] }], [doc], matchingRegions).valid).toBe(true);
   });
 
   it("078-079, 088: maps physical CSV lines across blank lines/BOM/quoted newlines and rotates OCR bboxes back to 0°", () => {

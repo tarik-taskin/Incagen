@@ -1461,5 +1461,10 @@
   "Tablo toplamı": "Total de tabla",
   "Para birimi": "Moneda",
   "OCR güveni": "Confianza OCR",
-  "Mutabakat tutanağını indir": "Descargar informe de conciliación"
+  "Mutabakat tutanağını indir": "Descargar informe de conciliación",
+  "Ayrıntılı liste ilk {0} sorunla sınırlıdır; {1} ek sorun gizlendi. Üstteki toplamlar tüm taranan satırları kapsar.": "La lista detallada se limita a los primeros {0} problemas; {1} adicionales se omitieron. Los totales superiores cubren todas las filas revisadas.",
+  "Önceki denetime göre toplam sorun farkı: {0}": "Diferencia total de problemas respecto a la revisión anterior: {0}",
+  "İki grup eşit değerdedir:": "Ambos grupos tienen valores iguales:",
+  "Alt değer negatif olduğu için yüzde oranı gösterilmez.": "El porcentaje se oculta porque el valor inferior es negativo.",
+  "Taslak önizleme: elle girilen tutarlar doğrulanmış motor sonucu değildir; OCR güveni elle yükseltilemez.": "Vista previa de borrador: los importes manuales no son resultados verificados; la confianza OCR no puede cambiarse manualmente."
 }
