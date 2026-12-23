@@ -7,6 +7,17 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
+
+- [~] Sahip: Furkan — **Dalga 1 · Kritik denetim düzeltmeleri (`0040/027–028, 031–040, 091–098, 121–170, 171–200`, `0041/081, 083, 095–096`).**
+  - Gerçek `--invite-beta` dağıtım yolunda `resolveManifestRawFetcher` ile ham bayt manifest çifti doğrulaması zorunlu kılındı (`scripts/deploy-closed-functions.mjs`, `fetchDeployRecord` desteği, `deployCalls === 0` testleri).
+  - `scripts/summarize-usage-acceptance.mjs` içinde `cachedInputTokens` ve `cachedInputPer1MTokens` ayrıştırıldı; eksik önbellek tarifesi `hesaplanamadı` döner, `cachedInputTokens > promptTokens` reddedilir.
+  - `numeric-format-inspector.ts` hatalı binlik gruplarını (`"12\u00A034"`, `"(1,2,3.45)"`) reddeder; `date-auditor.ts` sınır dışı seri numaralarını (`1e12`, `-1`) `RangeError` yerine güvenli reddeder.
+  - Dört `computeFileSha256` çağrısına (`workspace-provider.tsx` x2, `resume-upload-section.tsx`, `analysis-page.tsx`) iptal/hesap/unmount `AbortSignal` bağlandı.
+  - `local-invoice-reconciliation-panel.tsx` belge ve tablo dönemlerini ayırdı (`documentPeriod`, `tablePeriod`); Ekim/Kasım aynı tutar (`11,500 USD`) `period-mismatch` regresyonu eklendi.
+  - `tabular-analysis-panel.tsx` yeniden kullanım onay kartında somut `eski → yeni` kapsam farklarını (sayfa, ölçüm, grup, birim, sayı biçimi) gösterir.
+- [ ] Sahip: Furkan — **Kalan `TASK-0042` işleri.** `0040/041–050` gerçek PDF/PNG aday çıktısı, `0041/001–100` ekran bağlantıları, `0041/101–500` ve `0042/001–500` (.incagen-local/task-0042/ledger.json — 1660 tekil satır).
+
 ### 2026-12-23 — Furkan / Antigravity: TASK-0041, eski açıkların kapatılması ve 500 ek iş
 
 - [~] Sahip: Furkan — **Eski açıklar (`0040/003–240`, `0038` & `0039` denetim bulguları).** `.incagen-local/task-0041/ledger.json` 1160 ayrı anahtarla güncellendi (`verified: 66`, `defect: 2`). Kontrollü ters sıralı saklama yarışı, tek sürümlü kaynak okuyucu (`resolveAnalysisSourcePath`), resmî OpenAI Responses API `output[]` ayrıştırma ve `tabular-jobs.ts` sağlayıcı seçimi, ortak baskı/CSV kapsamı, sunucu toplamı audit farkı (`501→51 = -450`), ikili PNG/PDF + `SOURCE_HASH_MISMATCH` kontrolü, ham bayt manifest kapısı, gerçek kanıtlı yerel fatura mutabakatı (`403c9b3`), `diffScopeForReuse` onay kartı ve `normalizeOcrPageRegions` (`ea802de`) doğrulandı.

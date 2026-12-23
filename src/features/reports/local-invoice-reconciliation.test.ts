@@ -105,4 +105,23 @@ describe("reconcileInvoiceWithTable (emulator-only)", () => {
     expect(rec.difference).toBe(0.01);
     expect(rec.tablePhysicalRows).toEqual([2, 4]);
   });
+
+  it("0040/171-200: blocks exact match when October invoice (2026-10) and November table (2026-11) share the same 11,500 USD amount", () => {
+    const octClaim: InvoiceDocumentClaim = {
+      ...baseClaim,
+      rawAmount: "11,500.00",
+      numberFormat: "en",
+      unit: "USD",
+      period: "2026-10",
+    };
+    const novTable: InvoiceTableTotal = {
+      ...baseTable,
+      totalScaled: 11_500_000_000n,
+      unit: "USD",
+      period: "2026-11",
+    };
+    const result = reconcileInvoiceWithTable(octClaim, novTable, "prep-1");
+    expect(result.status).toBe("period-mismatch");
+    expect(result.status).not.toBe("exact-match");
+  });
 });

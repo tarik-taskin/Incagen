@@ -759,16 +759,42 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
     </div>}
     {tables === null ? <div className="mt-5 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">{error ? <Button variant="outline" onClick={reload}>{t("Tabloları yeniden yükle")}</Button> : <span role="status" className="inline-flex items-center gap-3"><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />{t("Tablolar kontrol ediliyor…")}</span>}</div> : tables.length === 0 ? <p className="mt-5 text-sm leading-6 text-muted-foreground">{t("Bu ilk analiz sürümü CSV ve XLSX tablolarını kullanır. Diğer belgelerinizin hazırlık özetini aşağıda inceleyebilirsiniz.")}</p> : <>
       {selected && workspace?.reusedScopeHint && (() => {
-        const reuseDiff = diffScopeForReuse(workspace.reusedScopeHint, selected);
+        const hint = workspace.reusedScopeHint;
+        const reuseDiff = diffScopeForReuse(hint, selected);
+        const suggestedMeasure = reuseDiff.suggestedSelection.valueColumn !== null
+          ? selected.columns[reuseDiff.suggestedSelection.valueColumn] ?? "—"
+          : "—";
+        const suggestedGroup = reuseDiff.suggestedSelection.groupColumn !== null
+          ? selected.columns[reuseDiff.suggestedSelection.groupColumn] ?? "—"
+          : "—";
+        const diffRows: Array<[string, string, string]> = [
+          ["CSV / XLSX", hint.sheet ?? "CSV", reuseDiff.suggestedSelection.sheet ?? "CSV"],
+          ["Ölçüm", hint.measureName ?? "—", suggestedMeasure],
+          ["Grup", hint.groupName ?? "—", suggestedGroup],
+          ["Birim", hint.unit ?? "—", reuseDiff.suggestedSelection.unit ?? "—"],
+          ["Sayı biçimi", hint.numberFormat, reuseDiff.suggestedSelection.numberFormat],
+        ];
         return (
           <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] p-4 text-xs dark:border-secondary/30 dark:bg-secondary/[0.05]">
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-1.5">
               <p className="font-semibold text-foreground">{t("Önceki analiz kapsamı hazır")}</p>
-              <p className="mt-0.5 text-muted-foreground">
+              <p className="text-muted-foreground">
                 {reuseDiff.requiresConfirmation
                   ? t("Yeni tablonun sayfa veya sütun yapısı farklı olabilir; uygulamadan önce seçimleri kontrol edin.")
                   : t("Önceki hesaplama yöntemi, sayı biçimi ve birim uygulanabilir. İşlem kendiliğinden başlamaz.")}
               </p>
+              <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                {diffRows.map(([label, prevVal, nextVal]) => (
+                  <div key={label} className="flex items-center gap-1">
+                    <dt className="font-medium text-foreground">{label}:</dt>
+                    <dd dir="auto">
+                      <span>{prevVal}</span>
+                      <span aria-hidden="true"> → </span>
+                      <span className={prevVal !== nextVal ? "font-semibold text-primary dark:text-secondary" : ""}>{nextVal}</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button

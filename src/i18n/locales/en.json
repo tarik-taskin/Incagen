@@ -1478,5 +1478,7 @@
   "Mutabakat için önce yerel kaynaklı özeti oluşturun.": "Generate the local grounded summary before reconciling.",
   "Belge kanıtı": "Document evidence",
   "Ölçüm sütunu": "Measure column",
-  "Kaynak satırlar": "Source rows"
+  "Kaynak satırlar": "Source rows",
+  "Belge dönemi": "Document period",
+  "Tablo dönemi": "Table period"
 }

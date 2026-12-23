@@ -29,7 +29,8 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
   const [tableIndex, setTableIndex] = useState(0);
   const [valueColumn, setValueColumn] = useState(0);
   const [tableUnit, setTableUnit] = useState("");
-  const [period, setPeriod] = useState("");
+  const [documentPeriod, setDocumentPeriod] = useState("");
+  const [tablePeriod, setTablePeriod] = useState("");
   const [numberFormat, setNumberFormat] = useState<ComparisonNumberFormat>("tr");
   const loading = hasDoc && hasTable && loadedKey !== reqKey;
 
@@ -85,7 +86,7 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
       preparationAttempt: summaryArtifact?.preparationAttempt,
       numberFormat,
       regionConfidence: activeRegionConfidence,
-      period: period.trim() || null,
+      period: documentPeriod.trim() || null,
     });
     const tableSum = sumComparisonTableColumn(activeTable, valueColumn, numberFormat);
     const sourceShaMap = new Map(sources.map(s => [s.id, s.sha256]));
@@ -99,14 +100,14 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
             preparationAttempt: analysis.artifactAttempt,
             totalScaled: tableSum.totalScaled,
             unit: tableUnit.trim().toUpperCase() || null,
-            period: period.trim() || null,
+            period: tablePeriod.trim() || null,
             physicalRows: tableSum.physicalRows,
           }
         : null,
       analysis.artifactAttempt,
       sourceShaMap,
     );
-  }, [activeClaim, activeRegionConfidence, activeTable, analysis.artifactAttempt, numberFormat, period, sources, summaryArtifact?.preparationAttempt, tableUnit, valueColumn]);
+  }, [activeClaim, activeRegionConfidence, activeTable, analysis.artifactAttempt, documentPeriod, numberFormat, sources, summaryArtifact?.preparationAttempt, tablePeriod, tableUnit, valueColumn]);
 
   if (!hasDoc || !hasTable) return null;
 
@@ -179,11 +180,16 @@ export function LocalInvoiceReconciliationPanel({ analysis }: { analysis: Analys
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-muted-foreground">{t("Para birimi")} / {t("Dönem")}</span>
-            <div className="flex gap-1.5">
-              <input value={tableUnit} onChange={e => setTableUnit(e.target.value)} placeholder="TRY" className="h-9 w-1/2 rounded-xl border border-border bg-background px-2 text-xs" />
-              <input value={period} onChange={e => setPeriod(e.target.value)} placeholder="2026-10" className="h-9 w-1/2 rounded-xl border border-border bg-background px-2 text-xs" />
-            </div>
+            <span className="text-muted-foreground">{t("Para birimi")}</span>
+            <input value={tableUnit} onChange={e => setTableUnit(e.target.value)} placeholder="TRY" className="h-9 w-full rounded-xl border border-border bg-background px-2 text-xs" />
+          </label>
+          <label className="space-y-1">
+            <span className="text-muted-foreground">{t("Belge dönemi")}</span>
+            <input value={documentPeriod} onChange={e => setDocumentPeriod(e.target.value)} placeholder="2026-10" className="h-9 w-full rounded-xl border border-border bg-background px-2 text-xs" />
+          </label>
+          <label className="space-y-1">
+            <span className="text-muted-foreground">{t("Tablo dönemi")}</span>
+            <input value={tablePeriod} onChange={e => setTablePeriod(e.target.value)} placeholder="2026-11" className="h-9 w-full rounded-xl border border-border bg-background px-2 text-xs" />
           </label>
         </div>
       )}
