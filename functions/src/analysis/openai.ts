@@ -25,6 +25,50 @@ function classifyOpenAiStatus(status: number): NarrativeFailureCode {
   return "unavailable";
 }
 
+interface OpenAiResponsesContentBlock {
+  type?: string;
+  text?: string;
+}
+
+interface OpenAiResponsesOutputItem {
+  type?: string;
+  role?: string;
+  content?: OpenAiResponsesContentBlock[];
+}
+
+interface OpenAiResponsesPayload {
+  status?: string;
+  output?: OpenAiResponsesOutputItem[];
+  output_text?: string;
+  usage?: {
+    input_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+    output_tokens?: number;
+    total_tokens?: number;
+  };
+}
+
+// Resmî OpenAI Responses API output[] -> message -> content[] -> output_text.text yapısını ayrıştırır; ret bloğunu açıkça reddeder.
+export function extractResponsesOutputText(payload: OpenAiResponsesPayload): { text: string; refused: boolean } {
+  if (Array.isArray(payload.output)) {
+    const parts: string[] = [];
+    for (const item of payload.output) {
+      if (item?.type !== "message" || !Array.isArray(item.content)) continue;
+      for (const block of item.content) {
+        if (block?.type === "refusal") return { text: "", refused: true };
+        if (block?.type === "output_text" && typeof block.text === "string") {
+          parts.push(block.text);
+        }
+      }
+    }
+    return { text: parts.join(""), refused: false };
+  }
+  return {
+    text: typeof payload.output_text === "string" ? payload.output_text : "",
+    refused: false,
+  };
+}
+
 // 081-090: Yalnız backend'de kapalı bayrak arkasında çalışan gpt-6-luna adaptörü; otomatik yedek model çağrısı yapmaz.
 export function createOpenAiGenerate(
   apiKey: string,
@@ -81,16 +125,7 @@ export function createOpenAiGenerate(
       throw new NarrativeProviderError("openai", code);
     }
 
-    let payload: {
-      status?: string;
-      output_text?: string;
-      usage?: {
-        input_tokens?: number;
-        input_tokens_details?: { cached_tokens?: number };
-        output_tokens?: number;
-        total_tokens?: number;
-      };
-    };
+    let payload: OpenAiResponsesPayload;
     try {
       payload = await response.json();
     } catch {
@@ -115,19 +150,21 @@ export function createOpenAiGenerate(
       });
     }
 
+    const extracted = extractResponsesOutputText(payload);
     if (
       payload.status !== "completed"
-      || typeof payload.output_text !== "string"
-      || !payload.output_text.trim()
-      || Buffer.byteLength(payload.output_text, "utf8") > OPENAI_LIMITS.outputBytes
+      || extracted.refused
+      || !extracted.text.trim()
+      || Buffer.byteLength(extracted.text, "utf8") > OPENAI_LIMITS.outputBytes
     ) {
       console.warn("openai-rejected-response", {
         status: payload.status && ["completed", "incomplete", "failed", "cancelled"].includes(payload.status) ? payload.status : "unknown",
-        hasText: Boolean(payload.output_text),
+        refused: extracted.refused,
+        hasText: Boolean(extracted.text),
       });
       throw new NarrativeProviderError("openai", "invalid-response");
     }
 
-    return payload.output_text;
+    return extracted.text;
   };
 }

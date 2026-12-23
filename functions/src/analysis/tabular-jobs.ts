@@ -6,6 +6,9 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { getQuotaDay, resolveAnalysisSourcePath } from "../contracts";
 import { createGeminiGenerate, GEMINI_LIMITS, GEMINI_MODEL, GeminiError, type GeminiGenerate } from "./gemini";
 import { readGeminiKey } from "./gemini-secret";
+import { NarrativeProviderError, type NarrativeProviderId } from "./narrative-provider";
+import { createOpenAiGenerate, OPENAI_MODEL } from "./openai";
+import { readOpenAiKey } from "./openai-secret";
 import { AnalysisPacketBudgetError } from "./input-packet";
 import { assertAiArtifactSourceBudget, encodeAiArtifact, preparedAnalysis, verifyPreparedSelection, type AiArtifact } from "./tabular-storage";
 import { computeTable, WorkerError } from "./python-worker";
@@ -101,10 +104,25 @@ export async function reserveAnalysis(uid: string, input: ReturnType<typeof star
   });
 }
 
+// Canlı anlatı sağlayıcısını seçer; varsayılan her zaman gemini-3.8-flash kalır, geçersiz değer reddedilir.
+export function resolveNarrativeProvider(raw = process.env.INCAGEN_NARRATIVE_PROVIDER): NarrativeProviderId {
+  if (!raw || raw.trim() === "" || raw.trim() === "gemini") return "gemini";
+  if (raw.trim() === "openai") return "openai";
+  throw new HttpsError("failed-precondition", "Geçersiz anlatı sağlayıcı ayarı.", { analysisFailure: "configuration" });
+}
+
 // Teknik istisnaları sınırlı kullanıcı durumlarına çevirir; ham model/parser/anahtar hatası kaydedilmez.
 export function failureCode(error: unknown): AnalysisFailure {
   if (error instanceof WorkerError) return error.code;
   if (error instanceof AnalysisPacketBudgetError) return "scope-limit";
+  if (error instanceof NarrativeProviderError) {
+    if (error.code === "not-configured" || error.code === "credential-rejected") return "configuration";
+    if (error.code === "busy") return "provider-busy";
+    if (error.code === "rate-limited") return "provider-rate-limit";
+    if (error.code === "timeout") return "timeout";
+    if (error.code === "invalid-response" || error.code === "invalid-input") return "validation";
+    return "provider";
+  }
   if (error instanceof GeminiError) {
     if (error.code === "not-configured" || error.code === "credential-rejected") return "configuration";
     if (error.code === "busy") return "provider-busy";
@@ -155,8 +173,11 @@ export function failureDisposition(record: { status?: string; ai?: Partial<AiJob
 
 export interface StartAnalysisOptions {
   access?: AnalysisAccess;
+  provider?: NarrativeProviderId;
   generate?: GeminiGenerate;
   readKey?: () => Promise<string>;
+  readOpenAiKey?: () => Promise<string>;
+  openAiFetch?: typeof fetch;
   syntheticGrant?: SyntheticGrant;
 }
 
@@ -216,6 +237,8 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
     await advanceAnalysis(uid!, input.id, job.attemptId, "interpreting");
     phase = "model";
     const emulator = isAnalysisEmulator();
+    const provider = options.provider ?? resolveNarrativeProvider();
+    const activeModel = emulator ? "emulator" : provider === "openai" ? OPENAI_MODEL : GEMINI_MODEL;
     let generateFn: GeminiGenerate;
     let useFixedEmulatorText = false;
     if (options.generate) {
@@ -223,6 +246,14 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
     } else if (emulator) {
       useFixedEmulatorText = true;
       generateFn = async () => "";
+    } else if (provider === "openai") {
+      // 061-100: OpenAI seçiliyse sessiz Gemini yedeklemesi yapılmaz; anahtar ayrı sırdan okunur.
+      const key = await (options.readOpenAiKey ?? readOpenAiKey)();
+      generateFn = createOpenAiGenerate(
+        key,
+        usage => { measurement.usage = usage; },
+        options.openAiFetch ? { fetchImpl: options.openAiFetch } : undefined,
+      );
     } else {
       const key = await (options.readKey ?? readGeminiKey)();
       generateFn = createGeminiGenerate(key, usage => { measurement.usage = usage; });
@@ -232,7 +263,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
       if (grant && grant.expiresAt <= Date.now()) throw new HttpsError("permission-denied", "Sentetik prova yetkisinin süresi doldu.");
       const timeoutMs = budget(request.timeoutMs ?? GEMINI_LIMITS.analysisTimeoutMs);
       measurement.inputBytes = packet.inputBytes;
-      measurement.model = emulator ? "emulator" : GEMINI_MODEL;
+      measurement.model = activeModel;
       try { return await generateFn({ ...request, timeoutMs }); }
       finally { measurement.modelMs = Date.now() - started; }
     }, useFixedEmulatorText);
@@ -245,7 +276,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
       metadata: { contentType: "application/gzip", cacheControl: "private, no-store" } });
     savedHash = sha256;
     const completed: AiJob = { ...job, ...measurement, stage: "saving", status: "completed", finishedAt: Date.now(),
-      artifactPath, artifactSha256: savedHash, model: emulator ? "emulator" : GEMINI_MODEL, durationMs: Date.now() - startedAt };
+      artifactPath, artifactSha256: savedHash, model: activeModel, durationMs: Date.now() - startedAt };
     const committed = await completeAnalysis(uid!, input.id, job.attemptId, completed);
     if (!committed) {
       if (!hasActiveAnalysisLease(job, Date.now())) throw new WorkerError("timeout");

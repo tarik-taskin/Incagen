@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calculateProviderCostUsd, NarrativeProviderError, type NarrativeUsage } from "./narrative-provider";
-import { createOpenAiGenerate, OPENAI_MODEL } from "./openai";
+import { createOpenAiGenerate, extractResponsesOutputText, OPENAI_LIMITS, OPENAI_MODEL } from "./openai";
 import { readOpenAiKey } from "./openai-secret";
+import { failureCode, resolveNarrativeProvider } from "./tabular-jobs";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -98,7 +99,7 @@ describe("gpt-6-luna adapter & cost accounting (0040/068-098)", () => {
       const parsed = JSON.parse(String(init?.body ?? "{}"));
       return new Response(JSON.stringify({
         status: "completed",
-        output_text: JSON.stringify({ locale: JSON.parse(String(parsed.input)).locale }),
+        output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ locale: JSON.parse(String(parsed.input)).locale }) }] }],
       }), { status: 200 });
     });
     const gen = createOpenAiGenerate("sk-mock", undefined, { fetchImpl: fetchOk as typeof fetch });
@@ -106,5 +107,63 @@ describe("gpt-6-luna adapter & cost accounting (0040/068-098)", () => {
       const res = JSON.parse(await gen({ prompt: JSON.stringify({ locale }), system: "sys", schema: {}, maxOutputTokens: 100 }));
       expect(res.locale).toBe(locale);
     }
+  });
+
+  it("0040/061-100: parses official Responses API output[] multi-part text, rejects refusal/oversized output, and wires provider selection", async () => {
+    const multiPart = {
+      status: "completed",
+      output: [
+        { type: "reasoning", content: [] },
+        {
+          type: "message",
+          role: "assistant",
+          content: [
+            { type: "output_text", text: '{"summary":[' },
+            { type: "output_text", text: '],"findings":[]}' },
+          ],
+        },
+      ],
+    };
+    expect(extractResponsesOutputText(multiPart)).toEqual({ text: '{"summary":[],"findings":[]}', refused: false });
+
+    const fetchOfficial = vi.fn(async () => new Response(JSON.stringify(multiPart), { status: 200 }));
+    const genOfficial = createOpenAiGenerate("sk-mock", undefined, { fetchImpl: fetchOfficial as typeof fetch });
+    expect(await genOfficial({ prompt: "{}", system: "sys", schema: {}, maxOutputTokens: 128 }))
+      .toBe('{"summary":[],"findings":[]}');
+
+    // Ret (refusal) bloğu ham metni sızdırmadan reddedilir.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchRefusal = vi.fn(async () => new Response(JSON.stringify({
+      status: "completed",
+      output: [{ type: "message", role: "assistant", content: [{ type: "refusal", text: "sensitive-refusal-detail" }] }],
+    }), { status: 200 }));
+    const genRefusal = createOpenAiGenerate("sk-mock", undefined, { fetchImpl: fetchRefusal as typeof fetch });
+    await expect(genRefusal({ prompt: "{}", system: "sys", schema: {}, maxOutputTokens: 128 }))
+      .rejects.toMatchObject({ provider: "openai", code: "invalid-response" });
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("sensitive-refusal-detail");
+
+    // Aşırı büyük çıktı reddedilir.
+    const oversized = "x".repeat(OPENAI_LIMITS.outputBytes + 10);
+    const fetchHuge = vi.fn(async () => new Response(JSON.stringify({
+      status: "completed",
+      output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: oversized }] }],
+    }), { status: 200 }));
+    const genHuge = createOpenAiGenerate("sk-mock", undefined, { fetchImpl: fetchHuge as typeof fetch });
+    await expect(genHuge({ prompt: "{}", system: "sys", schema: {}, maxOutputTokens: 128 }))
+      .rejects.toMatchObject({ code: "invalid-response" });
+
+    // Sağlayıcı seçimi varsayılan olarak gemini kalır; geçersiz ayar reddedilir.
+    expect(resolveNarrativeProvider(undefined)).toBe("gemini");
+    expect(resolveNarrativeProvider("gemini")).toBe("gemini");
+    expect(resolveNarrativeProvider("openai")).toBe("openai");
+    expect(() => resolveNarrativeProvider("unknown-provider")).toThrow();
+
+    // NarrativeProviderError kodları tabular-jobs hata sözleşmesine eksiksiz eşlenir.
+    expect(failureCode(new NarrativeProviderError("openai", "credential-rejected"))).toBe("configuration");
+    expect(failureCode(new NarrativeProviderError("openai", "rate-limited"))).toBe("provider-rate-limit");
+    expect(failureCode(new NarrativeProviderError("openai", "busy"))).toBe("provider-busy");
+    expect(failureCode(new NarrativeProviderError("openai", "timeout"))).toBe("timeout");
+    expect(failureCode(new NarrativeProviderError("openai", "invalid-response"))).toBe("validation");
+    expect(failureCode(new NarrativeProviderError("openai", "unavailable"))).toBe("provider");
   });
 });
