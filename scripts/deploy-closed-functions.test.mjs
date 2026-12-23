@@ -904,3 +904,56 @@ test("052-058: validateLiveManifestPair binds site/deploy record, rejects drafts
   assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, diagnosticEnabled: true }), /checkGemini/);
   assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, endpointStates: [{ name: "a", enabled: true }, { name: "b", enabled: false }] }), /kip sapması/);
 });
+
+test("0040/031-037: deployClosedFunctions --verify-manifest-pair validates live prod/deploy manifests and endpoint state through CLI", async () => {
+  const commit = "f".repeat(40);
+  const deployId = "6b281315c91a585e3a91b0e5";
+  const manifest = {
+    mode: "cloud-preview",
+    revision: { commit, dirty: false },
+    flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+    files: [{ path: "index.html", sha256: "a".repeat(64) }],
+  };
+  const makeRequest = ({ diag = "false", enabled = "true" } = {}) => async url => {
+    const isDiag = url.endsWith("/checkGemini");
+    return {
+      state: "ACTIVE",
+      serviceConfig: {
+        environmentVariables: {
+          INCAGEN_TABULAR_ANALYSIS_ENABLED: isDiag ? diag : enabled,
+        },
+      },
+    };
+  };
+  const deps = {
+    readEvidenceFile: () => JSON.stringify({
+      site_id: "9a03e44c-44d8-4c0b-8443-91fba5b9abf9",
+      id: deployId,
+      context: "production",
+      deploy_ssl_url: `https://${deployId}--incagen.netlify.app`,
+    }),
+    fetchManifestByUrl: async () => manifest,
+    request: makeRequest(),
+  };
+
+  const ok = await deployClosedFunctions(["--verify-manifest-pair", "--deploy-record", "deploy.json", "--expected-commit", commit], deps);
+  assert.equal(ok.verified, true);
+  assert.equal(ok.deployId, deployId);
+  assert.equal(ok.commit, commit);
+
+  await assert.rejects(
+    () => deployClosedFunctions(["--verify-manifest-pair", "--deploy-record", "deploy.json", "--expected-commit", commit], {
+      ...deps,
+      readEvidenceFile: () => JSON.stringify({ site_id: "9a03e44c-44d8-4c0b-8443-91fba5b9abf9", id: deployId, context: "deploy-preview" }),
+    }),
+    /production/,
+  );
+
+  await assert.rejects(
+    () => deployClosedFunctions(["--verify-manifest-pair", "--deploy-record", "deploy.json", "--expected-commit", commit], {
+      ...deps,
+      fetchManifestByUrl: async url => (url.includes(deployId) ? { ...manifest, files: [{ path: "index.html", sha256: "d".repeat(64) }] } : manifest),
+    }),
+    /eşleşmiyor/,
+  );
+});

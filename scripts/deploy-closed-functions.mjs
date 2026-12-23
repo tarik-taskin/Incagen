@@ -29,7 +29,8 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const expectedRepoSlug = "tarik-taskin/Incagen";
 const retentionTargets = ["deleteAnalysis", "cleanupBetaAnalyses"];
 const maxFutureClockSkewMs = 5 * 60_000;
-const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --retention-only [--plan] | --rollback-closed] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --retention-only --invite-beta [--plan] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --invite-beta [--plan] [--prior-evidence <dosya> | --launch-decision <dosya> | --evidence <dosya>] [--acceptance-evidence <dosya>] [--ci-evidence <dosya>] [--expected-live-commit <40-karakter-SHA>]";
+const defaultNetlifySiteId = "9a03e44c-44d8-4c0b-8443-91fba5b9abf9";
+const usageMessage = "Kullanım: INCAGEN_CLOSED_FUNCTIONS_DEPLOY=1 npm run backend:functions:deploy [-- --diagnostic-only | --retention-only [--plan] | --rollback-closed] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --retention-only --invite-beta [--plan] | [INCAGEN_INVITE_BETA_DEPLOY=1] npm run backend:functions:deploy -- --invite-beta [--plan] [--prior-evidence <dosya> | --launch-decision <dosya> | --evidence <dosya>] [--acceptance-evidence <dosya>] [--ci-evidence <dosya>] [--expected-live-commit <40-karakter-SHA>] | npm run backend:functions:deploy -- --verify-manifest-pair --deploy-record <dosya> [--expected-commit <40-karakter-SHA>] [--expected-site-id <id>]";
 
 // Dağıtım kiplerini ve kanıt bayraklarını kesin ve birbirini dışlayan biçimde ayrıştırır.
 export function parseDeployArgs(args) {
@@ -46,6 +47,46 @@ export function parseDeployArgs(args) {
       else throw new Error(usageMessage);
     }
     return { mode: "retention-only", inviteBeta, planOnly };
+  }
+  if (args[0] === "--verify-manifest-pair") {
+    let deployRecordPath;
+    let expectedCommit;
+    let expectedSiteId;
+    const takeValue = (index, flag) => {
+      const eq = args[index].startsWith(`${flag}=`);
+      const value = eq ? args[index].slice(flag.length + 1) : args[index + 1];
+      if (!value || (!eq && value.startsWith("--"))) throw new Error(usageMessage);
+      return { value, advance: eq ? 0 : 1 };
+    };
+    for (let i = 1; i < args.length; i += 1) {
+      const arg = args[i];
+      if (arg === "--deploy-record" || arg.startsWith("--deploy-record=")) {
+        if (deployRecordPath) throw new Error(usageMessage);
+        const res = takeValue(i, "--deploy-record");
+        deployRecordPath = res.value;
+        i += res.advance;
+      } else if (arg === "--expected-commit" || arg.startsWith("--expected-commit=")) {
+        if (expectedCommit !== undefined) throw new Error(usageMessage);
+        const res = takeValue(i, "--expected-commit");
+        if (!shaPattern.test(res.value)) throw new Error(usageMessage);
+        expectedCommit = res.value;
+        i += res.advance;
+      } else if (arg === "--expected-site-id" || arg.startsWith("--expected-site-id=")) {
+        if (expectedSiteId !== undefined) throw new Error(usageMessage);
+        const res = takeValue(i, "--expected-site-id");
+        expectedSiteId = res.value;
+        i += res.advance;
+      } else {
+        throw new Error(usageMessage);
+      }
+    }
+    if (!deployRecordPath) throw new Error(usageMessage);
+    return {
+      mode: "verify-manifest-pair",
+      deployRecordPath,
+      ...(expectedCommit ? { expectedCommit } : {}),
+      expectedSiteId: expectedSiteId ?? defaultNetlifySiteId,
+    };
   }
   if (args[0] === "--invite-beta") {
     let planOnly = false;
@@ -402,12 +443,17 @@ export function validateLiveManifestPair({
 }
 
 // Canlı Netlify manifestini salt okunur okur; uçlar arası sürüm tutarlılığını sınamak için kullanılır.
-async function defaultFetchLiveManifest() {
-  const response = await fetch(`${siteUrl}/release-manifest.json`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+async function defaultFetchManifestByUrl(baseUrl) {
+  const normalized = baseUrl.replace(/\/$/, "");
+  const response = await fetch(`${normalized}/release-manifest.json`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
     throw new Error(`Canlı Netlify manifesti okunamadı (HTTP ${response.status}).`);
   }
   return response.json();
+}
+
+async function defaultFetchLiveManifest() {
+  return defaultFetchManifestByUrl(siteUrl);
 }
 
 // Davetli üretim yolu için salt okunur ön kontrol, tutarlı canlı baseline ve Netlify manifest doğrulaması üretir.
@@ -569,6 +615,36 @@ export async function deployClosedFunctions(args, deps = {}) {
     hasSharedEnv: deps.hasSharedEnv,
     fetchLiveManifest: deps.fetchLiveManifest,
   };
+
+  if (mode === "verify-manifest-pair") {
+    const deployRecord = JSON.parse(readEvidence(parsedArgs.deployRecordPath));
+    const deployId = deployRecord?.id ?? deployRecord?.deployId;
+    const rawDeployUrl = deployRecord?.deploy_ssl_url ?? deployRecord?.deploy_url ?? (typeof deployId === "string" ? `https://${deployId}--incagen.netlify.app` : null);
+    if (!rawDeployUrl || !rawDeployUrl.startsWith("https://")) {
+      throw new Error("Değişmez dağıtım manifest URL’si geçersiz veya eksik.");
+    }
+    const fetchManifestByUrl = deps.fetchManifestByUrl ?? defaultFetchManifestByUrl;
+    const [prodManifest, deployManifest, diagnosticRecord, endpointRecords] = await Promise.all([
+      fetchManifestByUrl(siteUrl),
+      fetchManifestByUrl(rawDeployUrl),
+      request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/checkGemini`),
+      Promise.all(inviteBetaFunctions.map(name => request(`https://cloudfunctions.googleapis.com/v2/${revisionScope}/functions/${name}`))),
+    ]);
+    const diagnosticEnabled = diagnosticRecord?.serviceConfig?.environmentVariables?.INCAGEN_TABULAR_ANALYSIS_ENABLED === "true";
+    const endpointStates = endpointRecords.map((record, index) => ({
+      name: inviteBetaFunctions[index],
+      enabled: record?.serviceConfig?.environmentVariables?.INCAGEN_TABULAR_ANALYSIS_ENABLED === "true",
+    }));
+    return validateLiveManifestPair({
+      prodManifest,
+      deployManifest,
+      deployRecord,
+      expectedSiteId: parsedArgs.expectedSiteId,
+      expectedCommit: parsedArgs.expectedCommit,
+      diagnosticEnabled,
+      endpointStates,
+    });
+  }
 
   if (mode === "invite-beta") {
     const plan = await inspectInviteBetaPreflight(root, planDeps);
