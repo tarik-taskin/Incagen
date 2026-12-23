@@ -655,4 +655,38 @@ describe("report metric export", () => {
     expect(() => createReportMarkdown(artifact, { findingIds: [] })).toThrow("invalid-report-finding-selection");
     expect(() => createReportMarkdown(artifact, { findingIds: ["non-existent"] })).toThrow("invalid-report-finding-selection");
   });
+
+  it("0040/011-020: downloads replaced source from validated versioned storagePath and rejects traversal", async () => {
+    const user = userEvent.setup();
+    const versionedPath = `users/user-123/analyses/analysis-1/${source.sourceId}.v-attempt-2`;
+    mocks.getBytesMock.mockResolvedValue(new TextEncoder().encode("valid-csv-content").buffer);
+
+    const view = render(<AuthContext.Provider value={{ user: { uid: "user-123" } as User, loading: false, error: "" }}>
+      <LiveAnalysisReport
+        artifact={createTestArtifact(source)}
+        job={createJob(source.sourceId)}
+        analysisId="analysis-1"
+        sourceStoragePath={versionedPath}
+      />
+    </AuthContext.Provider>);
+
+    await user.click(screen.getByRole("button", { name: "Kapsam kaynağını incele" }));
+    await user.click(await screen.findByRole("button", { name: "Özgün belgeyi indir" }));
+    expect(mocks.getBytesMock).toHaveBeenCalledWith({ path: versionedPath }, 25 * 1024 * 1024);
+
+    // Kötü niyetli veya başka kullanıcıya ait yol reddedilip güvenli varsayılan yola düşer.
+    view.unmount();
+    mocks.getBytesMock.mockClear();
+    render(<AuthContext.Provider value={{ user: { uid: "user-123" } as User, loading: false, error: "" }}>
+      <LiveAnalysisReport
+        artifact={createTestArtifact(source)}
+        job={createJob(source.sourceId)}
+        analysisId="analysis-1"
+        sourceStoragePath={`users/other-user/analyses/analysis-1/${source.sourceId}.v-attempt-2`}
+      />
+    </AuthContext.Provider>);
+    await user.click(screen.getByRole("button", { name: "Kapsam kaynağını incele" }));
+    await user.click(await screen.findByRole("button", { name: "Özgün belgeyi indir" }));
+    expect(mocks.getBytesMock).toHaveBeenCalledWith({ path: `users/user-123/analyses/analysis-1/${source.sourceId}` }, 25 * 1024 * 1024);
+  });
 });

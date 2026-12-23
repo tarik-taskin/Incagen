@@ -8,7 +8,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
-import type { LocalSummaryMeta, ParsedCell, ParsedDocument, ReportSource, SourceLocator } from "../contracts";
+import { resolveAnalysisSourcePath, type LocalSummaryMeta, type ManifestEntry, type ParsedCell, type ParsedDocument, type ReportSource, type SourceLocator } from "../contracts";
 import { assessDocumentReadiness, selectBudgetedChunks, tokenizeObjective, type OmittedChunkRef } from "./document-readiness";
 import { hasCellValue } from "../parsing/common";
 import { preparedAnalysis, preparedDocument } from "./tabular-storage";
@@ -752,6 +752,7 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
       action: "run" as const,
       objective: String(data.objective ?? data.title ?? ""),
       sources: data.report.sources as ReportSource[],
+      manifest: data.manifest as Record<string, ManifestEntry> | undefined,
       preparationAttempt: preparation.data,
       previous: existing,
     };
@@ -772,7 +773,7 @@ export const runLocalGroundedSummary = onCall(emulatorCallOptions, async request
     let engineUsed = "text-layer";
 
     for (const source of lock.sources) {
-      const [rawBytes] = await bucket.file(`users/${uid}/analyses/${parsed.data.id}/${source.id}`).download();
+      const [rawBytes] = await bucket.file(resolveAnalysisSourcePath(uid, parsed.data.id, source.id, lock.manifest)).download();
       rawBytesBySource.set(source.id, rawBytes);
     }
     verifySourceHashIntegrity(lock.sources, rawBytesBySource);
@@ -970,7 +971,7 @@ export const getLocalSummarySource = onCall(emulatorCallOptions, async request =
   const sourceMeta = (data.report?.sources as ReportSource[] | undefined)?.find(s => s.id === parsed.data.sourceId);
   let rawBytes: Buffer | undefined;
   if (sourceMeta && /^image\//.test(sourceMeta.detectedMime)) {
-    const [dl] = await bucket.file(`users/${uid}/analyses/${parsed.data.id}/${parsed.data.sourceId}`).download();
+    const [dl] = await bucket.file(resolveAnalysisSourcePath(uid, parsed.data.id, parsed.data.sourceId, data.manifest as Record<string, ManifestEntry> | undefined)).download();
     rawBytes = dl;
   }
   return resolveLocalSummarySourceSlice(artifact, sourceMeta, rawBytes, parsed.data);
@@ -1075,7 +1076,7 @@ export const getLocalComparisonTables = onCall(emulatorCallOptions, async reques
     let csvPhysicalLines: number[] | null = null;
     if (/\.csv$/i.test(source.name)) {
       try {
-        const [rawBytes] = await getStorage().bucket().file(`users/${uid}/analyses/${parsed.data.id}/${source.id}`).download();
+        const [rawBytes] = await getStorage().bucket().file(resolveAnalysisSourcePath(uid, parsed.data.id, source.id, data.manifest as Record<string, ManifestEntry> | undefined)).download();
         csvPhysicalLines = mapCsvPhysicalStartLines(rawBytes.toString("utf8"));
       } catch {
         csvPhysicalLines = null;

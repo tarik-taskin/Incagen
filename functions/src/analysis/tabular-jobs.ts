@@ -3,7 +3,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { warn } from "firebase-functions/logger";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { getQuotaDay } from "../contracts";
+import { getQuotaDay, resolveAnalysisSourcePath } from "../contracts";
 import { createGeminiGenerate, GEMINI_LIMITS, GEMINI_MODEL, GeminiError, type GeminiGenerate } from "./gemini";
 import { readGeminiKey } from "./gemini-secret";
 import { AnalysisPacketBudgetError } from "./input-packet";
@@ -196,7 +196,7 @@ export async function executeStartAnalysis(uid: string | undefined, rawData: unk
   const measurement: Pick<AiJob, "inputBytes" | "pythonMs" | "modelMs" | "usage" | "model"> = {};
   try {
     const budget = (limit: number) => analysisStageBudget(invokedAt, Date.now(), limit);
-    const raw = await readOriginalTable(bucket, `users/${uid}/analyses/${input.id}/${source.id}`, source, budget(25_000));
+    const raw = await readOriginalTable(bucket, resolveAnalysisSourcePath(uid!, input.id, source.id, data.manifest), source, budget(25_000));
     phase = "python";
     const pythonStarted = Date.now();
     const worker = await computeTable(raw, source.id, source.name, input.selection, budget(70_000)).finally(() => {

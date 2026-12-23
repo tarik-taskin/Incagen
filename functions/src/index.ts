@@ -428,10 +428,11 @@ export const prepareAnalysis = onCall(options, async request => {
         if (versionedReplacementPath) await bucket.file(versionedReplacementPath).delete({ ignoreNotFound: true }).catch(() => undefined);
         if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       } else if (replacedSuccessfully && swapCommitted) {
-        await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
+        const committedSourceId = swapCommitted.sourceId;
+        await bucket.file(`users/${uid}/analyses/${ref.id}/${committedSourceId}`).save(swapCommitted.bytes, {
           resumable: false,
           metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
-        }).catch(() => undefined);
+        }).catch(() => console.warn("replacement-canonical-mirror-failed", { analysisId: ref.id, sourceId: committedSourceId }));
         await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       }
       return committed ? { id: ref.id, needsReview: true, ready: false, reusedCount, parsedCount } : { id: ref.id, ready: false, reusedCount, parsedCount };
@@ -457,10 +458,11 @@ export const prepareAnalysis = onCall(options, async request => {
       if (versionedReplacementPath) await bucket.file(versionedReplacementPath).delete({ ignoreNotFound: true }).catch(() => undefined);
       if (replacementStagingPath) await bucket.file(replacementStagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     } else if (replacedSuccessfully && swapCommitted) {
-      await bucket.file(`users/${uid}/analyses/${ref.id}/${swapCommitted.sourceId}`).save(swapCommitted.bytes, {
+      const committedSourceId = swapCommitted.sourceId;
+      await bucket.file(`users/${uid}/analyses/${ref.id}/${committedSourceId}`).save(swapCommitted.bytes, {
         resumable: false,
         metadata: { contentType: swapCommitted.contentType, metadata: { sha256: swapCommitted.sha256 } },
-      }).catch(() => undefined);
+      }).catch(() => console.warn("replacement-canonical-mirror-failed", { analysisId: ref.id, sourceId: committedSourceId }));
       await bucket.file(swapCommitted.stagingPath).delete({ ignoreNotFound: true }).catch(() => undefined);
     }
     return { id: ref.id, ready: committed, reusedCount, parsedCount };

@@ -7,7 +7,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
 import { AnalysisPacketBudgetError, parsedDocumentSchema } from "./input-packet";
 import { aiResultSchema, validateAiResult, type AiResult } from "./result-contract";
-import { PARSING_LIMITS, type ParsedDocument, type Report } from "../contracts";
+import { PARSING_LIMITS, resolveAnalysisSourcePath, type ManifestEntry, type ParsedDocument, type Report } from "../contracts";
 import { decodeUtf8, hasCellValue, normalizeColumns } from "../parsing/common";
 import { detectCsvDelimiter, isBlankDelimitedRecord, MAX_DELIMITED_RECORD_SIZE } from "../parsing/delimited";
 import { AI_JOB_LIMITS, resultLocaleSchema, tableAuditSelectionSchema, workerResultSchema, type AiJob, type AnalysisAccess, type AnalysisTable, type FullTableAuditIssue, type FullTableAuditResult, type ResultLocale, type TableAuditSelection, type TableSelection, type WorkerResult } from "./tabular-contract";
@@ -275,7 +275,7 @@ export async function preparedAnalysis(uid: string | undefined, id: string) {
   if (owner.data()?.deletingAccount || snap.data()?.status !== "completed") throw new HttpsError("failed-precondition", "Önce belge hazırlığını tamamlayın.");
   const data = snap.data()!;
   if (!data.report || !z.string().uuid().safeParse(data.artifactAttempt).success) throw new HttpsError("failed-precondition", "Kaynak hazırlığı bulunamadı.");
-  return { ref: snap.ref, data: data as typeof data & { report: Report; artifactAttempt: string; objective: string; ai?: AiJob } };
+  return { ref: snap.ref, data: data as typeof data & { report: Report; artifactAttempt: string; objective: string; manifest?: Record<string, ManifestEntry>; ai?: AiJob } };
 }
 
 // Sıkıştırılmış içerik de açılım sınırına tabidir; SHA ve kaynak kimliği hazırlık raporuyla eşleşir.
@@ -308,11 +308,11 @@ export async function verifyPreparedSelection(uid: string, id: string, attempt: 
   }
 }
 
-// CSV önizlemesi için özgün yüklenen dosyayı boyut ve SHA-256 kontrolüyle okur; erişilemezse eski kayıt yoluna düşer.
-async function verifiedRawCsv(uid: string, id: string, source: Report["sources"][number]): Promise<Buffer | null> {
+// CSV önizlemesi için özgün (veya sürümlü) dosyayı boyut ve SHA-256 kontrolüyle okur; erişilemezse null döner.
+async function verifiedRawCsv(uid: string, id: string, source: Report["sources"][number], manifest?: Record<string, ManifestEntry>): Promise<Buffer | null> {
   if (!/\.csv$/i.test(source.name) || source.size <= 0 || source.size > RAW_SOURCE_MAX_BYTES) return null;
   try {
-    const file = getStorage().bucket().file(`users/${uid}/analyses/${id}/${source.id}`);
+    const file = getStorage().bucket().file(resolveAnalysisSourcePath(uid, id, source.id, manifest));
     const [metadata] = await file.getMetadata();
     if (Number(metadata.size) !== source.size || Number(metadata.size) > RAW_SOURCE_MAX_BYTES) return null;
     const [raw] = await file.download();
@@ -483,7 +483,7 @@ export const getAnalysisTables = onCall({ region: "europe-west1", timeoutSeconds
       let rowNumbers: number[] | undefined;
       let rowNumbering: "file-line" | "record" = "record";
       if (/\.csv$/i.test(source.name)) {
-        const raw = await verifiedRawCsv(request.auth!.uid, parsed.data.id, source);
+        const raw = await verifiedRawCsv(request.auth!.uid, parsed.data.id, source, data.manifest);
         if (raw) {
           const text = decodeUtf8(raw);
           const delimiter = detectCsvDelimiter(text);
@@ -513,7 +513,7 @@ export const getAnalysisTables = onCall({ region: "europe-west1", timeoutSeconds
     const tables = await buildAnalysisTables(
       data.report.sources,
       source => preparedDocument(request.auth!.uid, parsed.data.id, data.artifactAttempt, source),
-      source => verifiedRawCsv(request.auth!.uid, parsed.data.id, source),
+      source => verifiedRawCsv(request.auth!.uid, parsed.data.id, source, data.manifest),
     );
     const access = tabularAnalysisAccess(request.auth?.token.incagenTabularBeta);
     if (tables.length > 20 || catalogBytes(tables, access) > ANALYSIS_TABLES_MAX_BYTES) throw new HttpsError("resource-exhausted", "Daha az tablo içeren bir çalışma seçin.");

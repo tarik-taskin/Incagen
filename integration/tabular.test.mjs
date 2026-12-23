@@ -966,23 +966,55 @@ test("351 eşit vadeli beta kaydı, ortak kimlik, eşzamanlı imleç ve işarets
     const expectedPaths = docs.slice(0, 350).map(d => `users/${d.uid}/analyses/${d.id}`);
     assert.deepEqual(sdkOrdered.docs.map(d => d.ref.path), expectedPaths);
 
-    // 008: Gerçek Firestore transaction üzerinde iki eşzamanlı tur çalıştır; daha eski konum imleci geri alamaz.
-    await cursorRef.set({
+    // 008: İki gerçek Firestore transaction turunu kontrollü ters sırada tamamlat; eski tur daha ileri imleci geri alamaz.
+    const initialCursor = {
       lastExpiresAtMs: now - 60_000,
       lastExpiresAtSeconds: equalExpiry.seconds,
       lastExpiresAtNanos: equalExpiry.nanoseconds,
-      lastDocPath: docs[200].uid ? `users/${docs[200].uid}/analyses/${docs[200].id}` : "",
+      lastDocPath: `users/${docs[200].uid}/analyses/${docs[200].id}`,
       version: 2,
       updatedAt: now,
+    };
+    await cursorRef.set(initialCursor);
+    const advancedPath = initialCursor.lastDocPath;
+    const makeRealTxCursorStore = (hooks = {}) => ({
+      async read() {
+        const snap = await cursorRef.get();
+        return snap.exists ? snap.data() : null;
+      },
+      async write(cursor, expectedPrior) {
+        if (hooks.beforeWrite) await hooks.beforeWrite();
+        await db.runTransaction(async tx => {
+          const currentSnap = await tx.get(cursorRef);
+          const current = currentSnap.exists ? currentSnap.data() : null;
+          if (cursor === null) {
+            if (current && (!expectedPrior || current.lastDocPath !== expectedPrior.lastDocPath)) return;
+            if (currentSnap.exists) tx.delete(cursorRef);
+            return;
+          }
+          if (current && current.lastDocPath >= cursor.lastDocPath) return;
+          tx.set(cursorRef, cursor);
+        });
+      },
     });
-    const advancedPath = `users/${docs[200].uid}/analyses/${docs[200].id}`;
-    await Promise.all([
-      deleteExpiredBetaAnalyses(now, { pageSize: 5, maxPages: 1 }),
-      deleteExpiredBetaAnalyses(now, { pageSize: 10, maxPages: 1 }),
-    ]);
+    let releaseRunA;
+    const runAGate = new Promise(resolve => { releaseRunA = resolve; });
+    const runA = deleteExpiredBetaAnalyses(now, {
+      pageSize: 5,
+      maxPages: 1,
+      cursorStore: makeRealTxCursorStore({ beforeWrite: () => runAGate }),
+    });
+    // Tur B Tur A'dan önce gerçek transaction ile imleci ilerletip tamamlar.
+    await deleteExpiredBetaAnalyses(now, { pageSize: 10, maxPages: 1 });
+    const cursorAfterB = (await cursorRef.get()).data();
+    assert.ok(cursorAfterB);
+    assert.ok(cursorAfterB.lastDocPath >= advancedPath);
+    // Şimdi eski konumla bekleyen Tur A'nın transaction yazmasını serbest bırak.
+    releaseRunA();
+    await runA;
     const cursorAfterRace = (await cursorRef.get()).data();
     assert.ok(cursorAfterRace);
-    assert.ok(cursorAfterRace.lastDocPath >= advancedPath);
+    assert.equal(cursorAfterRace.lastDocPath, cursorAfterB.lastDocPath);
     await cursorRef.delete();
 
     // Kilit kalkınca tüm 350 kayıt temizlenir; işaretsiz ve gelecekteki kayıtlar korunur.

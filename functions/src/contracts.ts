@@ -204,12 +204,29 @@ export interface LocalSummaryMeta {
   error?: string | null;
 }
 
+export type ManifestEntry = CreateAnalysis["files"][number] & { storagePath?: string };
+
+// Sürümlü dosya değişimi sonrası tüm okuyucuların tek güvenilir nesne yoluna bağlanmasını sağlar; eski kayıtlarda varsayılan yola düşer.
+export function resolveAnalysisSourcePath(
+  uid: string,
+  analysisId: string,
+  sourceId: string,
+  manifest?: Record<string, { storagePath?: string }>,
+): string {
+  const fallback = `users/${uid}/analyses/${analysisId}/${sourceId}`;
+  const candidate = manifest?.[sourceId]?.storagePath;
+  if (typeof candidate !== "string" || !candidate) return fallback;
+  if (candidate === fallback) return fallback;
+  const escapedPrefix = fallback.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escapedPrefix}\\.v-[a-zA-Z0-9-]+$`).test(candidate) ? candidate : fallback;
+}
+
 export interface Analysis {
   id: string;
   title: string;
   business: string;
   objective?: string;
-  manifest?: Record<string, CreateAnalysis["files"][number]>;
+  manifest?: Record<string, ManifestEntry>;
   status: AnalysisStatus;
   createdAt: number;
   updatedAt: number;

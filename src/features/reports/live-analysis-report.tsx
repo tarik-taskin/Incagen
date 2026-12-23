@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, Copy, Download, FileCheck2, Printer, Search, X } f
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AiArtifact } from "../../../functions/src/analysis/tabular-storage";
 import type { AiJob } from "../../../functions/src/analysis/tabular-contract";
+import { resolveAnalysisSourcePath } from "../../../functions/src/contracts";
 import type { ReportSource } from "./source-dialog";
 import { getServices } from "../../lib/firebase";
 import { useAuth } from "../../lib/auth-context";
@@ -176,12 +177,14 @@ export default function LiveAnalysisReport({
   analysisId,
   preparationAttempt,
   snapshotPending = false,
+  sourceStoragePath,
 }: {
   artifact: AiArtifact;
   job: AiJob;
   analysisId: string;
   preparationAttempt?: string;
   snapshotPending?: boolean;
+  sourceStoragePath?: string;
 }) {
   useLocale();
   const { user } = useAuth();
@@ -233,7 +236,13 @@ export default function LiveAnalysisReport({
 
     let bytes: ArrayBuffer;
     try {
-      bytes = await getBytes(ref(services.storage, `users/${currentUid}/analyses/${analysisId}/${original.sourceId}`), 25 * 1024 * 1024);
+      const storagePath = resolveAnalysisSourcePath(
+        currentUid,
+        analysisId,
+        original.sourceId,
+        sourceStoragePath ? { [original.sourceId]: { storagePath: sourceStoragePath } } : undefined,
+      );
+      bytes = await getBytes(ref(services.storage, storagePath), 25 * 1024 * 1024);
     } catch {
       if (signal?.aborted) {
         throw new DownloadError("cancelled", "İndirme işlemi iptal edildi.");

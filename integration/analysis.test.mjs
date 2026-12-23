@@ -487,6 +487,10 @@ test("inceleme sırasında tek bozuk PDF değiştirildiğinde sağlam türevler 
     assert.equal(completed.attempts, 2);
     assert.equal(completed.report.fileCount, 3);
     assert.equal(completed.report.sources.find(s => s.id === "file-2").name, "duzeltilmis.pdf");
+    // 0040/011-020: Asıl yol bozulsa veya eski kalsa bile sürümlü manifest yolu korunur ve doğrulanmış baytları taşır.
+    assert.equal(completed.manifest["file-2"].storagePath, `users/${a.auth.currentUser.uid}/analyses/${data.id}/file-2.v-${completed.artifactAttempt}`);
+    const versionedBytes = await getBytes(ref(a.storage, completed.manifest["file-2"].storagePath));
+    assert.equal(sha(Buffer.from(versionedBytes)), sha(pdfBuffer));
     // Geçici dosya temizlendi.
     await assert.rejects(getBytes(ref(a.storage, stagingPath)));
     assert.equal((await getDoc(doc(a.db, "users", a.auth.currentUser.uid, "quotas", completed.quotaDay))).data().used, 1);
