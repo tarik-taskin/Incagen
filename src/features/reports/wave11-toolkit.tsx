@@ -1,5 +1,5 @@
 // TASK-0041/181-200, 0042/121-150, 0043/121-160: Tembel yüklenen hareketli ölçümler, hedef, oran/yüzdelik, 2B yoğunluk ve stok sayım/SKT/kapsama araçları.
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { AnalysisTable } from "../../../functions/src/analysis/tabular-contract";
 import { t, useLocale } from "../../i18n/runtime";
 import {
@@ -10,6 +10,8 @@ import {
   evaluateTargets,
 } from "../files/wave11-analytics";
 import { computeDaysOfCover, inspectBatchExpiries, reconcilePhysicalCount } from "../files/wave11-metrics";
+
+const Wave12Toolkit = lazy(() => import("./wave12-toolkit"));
 
 interface Wave11ToolkitProps {
   table: AnalysisTable;
@@ -118,6 +120,9 @@ export default function Wave11Toolkit({ table }: Wave11ToolkitProps) {
             </div>
           )}
         </div>
+        <Suspense fallback={null}>
+          <Wave12Toolkit table={table} />
+        </Suspense>
       </div>
     </details>
   );

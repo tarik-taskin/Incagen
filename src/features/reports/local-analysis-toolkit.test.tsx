@@ -83,7 +83,7 @@ describe("LocalAnalysisToolkit", () => {
     const w10Summary = await screen.findByText("Stok, takvim ve filtre araçları");
     await user.click(w10Summary);
 
-    expect(screen.getByText(/Ücretli iş: 0/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Ücretli iş: 0/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Ege: 150/)).toBeInTheDocument();
     expect(screen.getByText(/Eksik ay: 2024-03/)).toBeInTheDocument();
 
@@ -105,5 +105,13 @@ describe("LocalAnalysisToolkit", () => {
     await user.click(synthButtons[0]);
     expect(screen.getByText(/SKT≤7g: 4/)).toBeInTheDocument();
     expect(screen.getByText(/Cover: 5g/)).toBeInTheDocument();
+
+    const w12Summary = await screen.findByText("Dağılım, senaryo ve üretim");
+    await user.click(w12Summary);
+    expect(screen.getByText(/IQR: 75/)).toBeInTheDocument();
+    expect(screen.getByText(/Peak3h: 20/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Üretim ve tedarik" }));
+    expect(screen.getByText(/BOM C: 6.6/)).toBeInTheDocument();
+    expect(screen.getByText(/FPY: %80/)).toBeInTheDocument();
   });
 });

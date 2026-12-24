@@ -1621,5 +1621,13 @@
   "Mali yıl başı": "Fiscal year start",
   "Eksik ay": "Missing month",
   "Ödeme mutabakatı": "Payment reconciliation",
-  "Oran, yüzdelik ve stok sayımı": "Ratios, percentiles, and stock count"
+  "Oran, yüzdelik ve stok sayımı": "Ratios, percentiles, and stock count",
+  "Dağılım, senaryo ve üretim": "Distribution, scenarios, and production",
+  "Üretim ve tedarik": "Production and procurement",
+  "Ek araçlar": "Extra tools",
+  "Aykırı değer ve yoğunlaşma": "Outliers and concentration",
+  "Belge ve kapasite": "Documents and capacity",
+  "İş akışı örnekleri": "Workflow samples",
+  "Biçim ve güven denetimi": "Formats and confidence audit",
+  "Özet ve dönem kapanışı": "Pivot and period close"
 }

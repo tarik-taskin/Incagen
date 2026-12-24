@@ -1621,5 +1621,13 @@
   "Mali yıl başı": "Geschäftsjahresbeginn",
   "Eksik ay": "Fehlender Monat",
   "Ödeme mutabakatı": "Zahlungsabgleich",
-  "Oran, yüzdelik ve stok sayımı": "Quoten, Perzentile und Inventur"
+  "Oran, yüzdelik ve stok sayımı": "Quoten, Perzentile und Inventur",
+  "Dağılım, senaryo ve üretim": "Verteilung, Szenarien und Produktion",
+  "Üretim ve tedarik": "Produktion und Beschaffung",
+  "Ek araçlar": "Weitere Werkzeuge",
+  "Aykırı değer ve yoğunlaşma": "Ausreißer und Konzentration",
+  "Belge ve kapasite": "Dokumente und Kapazität",
+  "İş akışı örnekleri": "Workflow-Beispiele",
+  "Biçim ve güven denetimi": "Formate und Vertrauensprüfung",
+  "Özet ve dönem kapanışı": "Pivot und Periodenabschluss"
 }

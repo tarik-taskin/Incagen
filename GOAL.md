@@ -14,10 +14,11 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — **Dalga 4 + 5 · Kategori, eksik değer, sütun anlamı, indirim/iade, kural kontrolü, sepet/birliktelik, çok dilli başlık ve sabit genişlikli metin (`0041/111–140`, `0042/011–050`, `0043/001–040`).** `3281427` ve `3e5bb2a` ile teslim edildi (`Quality #51617431072` 4/4, `OCR Benchmark #51617431080` yeşil).
 - [x] Sahip: Furkan — **Dalga 6 + 7 · Düzeltme çalışma alanı, kanal performansı, başlık matrisi, Excel biçim/formül denetimi, çapraz tablo birleştirme kilidi ve satış hunisi (`0041/141–160`, `0042/051–070`, `0043/041–070`).** `20fba8e` ve `978896c` ile teslim edildi (`Quality #51619283015` 4/4, `OCR Benchmark #51619283047` yeşil, canlı Netlify `6b2d4350fa38cf886392e4ce`).
 - [x] Sahip: Furkan — **Dalga 8 · Kohort elde tutma, sayfa yapı farkı ve ilişki inceleme (`0042/071–080`, `0043/071–080, 161–170`).** `ab279c0` ile teslim edildi (`Quality #51621119390` 4/4, `OCR Benchmark #51621119530` yeşil).
-- [~] Sahip: Furkan — **Dalga 9 + 10 + 11 · Teslimat OTIF/MRR, kayıt sınırı ve dönüşüm kaybı, stok defteri/transfer, sipariş-ödeme mutabakatı, dönem takvimi, ölçüm önerileri/filtreler, hareketli metrik/hedef, oran/yüzdelik/2B yoğunluk ve sayım/SKT/kapsama (`0041/161–200`, `0042/081–150`, `0043/081–160`).** Tembel yüklenen `LocalAnalysisToolkit` / `Wave10Toolkit` / `Wave11Toolkit` + 5 dil + testlerle yerel doğrulama geçti (`351.276` gzip bayt).
-- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/201–500`.** `0040` kalan satırlar ve `0041/201–500` (`0038`/`0039` mevcut kod+CI eşlemesi defterde güncellendi).
-- [ ] Sahip: Furkan — **Kalan `0042/151–500` (350 iş).** Gerçek arayüz akışları ve regresyon testleri.
-- [ ] Sahip: Furkan — **Kalan `0043/171–500` (330 yeni iş).** Gün içi desenler ve açıklanabilir senaryodan başlayarak.
+- [x] Sahip: Furkan — **Dalga 9 + 10 + 11 · Teslimat OTIF/MRR, kayıt sınırı ve dönüşüm kaybı, stok defteri/transfer, sipariş-ödeme mutabakatı, dönem takvimi, ölçüm önerileri/filtreler, hareketli metrik/hedef, oran/yüzdelik/2B yoğunluk ve sayım/SKT/kapsama (`0041/161–200`, `0042/081–150`, `0043/081–160`).** `cafa81a` ile teslim edildi (`Quality #51626878901` 4/4, `OCR Benchmark #51626878823` yeşil).
+- [~] Sahip: Furkan — **Dalga 12–16 · Hesap defteri/dağılım/IQR/Pareto, tedarik/BOM/üretim verimi, kapasite/PDF/dipnot, iş akışı SLA, kanıt gezinme/güven, sunum/JSON/NDJSON/sürüm farkı, anket/web/kargo/sayaç, birleştirme/pivot ve dönem kapanışı.** Tembel yüklenen `Wave12Toolkit` ve düz `<select>` seçicili `ExtendedLocalToolkits` + 5 dil + testlerle yerel doğrulama geçti (`352.218` gzip bayt).
+- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/361–500`.** `0040` kalan satırlar ve kalan `0041` maddeleri.
+- [ ] Sahip: Furkan — **Kalan `0042` maddeleri (`241–250`, `281–330`, `361–500`).** Gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **Kalan `0043` maddeleri (`271–280`, `321–340`, `371–500`).** Gerçek arayüz akışları ve regresyon testleri.
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
 

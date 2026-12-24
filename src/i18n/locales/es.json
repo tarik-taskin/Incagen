@@ -1621,5 +1621,13 @@
   "Mali yıl başı": "Inicio año fiscal",
   "Eksik ay": "Mes faltante",
   "Ödeme mutabakatı": "Conciliación de pagos",
-  "Oran, yüzdelik ve stok sayımı": "Ratios, percentiles y conteo"
+  "Oran, yüzdelik ve stok sayımı": "Ratios, percentiles y conteo",
+  "Dağılım, senaryo ve üretim": "Distribución, escenarios y producción",
+  "Üretim ve tedarik": "Producción y compras",
+  "Ek araçlar": "Herramientas extra",
+  "Aykırı değer ve yoğunlaşma": "Atípicos y concentración",
+  "Belge ve kapasite": "Documentos y capacidad",
+  "İş akışı örnekleri": "Ejemplos de flujo",
+  "Biçim ve güven denetimi": "Formatos y auditoría de confianza",
+  "Özet ve dönem kapanışı": "Tabla dinámica y cierre"
 }

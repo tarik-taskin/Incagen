@@ -9,6 +9,7 @@ import { computeDeliverySla, computeSubscriptionBridge } from "../files/delivery
 import { inspectReadingDecisionLoss, simulateRecordLimit } from "../files/limits-and-decisions";
 
 const Wave10Toolkit = lazy(() => import("./wave10-toolkit"));
+const ExtendedLocalToolkits = lazy(() => import("./extended-local-toolkits"));
 
 interface LocalAnalysisToolkitProps {
   table: AnalysisTable;
@@ -192,6 +193,9 @@ export default function LocalAnalysisToolkit({ table }: LocalAnalysisToolkitProp
         </div>
         <Suspense fallback={null}>
           <Wave10Toolkit table={table} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <ExtendedLocalToolkits table={table} />
         </Suspense>
       </div>
     </details>
