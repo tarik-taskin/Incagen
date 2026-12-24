@@ -46,5 +46,12 @@ describe("ExtendedLocalToolkits", () => {
     expect(screen.getByText(/Pivot: 10/)).toBeInTheDocument();
     expect(screen.getByText(/LFL: %20/)).toBeInTheDocument();
     expect(screen.getByText(/Close: Evet/)).toBeInTheDocument();
+
+    await user.selectOptions(select, "controls");
+    expect(screen.getByText(/DelOK: Evet/)).toBeInTheDocument();
+    expect(screen.getByText(/Exp: 100/)).toBeInTheDocument();
+    expect(screen.getByText(/Pay: 700/)).toBeInTheDocument();
+    expect(screen.getByText(/Recipe: Evet/)).toBeInTheDocument();
+    expect(screen.getByText(/Pick: 1/)).toBeInTheDocument();
   });
 });

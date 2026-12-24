@@ -27,8 +27,28 @@ import { analyzeWebSessions, calculateShippingCharge, computeFuelEfficiency, rec
 import { buildReviewPackageManifest, computeChartViewConfig, filterHistoryRecords } from "../files/wave16-review";
 import { buildPivotSummary, unionTablesVertically, unpivotWideTable } from "../files/wave16-transforms";
 import { compareLikeForLikeStores, evaluateForecastAccuracy, evaluatePeriodCloseChecklist } from "../files/wave16-domains";
+import {
+  checkDeletionPreflight,
+  classifyNumericRanges,
+  evaluateRentalCalendar,
+  maskSensitiveColumns,
+  reconcileExpenseSheet,
+  reconcileMarketplacePayout,
+  splitTextField,
+  summarizeBulkSelection,
+  summarizeQuotaStatus,
+} from "../files/wave17-modules";
+import {
+  buildAccessibleChartSpec,
+  buildSessionGlossary,
+  evaluateMaintenanceAndPicking,
+  inspectDocumentBlocks,
+  manageEvidenceBookmarks,
+  summarizeContentArchive,
+  validateReviewRecipe,
+} from "../files/wave18-gaps";
 
-type CategoryKey = "outliers" | "documents" | "workflows" | "formats" | "transforms";
+type CategoryKey = "outliers" | "documents" | "workflows" | "formats" | "transforms" | "controls";
 
 interface ExtendedLocalToolkitsProps {
   table: AnalysisTable;
@@ -119,6 +139,7 @@ export default function ExtendedLocalToolkits({ table }: ExtendedLocalToolkitsPr
             <option value="workflows">{t("İş akışı örnekleri")}</option>
             <option value="formats">{t("Biçim ve güven denetimi")}</option>
             <option value="transforms">{t("Özet ve dönem kapanışı")}</option>
+            <option value="controls">{t("Kontrol ve bölme")}</option>
           </select>
         </label>
         <span>{t("Ücretli iş")}: 0</span>
@@ -208,6 +229,45 @@ export default function ExtendedLocalToolkits({ table }: ExtendedLocalToolkitsPr
             <span>LFL: %{lfl.lflGrowthPct}</span>
             <span>WAPE: %{fc.wapePct}</span>
             <span>Close: {close.ready ? t("Evet") : t("Hayır")}</span>
+          </div>
+        );
+      })()}
+
+      {category === "controls" && (() => {
+        const bulk = summarizeBulkSelection([table.sourceId], [table.sourceId], { [table.sourceId]: table.rows });
+        const del = checkDeletionPreflight({ selectedIds: [table.sourceId], activeJobIds: [], snapshotVersion: 1, currentVersion: 1 });
+        const quota = summarizeQuotaStatus({ prepUsed: 1, prepLimit: 5, analysisUsed: 1, analysisReserved: 0, analysisLimit: 3, fetchedAgeMs: 5000 });
+        const ranges = classifyNumericRanges([10, 50], [{ label: "low", min: 0, max: 30 }, { label: "high", min: 30, max: null }]);
+        const split = splitTextField("A-B-C", "-", 2);
+        const mask = maskSensitiveColumns([{ col: "x" }], ["col"]);
+        const exp = reconcileExpenseSheet([{ receiptId: "R1", amount: 120, currency: "TRY", personalAmount: 20, fxRate: 1 }], [60, 40]);
+        const pay = reconcileMarketplacePayout({ grossSales: 1000, commission: 100, serviceFee: 50, campaignCredit: 20, refunds: 100, heldAmount: 70, receivedPayout: 700 });
+        const rent = evaluateRentalCalendar(10, 2, [{ id: "K1", asset: "A1", startH: 0, endH: 4 }]);
+        const chartSpec = buildAccessibleChartSpec([{ name: "A", values: [10, null, 20] }], { yAxisMin: 5 });
+        const docBlocks = inspectDocumentBlocks([{ id: 1, style: "heading", text: "H", internalTarget: "#a" }, { id: 2, style: "body", text: "X", deleted: true }]);
+        const glossary = buildSessionGlossary([{ abbr: "AR", expansion: "Accounts Receivable", section: "S1" }]);
+        const bms = manageEvidenceBookmarks([{ sourceId: table.sourceId, range: "R1", label: "L" }], [table.sourceId]);
+        const recipe = validateReviewRecipe({ name: "M", version: 1, requiredColumns: [] }, []);
+        const archive = summarizeContentArchive([{ contentId: "c1", dayIndex: 1, views: 10, uniqueReach: 5, watchMinutes: 20, durationMinutes: 4 }], 7);
+        const mp = evaluateMaintenanceAndPicking([{ equipmentId: "E1", part: "P1", completed: true, deferredCount: 0, dueDateMs: null }], [{ orderId: "O1", requested: 5, picked: 4, packed: 4 }]);
+        return (
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <span>Bulk: {bulk.selectedCount}</span>
+            <span>DelOK: {del.canProceed ? t("Evet") : t("Hayır")}</span>
+            <span>Q: {quota.analysisRemaining}</span>
+            <span>Rng: {ranges.counts.low}/{ranges.counts.high}</span>
+            <span>Split: {split.parts.length}</span>
+            <span>Mask: {String(mask.maskedRows[0]?.col ?? "")}</span>
+            <span>Exp: {exp.combinedTotal}</span>
+            <span>Pay: {pay.expectedNet}</span>
+            <span>Rent: {rent.idleHours}s</span>
+            <span>A11yChart: {chartSpec.truncatedAxis ? "!" : "OK"}</span>
+            <span>Docs: {docBlocks.keptBlocks.length}</span>
+            <span>Gloss: {glossary.length}</span>
+            <span>BM: {bms.bookmarks.length}</span>
+            <span>Recipe: {recipe.valid ? t("Evet") : t("Hayır")}</span>
+            <span>Arch: {archive.uniqueEntries}</span>
+            <span>Pick: {mp.pickShortages.length}</span>
           </div>
         );
       })()}
