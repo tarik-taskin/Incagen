@@ -11,13 +11,13 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 - [x] Sahip: Furkan — **Dalga 1 · Yayın kilidi, değerlendirme, test kararlılığı ve dosya kabul düzeltmeleri (`0040/031–040, 041–050, 201–240`, `0039/051–060`, `0038/E`, `0041/001, 071–100`).** `2d710f0` ve `8d75da4` ile teslim edildi (`Quality #51610534739` 4/4, `OCR Benchmark #51610534862` yeşil, canlı Netlify `6b2d377c98f6b1d31f89f868`, `rawBytesEqual: true`, `88/88` dosya & `7/7` rota, Functions `b04c0db` `gpt-6-luna` değişmedi).
 - [x] Sahip: Furkan — **Dalga 2 + 3 · Sepet etkileşimleri, yerel okuma önizlemesi, kayıt tekrarları ve satış köprüsü (`0041/011–070, 101–110`, `0042/001–010`).** `a1ca687` ile teslim edildi (`Quality #51615413517` 4/4, `OCR Benchmark #51615413579` yeşil; masaüstü/mobil Playwright E2E dahil).
-- [~] Sahip: Furkan — **Dalga 4 + 5 · Kategori, eksik değer, sütun anlamı, indirim/iade, kural kontrolü, sepet/birliktelik, çok dilli başlık ve sabit genişlikli metin (`0041/111–140`, `0042/011–050`, `0043/001–040`).** `3281427` ve Dalga 5 yerel UI/5 dil/testlerle tamamlandı.
-- [~] Sahip: Furkan — **Dalga 6 · Düzeltme çalışma alanı, kanal performansı, çok satırlı başlık matrisi ve Excel biçim inceleyici (`0041/141–150`, `0042/051–060`, `0043/041–060`).** `Wave6ToolsControl` + 5 dil + testlerle yerel doğrulama geçti (`347.317` gzip bayt).
-- [~] Sahip: Furkan — **Dalga 7 · Çapraz tablo birleştirme kilidi, dört aşamalı satış hunisi ve Excel formül denetimi (`0041/151–160`, `0042/061–070`, `0043/061–070`).** `Wave7ToolsControl` + 5 dil + testlerle yerel doğrulama geçti (`348.383` gzip bayt).
-- [~] Sahip: Furkan — **Dalga 8 · Kohort elde tutma, sayfa yapı farkı ve ilişki inceleme (`0042/071–080`, `0043/071–080, 161–170`).** Tembel yüklenen `LocalAnalysisToolkit` (`2.49 kB` gzip) + 5 dil + testlerle yerel doğrulama geçti (`349.254` gzip bayt).
-- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/161–500`.** `0040` kalan satırlar ve `0041/161–500` (`0038`/`0039` mevcut kod+CI eşlemesi defterde güncellendi).
-- [ ] Sahip: Furkan — **Kalan `0042/081–500` (420 iş).** Gerçek arayüz akışları ve regresyon testleri.
-- [ ] Sahip: Furkan — **Kalan `0043/081–160, 171–500` (410 yeni iş).** Kayıt sınırı simülasyonundan başlayarak.
+- [x] Sahip: Furkan — **Dalga 4 + 5 · Kategori, eksik değer, sütun anlamı, indirim/iade, kural kontrolü, sepet/birliktelik, çok dilli başlık ve sabit genişlikli metin (`0041/111–140`, `0042/011–050`, `0043/001–040`).** `3281427` ve `3e5bb2a` ile teslim edildi (`Quality #51617431072` 4/4, `OCR Benchmark #51617431080` yeşil).
+- [x] Sahip: Furkan — **Dalga 6 + 7 · Düzeltme çalışma alanı, kanal performansı, başlık matrisi, Excel biçim/formül denetimi, çapraz tablo birleştirme kilidi ve satış hunisi (`0041/141–160`, `0042/051–070`, `0043/041–070`).** `20fba8e` ve `978896c` ile teslim edildi (`Quality #51619283015` 4/4, `OCR Benchmark #51619283047` yeşil, canlı Netlify `6b2d4350fa38cf886392e4ce`).
+- [x] Sahip: Furkan — **Dalga 8 · Kohort elde tutma, sayfa yapı farkı ve ilişki inceleme (`0042/071–080`, `0043/071–080, 161–170`).** `ab279c0` ile teslim edildi (`Quality #51621119390` 4/4, `OCR Benchmark #51621119530` yeşil).
+- [~] Sahip: Furkan — **Dalga 9 + 10 + 11 · Teslimat OTIF/MRR, kayıt sınırı ve dönüşüm kaybı, stok defteri/transfer, sipariş-ödeme mutabakatı, dönem takvimi, ölçüm önerileri/filtreler, hareketli metrik/hedef, oran/yüzdelik/2B yoğunluk ve sayım/SKT/kapsama (`0041/161–200`, `0042/081–150`, `0043/081–160`).** Tembel yüklenen `LocalAnalysisToolkit` / `Wave10Toolkit` / `Wave11Toolkit` + 5 dil + testlerle yerel doğrulama geçti (`351.276` gzip bayt).
+- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/201–500`.** `0040` kalan satırlar ve `0041/201–500` (`0038`/`0039` mevcut kod+CI eşlemesi defterde güncellendi).
+- [ ] Sahip: Furkan — **Kalan `0042/151–500` (350 iş).** Gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **Kalan `0043/171–500` (330 yeni iş).** Gün içi desenler ve açıklanabilir senaryodan başlayarak.
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
 
