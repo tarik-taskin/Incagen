@@ -1570,5 +1570,14 @@
   "İhlal sayısı": "Incumplimientos",
   "Özel": "Personalizado",
   "Sabit genişlikli satır": "Línea de ancho fijo",
-  "Karakter / bayt": "Caracteres / bytes"
+  "Karakter / bayt": "Caracteres / bytes",
+  "Düzeltme alanı ve biçim kontrolü": "Área de corrección y formato",
+  "Boşlukları kırp (örnek)": "Recortar espacios (muestra)",
+  "Yeniden uygula": "Rehacer",
+  "CSV kopyası indir": "Descargar copia CSV",
+  "Değişen hücre": "Celdas cambiadas",
+  "Ham değer": "Valor bruto",
+  "Excel biçimi": "Formato Excel",
+  "Görünen": "Visible",
+  "Tıklama maliyeti": "Coste por clic"
 }

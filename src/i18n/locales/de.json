@@ -1570,5 +1570,14 @@
   "İhlal sayısı": "Verstöße",
   "Özel": "Benutzerdefiniert",
   "Sabit genişlikli satır": "Zeile mit fester Breite",
-  "Karakter / bayt": "Zeichen / Bytes"
+  "Karakter / bayt": "Zeichen / Bytes",
+  "Düzeltme alanı ve biçim kontrolü": "Korrekturbereich und Formatprüfung",
+  "Boşlukları kırp (örnek)": "Leerzeichen kürzen (Beispiel)",
+  "Yeniden uygula": "Wiederholen",
+  "CSV kopyası indir": "CSV-Kopie herunterladen",
+  "Değişen hücre": "Geänderte Zellen",
+  "Ham değer": "Rohwert",
+  "Excel biçimi": "Excel-Format",
+  "Görünen": "Anzeige",
+  "Tıklama maliyeti": "Kosten pro Klick"
 }

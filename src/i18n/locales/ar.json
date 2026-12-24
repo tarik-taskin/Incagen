@@ -1570,5 +1570,14 @@
   "İhlal sayısı": "المخالفات",
   "Özel": "مخصص",
   "Sabit genişlikli satır": "سطر ثابت العرض",
-  "Karakter / bayt": "محارف / بايت"
+  "Karakter / bayt": "محارف / بايت",
+  "Düzeltme alanı ve biçim kontrolü": "مساحة التصحيح وفحص التنسيق",
+  "Boşlukları kırp (örnek)": "إزالة المسافات (عينة)",
+  "Yeniden uygula": "إعادة",
+  "CSV kopyası indir": "تنزيل نسخة CSV",
+  "Değişen hücre": "الخلايا المعدّلة",
+  "Ham değer": "القيمة الخام",
+  "Excel biçimi": "تنسيق Excel",
+  "Görünen": "المعروض",
+  "Tıklama maliyeti": "تكلفة النقرة"
 }

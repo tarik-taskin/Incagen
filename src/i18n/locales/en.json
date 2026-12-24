@@ -1570,5 +1570,14 @@
   "İhlal sayısı": "Violations",
   "Özel": "Custom",
   "Sabit genişlikli satır": "Fixed-width line",
-  "Karakter / bayt": "Chars / bytes"
+  "Karakter / bayt": "Chars / bytes",
+  "Düzeltme alanı ve biçim kontrolü": "Correction workspace and format check",
+  "Boşlukları kırp (örnek)": "Trim spaces (sample)",
+  "Yeniden uygula": "Redo",
+  "CSV kopyası indir": "Download CSV copy",
+  "Değişen hücre": "Changed cells",
+  "Ham değer": "Raw value",
+  "Excel biçimi": "Excel format",
+  "Görünen": "Display",
+  "Tıklama maliyeti": "Cost per click"
 }
