@@ -8,6 +8,7 @@ import { buildLocalIntakePreview, type LocalIntakePreview } from "../../features
 import type { DelimiterCandidate } from "../../features/files/delimiter-inspector";
 import type { SupportedEncoding } from "../../features/files/encoding-preview";
 import { computeFileSizeShares, type CartMoveDirection } from "../../features/files/upload-cart";
+import { groupImportItems } from "../../features/files/import-semantics";
 import type { DuplicateContentWarning } from "../../hooks/use-file-selection";
 
 interface SelectedFileListProps {
@@ -154,6 +155,9 @@ export function SelectedFileList({
   const shareById = new Map(sizeShares.map(item => [item.id, item.shareOfLimit]));
   const pct = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 });
   const duplicateIds = new Set(duplicateWarnings.flatMap(item => item.ids));
+  const importBuckets = groupImportItems(
+    files.map(({ id, file }) => ({ id, name: file.name, requiresDecision: duplicateIds.has(id) })),
+  );
 
   return (
     <section className="rounded-3xl border border-border/70 bg-card/75 shadow-sm" aria-labelledby="selected-files-title">
@@ -161,6 +165,11 @@ export function SelectedFileList({
         <div>
           <h2 id="selected-files-title" className="font-semibold">{t("Seçilen dosyalar")}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{t("{0}/{1} dosya seçildi", files.length, limit)}</p>
+          {files.length > 0 && (
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {t("Hazır: {0}", importBuckets.ready.length)} · {t("Müdahale: {0}", importBuckets.interventionCount)}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canUndoRemoval && onUndoRemoval && (
