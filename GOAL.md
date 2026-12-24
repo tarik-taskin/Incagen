@@ -9,14 +9,10 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ### 2026-12-24 — Furkan / Antigravity: TASK-0043, denetim açıkları, 2160 satırlık takip ve yeni kapsam
 
-- [~] Sahip: Furkan — **Dalga 1 · Yayın kilidi, değerlendirme, test kararlılığı ve dosya kabul düzeltmeleri (`0040/031–040, 041–050, 201–240`, `0039/051–060`, `0038/E`, `0041/001–010, 071–100`).**
-  - `scripts/deploy-closed-functions.mjs` içinde gerçek Netlify dağıtım kaydı okunmadan yerel fallback üretimi kapatılacak; `files` sözlüğü, `deployId`/URL eşliği ve beklenen 5 benzersiz uç kipi zorunlu kılınacak.
-  - `scripts/evaluate-analysis-offline.mjs` içinde eksik hedef sayfa sessiz fallback'i kaldırılacak; `TRY` tutarı `ocrCloudUsd` alanına yazılmayacak; ayrı ret kontrolleri eklenecek.
-  - Varsayılan `npm run test:run` altında görülen 5000 ms zaman aşımlarının (`App.test.tsx`, `tabular-analysis-panel.test.tsx`, `tabular-session.test.tsx`) kök nedeni izole edilip düzeltilecek.
-  - Uzantısız reddedilen dosyalarda yerel ilk 4 KiB önizlemeyle biçim önerisi (yükleme kapalı kalarak), `table-preview-quality.ts` 7+ sütun karışık tür sayacı, `emptyCellRatio`/`distinctColumnSample` gösterimi ve 5 dilde yerel etiketler bağlanacak.
-- [ ] Sahip: Furkan — **Eski kabul boşlukları ve 0041/011–070 gerçek arayüz kanıtları.** `0038/001–200`, `0039/001–220`, `0040/001–240` ve `0041/001–100` (masaüstü/mobil E2E dahil).
-- [ ] Sahip: Furkan — **`0041/101–500` (400 iş).** Kayıt tekrarlarından başlayarak gerçek arayüz akışları ve regresyon testleri.
-- [ ] Sahip: Furkan — **`0042/001–500` (500 iş).** Satış köprüsünden başlayarak gerçek arayüz akışları ve regresyon testleri.
+- [x] Sahip: Furkan — **Dalga 1 · Yayın kilidi, değerlendirme, test kararlılığı ve dosya kabul düzeltmeleri (`0040/031–040, 041–050, 201–240`, `0039/051–060`, `0038/E`, `0041/001, 071–100`).** `2d710f0` ve `8d75da4` ile teslim edildi (`Quality #51610534739` 4/4, `OCR Benchmark #51610534862` yeşil, canlı Netlify `6b2d377c98f6b1d31f89f868`, `rawBytesEqual: true`, `88/88` dosya & `7/7` rota, Functions `b04c0db` `gpt-6-luna` değişmedi).
+- [~] Sahip: Furkan — **Dalga 2 + 3 · Sepet etkileşimleri, yerel okuma önizlemesi, kayıt tekrarları ve satış köprüsü (`0041/011–070, 101–110`, `0042/001–010`).** `use-file-selection.ts`, `selected-file-list.tsx`, `local-intake-preview.ts`, `record-duplicates.ts` + `DuplicateAuditControl`, `sales-bridge.ts` + `SalesBridgeControl` ve E2E testi eklendi; 5 dil doğrulandı.
+- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/111–500`.** `0038/001–200`, `0039/001–220`, `0040/001–240` kalan satırlar ve `0041/111–500`.
+- [ ] Sahip: Furkan — **Kalan `0042/011–500` (490 iş).** İndirim analizinden başlayarak gerçek arayüz akışları ve regresyon testleri.
 - [ ] Sahip: Furkan — **`0043/001–500` (500 yeni iş).** `001–100` içe aktarma, `101–200` keşif, `201–400` örnek iş akışları, `401–480` kullanım ve doğrulama, `481–500` teslim.
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip

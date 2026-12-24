@@ -287,3 +287,39 @@ test("iki dosyadan biri yüklendikten sonra kesilen yükleme Geçmişten açıl�
   expect(uploadedUrls.some(u => u.includes("file-0"))).toBe(false);
   expect(uploadedUrls.some(u => u.includes("file-1"))).toBe(true);
 });
+
+test("0041/001-050: kısmi seçim, uzantısız CSV önerisi, aynı içerik uyarısı, geri al, sıralama ve yerel okuma önizlemesi çalışır", async ({ page }) => {
+  await page.goto("/app/new-analysis");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await page.getByLabel("E-posta", { exact: true }).fill(`intake-${crypto.randomUUID()}@example.test`);
+  await page.getByLabel("Parola", { exact: true }).fill("Synthetic123!");
+  await page.getByLabel("Parola tekrarı", { exact: true }).fill("Synthetic123!");
+  await page.getByRole("button", { name: "Hesap oluştur", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Belgelerinizi analize hazırlayın" })).toBeVisible();
+
+  const csvBody = Buffer.from("Ürün;Tutar\nŞapka;100\nGömlek;200\n");
+  const input = page.getByLabel("Analiz edilecek dosyaları seç");
+  await input.setInputFiles([
+    { name: "ilk.csv", mimeType: "text/csv", buffer: csvBody },
+    { name: "kopya.csv", mimeType: "text/csv", buffer: csvBody },
+    { name: "satis", mimeType: "", buffer: Buffer.from("a,b\n1,2\n3,4\n") },
+  ]);
+
+  await expect(page.getByText("Kısmi seçim: 2 dosya eklendi, 1 dosya reddedildi.")).toBeVisible();
+  await expect(page.getByText(/İçerik CSV biçimine benziyor/)).toBeVisible();
+  await expect(page.getByText(/Aynı içeriğe sahip farklı adlı dosyalar algılandı/)).toBeVisible();
+
+  // Sıralama ve geri alma.
+  await page.getByRole("button", { name: "kopya.csv dosyasını yukarı taşı" }).click();
+  const list = page.getByRole("list", { name: "Seçilen dosyalar" });
+  await expect(list.getByRole("listitem").first()).toContainText("kopya.csv");
+  await page.getByRole("button", { name: "ilk.csv dosyasını kaldır" }).click();
+  await expect(list).not.toContainText("ilk.csv");
+  await page.getByRole("button", { name: "Son kaldırılanı geri al" }).click();
+  await expect(list).toContainText("ilk.csv");
+
+  // Yerel okuma önizlemesi ve ayraç değişikliği (kota/ağ yok).
+  await page.getByText("Yerel okuma önizlemesi").first().click();
+  await expect(page.getByRole("cell", { name: "Şapka" })).toBeVisible();
+  await checkLayout(page);
+});

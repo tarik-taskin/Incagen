@@ -248,11 +248,18 @@ describe("NewAnalysisPage", () => {
         files: [{ id: "f1", file: fakeFile, category: "Tablo" }],
         rejections: [],
         lastAccepted: [],
+        lastRemoved: null,
+        canUndoRemoval: false,
+        lastBatchSummary: null,
+        duplicateWarnings: [],
         addFiles: vi.fn(),
         removeFile: vi.fn(),
+        undoRemove: vi.fn(),
+        reorderFile: vi.fn(),
         clearFiles: vi.fn(),
         dismissAcceptance: vi.fn(),
         dismissRejections: vi.fn(),
+        dismissBatchSummary: vi.fn(),
       },
       draft: { title: "Üçüncü çeyrek", business: "Atlas", objective: "Satışları özetle" },
       setDraft: vi.fn(),
@@ -366,5 +373,37 @@ describe("NewAnalysisPage", () => {
     await user.click(screen.getByRole("button", { name: t("{0} dosyasını kaldır", "sunum-ozeti.pdf") }));
     await user.click(screen.getByRole("button", { name: t("{0} dosyasını kaldır", "sekmeli.tsv") }));
     expect(scopeNotice).toHaveTextContent(t("Seçilen {0} dosya belge hazırlığının ardından ilk tablo analizi (CSV/XLSX) için adaydır.", 2));
+  });
+
+  it("0041/001-050: kısmi kabul, uzantısız CSV önerisi, aynı içerik uyarısı, geri al, sıralama ve yerel okuma önizlemesini çalıştırır", async () => {
+    const user = userEvent.setup({ applyAccept: false, delay: null });
+    renderPage();
+    const input = screen.getByLabelText("Analiz edilecek dosyaları seç");
+
+    const csvA = new File(["tarih;tutar\n2026-01-01;100\n2026-01-02;200\n"], "ilk.csv", { type: "text/csv" });
+    const csvB = new File(["tarih;tutar\n2026-01-01;100\n2026-01-02;200\n"], "kopya.csv", { type: "text/csv" });
+    const noExt = new File(["a,b\n1,2\n3,4\n"], "satis", { type: "" });
+    await user.upload(input, [csvA, csvB, noExt]);
+
+    expect(await screen.findByText(/Kısmi seçim: 2 dosya eklendi, 1 dosya reddedildi/)).toBeInTheDocument();
+    expect(await screen.findByText(/İçerik CSV biçimine benziyor/)).toBeInTheDocument();
+    expect(await screen.findByText(/Aynı içeriğe sahip farklı adlı dosyalar algılandı/)).toBeInTheDocument();
+
+    // Sıralama: kopya.csv yukarı taşınınca ilk sıraya geçer.
+    await user.click(screen.getByRole("button", { name: "kopya.csv dosyasını yukarı taşı" }));
+    const list = screen.getByRole("list", { name: "Seçilen dosyalar" });
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("kopya.csv");
+
+    // Kaldır + Geri al.
+    await user.click(screen.getByRole("button", { name: "ilk.csv dosyasını kaldır" }));
+    expect(within(list).queryByText("ilk.csv")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Son kaldırılanı geri al" }));
+    expect(await screen.findByText("ilk.csv")).toBeInTheDocument();
+
+    // Yerel okuma önizlemesi: CSV açılınca noktalı virgül ayracı algılanır.
+    const previews = screen.getAllByText("Yerel okuma önizlemesi");
+    await user.click(previews[0]!);
+    expect(await screen.findByText("tarih")).toBeInTheDocument();
+    expect(screen.getByText("tutar")).toBeInTheDocument();
   });
 });

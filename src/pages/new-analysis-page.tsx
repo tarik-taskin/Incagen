@@ -22,7 +22,7 @@ export function NewAnalysisPage() {
   useLocale();
   const { selection, draft, setDraft, canUndoObjectiveExample, applyObjectiveExample, undoObjectiveExample, reusedNotice, dismissReusedNotice, busy, phase, error, activeId, start, completeDraft, dismissOutcome, cancel } = useWorkspace();
   const quota = useDailyQuota();
-  const { files, rejections, lastAccepted, addFiles, removeFile, clearFiles, dismissRejections } = selection;
+  const { files, rejections, lastAccepted, canUndoRemoval, lastBatchSummary, duplicateWarnings, addFiles, removeFile, undoRemove, reorderFile, clearFiles, dismissRejections, dismissBatchSummary } = selection;
   const navigate = useNavigate();
   const location = useLocation();
   const [editingBusiness, setEditingBusiness] = useState(() => !draft.business);
@@ -114,6 +114,12 @@ export function NewAnalysisPage() {
           </div>
         )}
         <SelectionScopeNotice files={files} />
+        {lastBatchSummary && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-xs text-foreground">
+            <span>{t("Kısmi seçim: {0} dosya eklendi, {1} dosya reddedildi.", lastBatchSummary.accepted, lastBatchSummary.rejected)}</span>
+            <Button variant="ghost" size="sm" onClick={dismissBatchSummary}>{t("Bildirimi kapat")}</Button>
+          </div>
+        )}
         {rejections.length > 0 && <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm">
           <h2 className="font-semibold">{t("Bazı dosyalar eklenemedi")}</h2>
           <ul className="mt-2 space-y-1">{rejections.map(r => (
@@ -132,7 +138,16 @@ export function NewAnalysisPage() {
           <Button variant="ghost" onClick={dismissRejections}>{t("Bildirimi kapat")}</Button>
         </div>}
         <fieldset disabled={busy} className="min-w-0">
-          <SelectedFileList files={files} limit={FREE_PLAN_FILE_LIMIT} onClear={() => { if (!busy) clearFiles(); }} onRemove={id => { if (!busy) removeFile(id); }} />
+          <SelectedFileList
+            files={files}
+            limit={FREE_PLAN_FILE_LIMIT}
+            canUndoRemoval={canUndoRemoval}
+            onUndoRemoval={() => { if (!busy) undoRemove?.(); }}
+            onReorder={(fromIndex, direction) => { if (!busy) reorderFile?.(fromIndex, direction); }}
+            duplicateWarnings={duplicateWarnings}
+            onClear={() => { if (!busy) clearFiles(); }}
+            onRemove={id => { if (!busy) removeFile(id); }}
+          />
         </fieldset>
       </div>
       <aside className="surface rounded-3xl border border-border bg-card p-5 shadow-sm xl:sticky xl:top-24" aria-label={t("Analiz ayarları")}>

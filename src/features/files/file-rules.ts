@@ -150,7 +150,7 @@ export function validateFileSelection(
 const SNIPPET_INSPECT_BYTES = 4096;
 
 // Dosyanın ilk baytlarını hem modern tarayıcılarda hem jsdom ortamında güvenle okur.
-async function readHeadBytes(file: Blob, maxBytes: number): Promise<Uint8Array> {
+export async function readHeadBytes(file: Blob, maxBytes: number): Promise<Uint8Array> {
   const slice = file.slice(0, maxBytes);
   if (typeof slice.arrayBuffer === "function") {
     return new Uint8Array(await slice.arrayBuffer());
