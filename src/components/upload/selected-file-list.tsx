@@ -4,7 +4,6 @@ import { LIMITS } from "../../../functions/src/contracts";
 import { Button } from "../ui/button";
 import { formatFileSize, isTabularAnalysisCandidate, type FileCategory, type PreparedFile } from "../../features/files/file-rules";
 import { computeFileSizeShares } from "../../features/files/upload-cart";
-import { suggestDelimitedFormat } from "../../features/files/file-intake-diagnostics";
 
 interface SelectedFileListProps {
   files: PreparedFile[];
@@ -60,10 +59,6 @@ export function SelectedFileList({ files, limit, onClear, onRemove }: SelectedFi
                   <span className={tabularCandidate ? "rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary dark:bg-secondary/15 dark:text-secondary" : "rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"}>
                     {tabularCandidate ? t("Tablo analizi adayı") : t("Yalnız belge hazırlığı")}
                   </span>
-                  {!file.name.includes(".") && (() => {
-                    const hint = suggestDelimitedFormat(file.name, "");
-                    return hint ? <span className="text-[11px] text-muted-foreground">{hint.toUpperCase()}</span> : null;
-                  })()}
                 </p>
               </div>
               <Button

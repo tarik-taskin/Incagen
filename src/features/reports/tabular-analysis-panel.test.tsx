@@ -79,7 +79,7 @@ describe("TabularAnalysisPanel - Görev 2 kapsam ve düzen kontrolleri", () => {
   });
 
   it("sayım seçildiğinde ölçüm alanını devre dışı bırakır ve kapsam özetine tüm kayıtları yansıtır", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const analysis = {
       id: "test-analysis-2",
       title: "Test 2",
@@ -128,7 +128,7 @@ describe("TabularAnalysisPanel - Görev 2 kapsam ve düzen kontrolleri", () => {
   });
 
   it("ölçüm alanı eksik olduğunda uyarı mesajı verir ve butonu kilitler", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const analysis = {
       id: "test-analysis-3",
       title: "Test 3",
@@ -153,7 +153,7 @@ describe("TabularAnalysisPanel - Görev 2 kapsam ve düzen kontrolleri", () => {
   });
 
   it("hesaplamadan önce seçili tablonun sütunlarını ve küçük satır örneğini iş başlatmadan gösterir", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.tables = [
       {
         sourceId: "file-0",
@@ -225,7 +225,7 @@ describe("TabularAnalysisPanel - Görev 2 kapsam ve düzen kontrolleri", () => {
   });
 
   it("aynı adlı dosyaları ayırt eder, tablo değişince geçersiz sütunu temizler, sorunlu tabloyu açıklar ve kayıt sayımı ayarını tutarlı gönderir", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.tables = [
       { sourceId: "file-0", fileName: "rapor.csv", sheet: null, columns: ["Kanal", "Gelir"], rows: 10, nonEmptyRows: 10 },
       { sourceId: "file-1", fileName: "rapor.csv", sheet: null, columns: ["Bölge", "Maliyet"], rows: 8, nonEmptyRows: 8 },
@@ -345,7 +345,7 @@ it("refreshes the signed-in Firebase token and reloads access without starting a
   mocks.access = "invite-required";
   let completeRefresh!: () => void;
   mocks.user.getIdToken.mockReturnValue(new Promise<void>(resolve => { completeRefresh = resolve; }));
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<TabularAnalysisPanel analysis={retryable} />);
   const recheck = await screen.findByRole("button", { name: "Erişimi kontrol et" });
   await user.click(recheck);
@@ -361,7 +361,7 @@ it("refreshes the signed-in Firebase token and reloads access without starting a
 
 it("disables generation after the server denies admission with a newer access decision", async () => {
   mocks.start.mockRejectedValue({ code: "functions/permission-denied", details: { analysisAccess: "invite-required" } });
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<TabularAnalysisPanel analysis={retryable} />);
   const button = await screen.findByRole("button", { name: "Yeniden dene" });
   await user.click(button);
@@ -387,7 +387,7 @@ it("tablo yoksa erişim uyarısı göstermeden yalnız CSV/XLSX yönlendirmesini
 });
 
 it("erişim yenileme hatasında seçimi korur, çift tıklamayı tekilleştirir ve geciken eski katalog yanıtının yeni erişimi ezmesini önler", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   let call = 0;
   let resolveStale!: (value: { data: { tables: AnalysisTable[]; access: "closed"; limits: { rows: number; groups: number; attempts: number } } }) => void;
   mocks.getTablesOverride = () => {
@@ -428,7 +428,7 @@ it("erişim yenileme hatasında seçimi korur, çift tıklamayı tekilleştirir 
 });
 
 it("alan doğrulama ve sunucu biçim hatasını aria-invalid ve aria-describedby ile ilgili alana bağlar; kullanıcı biçimi değiştirince işaret kalkar", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const badFormatJob = {
     ...retryable,
     id: "fmt-1",
@@ -476,7 +476,7 @@ it("kapsam özeti uzun dosya/sayfa/alan adlarını kırpmadan ve Arapça RTL ara
 });
 
 it("katalog yenilendiğinde şeması değişen tabloda geçersiz sütunu temizler, aynı kalan geçerli seçimi korur", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   mocks.access = "invite-required";
   mocks.tables = [{ sourceId: "file-1", fileName: "satislar.xlsx", sheet: "Q1", columns: ["Kategori", "Tutar", "Adet"], rows: 20 }];
   render(<TabularAnalysisPanel analysis={retryable} />);

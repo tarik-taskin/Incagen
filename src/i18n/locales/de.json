@@ -1482,5 +1482,14 @@
   "Belge dönemi": "Dokumentzeitraum",
   "Tablo dönemi": "Tabellenzeitraum",
   "Önizleme veri kalitesi": "Vorschau-Datenqualität",
-  "Blok": "Block"
+  "Blok": "Block",
+  "Boş hücre oranı": "Anteil leerer Zellen",
+  "Excel hata hücresi": "Excel-Fehlerzellen",
+  "Bozuk karakter (UTF-8)": "Ungültige Zeichen (UTF-8)",
+  "Görünmez boşluk": "Unsichtbare Leerzeichen",
+  "Belirsiz tarih (GG/AA)": "Mehrdeutige Daten (TT/MM)",
+  "Karışık tür sütunu": "Spalten mit gemischten Typen",
+  "Fazla sütunlu satır": "Zeilen mit zusätzlichen Spalten",
+  "{0} farklı değer": "{0} eindeutige Werte",
+  "İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin.": "Der Inhalt ähnelt {0}; benennen Sie die Datei zum Hochladen mit der Endung .{1} um."
 }

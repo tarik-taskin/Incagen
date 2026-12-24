@@ -7,6 +7,18 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-24 — Furkan / Antigravity: TASK-0043, denetim açıkları, 2160 satırlık takip ve yeni kapsam
+
+- [~] Sahip: Furkan — **Dalga 1 · Yayın kilidi, değerlendirme, test kararlılığı ve dosya kabul düzeltmeleri (`0040/031–040, 041–050, 201–240`, `0039/051–060`, `0038/E`, `0041/001–010, 071–100`).**
+  - `scripts/deploy-closed-functions.mjs` içinde gerçek Netlify dağıtım kaydı okunmadan yerel fallback üretimi kapatılacak; `files` sözlüğü, `deployId`/URL eşliği ve beklenen 5 benzersiz uç kipi zorunlu kılınacak.
+  - `scripts/evaluate-analysis-offline.mjs` içinde eksik hedef sayfa sessiz fallback'i kaldırılacak; `TRY` tutarı `ocrCloudUsd` alanına yazılmayacak; ayrı ret kontrolleri eklenecek.
+  - Varsayılan `npm run test:run` altında görülen 5000 ms zaman aşımlarının (`App.test.tsx`, `tabular-analysis-panel.test.tsx`, `tabular-session.test.tsx`) kök nedeni izole edilip düzeltilecek.
+  - Uzantısız reddedilen dosyalarda yerel ilk 4 KiB önizlemeyle biçim önerisi (yükleme kapalı kalarak), `table-preview-quality.ts` 7+ sütun karışık tür sayacı, `emptyCellRatio`/`distinctColumnSample` gösterimi ve 5 dilde yerel etiketler bağlanacak.
+- [ ] Sahip: Furkan — **Eski kabul boşlukları ve 0041/011–070 gerçek arayüz kanıtları.** `0038/001–200`, `0039/001–220`, `0040/001–240` ve `0041/001–100` (masaüstü/mobil E2E dahil).
+- [ ] Sahip: Furkan — **`0041/101–500` (400 iş).** Kayıt tekrarlarından başlayarak gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **`0042/001–500` (500 iş).** Satış köprüsünden başlayarak gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **`0043/001–500` (500 yeni iş).** `001–100` içe aktarma, `101–200` keşif, `201–400` örnek iş akışları, `401–480` kullanım ve doğrulama, `481–500` teslim.
+
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
 
 - [~] Sahip: Furkan — **Dalga 1 · Kritik denetim düzeltmeleri (`0040/027–028, 031–040, 091–098, 121–170, 171–200`, `0041/081, 083, 095–096`).**
@@ -16,7 +28,7 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
   - Dört `computeFileSha256` çağrısına (`workspace-provider.tsx` x2, `resume-upload-section.tsx`, `analysis-page.tsx`) iptal/hesap/unmount `AbortSignal` bağlandı.
   - `local-invoice-reconciliation-panel.tsx` belge ve tablo dönemlerini ayırdı (`documentPeriod`, `tablePeriod`); Ekim/Kasım aynı tutar (`11,500 USD`) `period-mismatch` regresyonu eklendi.
   - `tabular-analysis-panel.tsx` yeniden kullanım onay kartında somut `eski → yeni` kapsam farklarını (sayfa, ölçüm, grup, birim, sayı biçimi) gösterir.
-- [x] Sahip: Furkan — **Dalga 2 · Gerçek PDF/PNG parser çıktısı (`0040/041–050`) ve `0041/001–100` canlı arayüz bağlantısı.**
+- [~] Sahip: Furkan — **Dalga 2 · Gerçek PDF/PNG parser çıktısı (`0040/041–050`) ve `0041/001–100` canlı arayüz bağlantısı.** *(Codex denetiminde kalan boşluklar `TASK-0043` içinde yeniden açıldı.)*
   - `scripts/evaluate-analysis-offline.mjs` `buildMixedCandidateFromParsers` artık `parsePdfDocument` ve `runOcrEngine` çıktılarından gerçek tutar/sayfa/normalize `ocrBbox` üretiyor; `duplicate-a` → `duplicate-b` değişim regresyonu `14200` okuyup eski cevap anahtarında reddediliyor; Ubuntu `quality.yml` içine `tesseract-ocr` + `poppler-utils` eklendi.
   - `selected-file-list.tsx` (`computeFileSizeShares`, `suggestDelimitedFormat`), `workspace-provider.tsx` (`applyMonotonicProgress`) ve `tabular-analysis-panel.tsx` (`summarizeTablePreviewQuality` — tek açılır `Önizleme veri kalitesi` bölümü) üzerinden `0041/001–100` modülleri gerçek arayüze bağlandı.
 - [ ] Sahip: Furkan — **Kalan `TASK-0042` işleri.** `0041/101–500`, `0042/001–500` ve kalan `0038/0039/0040` satırları (.incagen-local/task-0042/ledger.json — 1660 tekil satır).

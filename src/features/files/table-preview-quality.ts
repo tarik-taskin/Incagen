@@ -41,14 +41,17 @@ export function summarizeTablePreviewQuality(table: AnalysisTable): TablePreview
   const fill = computeFillRatio(flatCells);
 
   let mixedTypeColumnCount = 0;
-  const distinctColumnSample = table.columns.slice(0, 6).map((column, colIdx) => {
+  const distinctColumnSample: Array<{ column: string; distinct: number; fillRatio: number }> = [];
+  table.columns.forEach((column, colIdx) => {
     const colValues = sampleRows.map(row => row[colIdx]);
     if (computeMixedTypeRatios(colValues).isMixed) mixedTypeColumnCount += 1;
-    return {
-      column,
-      distinct: countDistinctValues(colValues),
-      fillRatio: computeFillRatio(colValues).fillRatio,
-    };
+    if (colIdx < 6) {
+      distinctColumnSample.push({
+        column,
+        distinct: countDistinctValues(colValues),
+        fillRatio: computeFillRatio(colValues).fillRatio,
+      });
+    }
   });
 
   return {

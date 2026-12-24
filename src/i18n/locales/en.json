@@ -1482,5 +1482,14 @@
   "Belge dönemi": "Document period",
   "Tablo dönemi": "Table period",
   "Önizleme veri kalitesi": "Preview data quality",
-  "Blok": "Block"
+  "Blok": "Block",
+  "Boş hücre oranı": "Empty cell ratio",
+  "Excel hata hücresi": "Excel error cells",
+  "Bozuk karakter (UTF-8)": "Invalid characters (UTF-8)",
+  "Görünmez boşluk": "Invisible whitespace",
+  "Belirsiz tarih (GG/AA)": "Ambiguous dates (DD/MM)",
+  "Karışık tür sütunu": "Mixed-type columns",
+  "Fazla sütunlu satır": "Extra-column rows",
+  "{0} farklı değer": "{0} distinct values",
+  "İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin.": "The content looks like {0}; rename the file with a .{1} extension to upload it."
 }

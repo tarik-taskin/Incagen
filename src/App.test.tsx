@@ -1,7 +1,7 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ThemeProvider } from "./components/theme-provider";
 const authState = vi.hoisted(() => ({
@@ -29,8 +29,12 @@ describe("App routes", () => {
     authState.current = { user: { uid: "test-user", email: "test@example.test" }, loading: false, error: "" };
   });
 
+  afterEach(() => {
+    cleanup();
+  });
+
   it("oturumsuz analiz çağrısında landing üzerinde giriş modalını açar ve kapatır", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     authState.current = { user: null, loading: false, error: "" };
     renderApp("/");
 
@@ -60,7 +64,7 @@ describe("App routes", () => {
   });
 
   it("iç sayfalar arasında dosya seçimini korur", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     // Taslak senaryosu, lazy modüllerin soğuk derleme süresinden bağımsız çalışır.
     await Promise.all([
       import("./components/require-auth"), import("./components/layout/app-shell"),
@@ -85,7 +89,7 @@ describe("App routes", () => {
   });
 
   it("uygulama kabuğu içinde geçmişten ayarlara ve plan karşılaştırmasına geçer", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp("/app/history");
 
     expect(await screen.findByRole("heading", { name: "Geçmiş analizleriniz" })).toBeInTheDocument();
@@ -101,7 +105,7 @@ describe("App routes", () => {
   });
 
   it("Premium geçiş çağrısında kısa üyelik bilgisini gösterir", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp("/app/new-analysis");
 
     await user.click(await screen.findByRole("button", { name: "Premium’a geç" }));

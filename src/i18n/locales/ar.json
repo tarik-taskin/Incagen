@@ -1482,5 +1482,14 @@
   "Belge dönemi": "فترة المستند",
   "Tablo dönemi": "فترة الجدول",
   "Önizleme veri kalitesi": "جودة بيانات المعاينة",
-  "Blok": "كتلة"
+  "Blok": "كتلة",
+  "Boş hücre oranı": "نسبة الخلايا الفارغة",
+  "Excel hata hücresi": "خلايا أخطاء Excel",
+  "Bozuk karakter (UTF-8)": "محارف غير صالحة (UTF-8)",
+  "Görünmez boşluk": "مسافات غير مرئية",
+  "Belirsiz tarih (GG/AA)": "تواريخ ملتبسة (يوم/شهر)",
+  "Karışık tür sütunu": "أعمدة مختلطة الأنواع",
+  "Fazla sütunlu satır": "صفوف بأعمدة إضافية",
+  "{0} farklı değer": "{0} قيم مختلفة",
+  "İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin.": "يبدو المحتوى بتنسيق {0}؛ أعد تسمية الملف بالامتداد .{1} لرفعه."
 }

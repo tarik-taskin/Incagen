@@ -116,7 +116,19 @@ export function NewAnalysisPage() {
         <SelectionScopeNotice files={files} />
         {rejections.length > 0 && <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm">
           <h2 className="font-semibold">{t("Bazı dosyalar eklenemedi")}</h2>
-          <ul className="mt-2 space-y-1">{rejections.map(r => <li key={r.id} className="break-words"><bdi>{r.fileName}</bdi>: {t(r.reason)}</li>)}</ul>
+          <ul className="mt-2 space-y-1">{rejections.map(r => (
+            <li key={r.id} className="break-words">
+              <bdi>{r.fileName}</bdi>: {t(r.reason)}
+              {r.formatHint && (
+                <span className="ms-1 text-xs text-muted-foreground">
+                  {t("İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin.", r.formatHint.toUpperCase(), r.formatHint)}
+                </span>
+              )}
+              {r.mismatchHint && (
+                <span className="ms-1 text-xs text-muted-foreground">{r.mismatchHint}</span>
+              )}
+            </li>
+          ))}</ul>
           <Button variant="ghost" onClick={dismissRejections}>{t("Bildirimi kapat")}</Button>
         </div>}
         <fieldset disabled={busy} className="min-w-0">

@@ -1482,5 +1482,14 @@
   "Belge dönemi": "Belge dönemi",
   "Tablo dönemi": "Tablo dönemi",
   "Önizleme veri kalitesi": "Önizleme veri kalitesi",
-  "Blok": "Blok"
+  "Blok": "Blok",
+  "Boş hücre oranı": "Boş hücre oranı",
+  "Excel hata hücresi": "Excel hata hücresi",
+  "Bozuk karakter (UTF-8)": "Bozuk karakter (UTF-8)",
+  "Görünmez boşluk": "Görünmez boşluk",
+  "Belirsiz tarih (GG/AA)": "Belirsiz tarih (GG/AA)",
+  "Karışık tür sütunu": "Karışık tür sütunu",
+  "Fazla sütunlu satır": "Fazla sütunlu satır",
+  "{0} farklı değer": "{0} farklı değer",
+  "İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin.": "İçerik {0} biçimine benziyor; yüklemek için dosya adını .{1} uzantısıyla güncelleyin."
 }

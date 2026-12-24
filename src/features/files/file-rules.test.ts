@@ -5,6 +5,7 @@ import {
   getFileExtension,
   getFileIdentity,
   getSupportedFormatGroups,
+  inspectRejectedFileFormats,
   isSupportedFile,
   validateFileSelection,
 } from "./file-rules";
@@ -85,5 +86,16 @@ describe("file rules", () => {
     expect(listedExtensions).toContain("tsv");
     expect(new Set(listedExtensions)).toEqual(new Set(SUPPORTED_FILE_EXTENSIONS));
     expect(listedExtensions).not.toContain("exe");
+  });
+
+  it("0041/001: uzantısız CSV içerikli reddedilen dosyada .csv önerir; boş dosyada öneri üretmez ve yüklemeyi açmaz", async () => {
+    const csvLike = new File(["tarih,tutar\n2026-01-01,100\n2026-01-02,200\n"], "satis", { type: "" });
+    const emptyNoExt = new File([""], "bos", { type: "" });
+    const { accepted, rejected } = validateFileSelection([], [csvLike, emptyNoExt]);
+    expect(accepted).toHaveLength(0);
+    expect(rejected).toHaveLength(2);
+    const hints = await inspectRejectedFileFormats([csvLike, emptyNoExt], rejected);
+    expect(hints.get(rejected[0]!.id)?.formatHint).toBe("csv");
+    expect(hints.get(rejected[1]!.id)).toBeUndefined();
   });
 });

@@ -1,3 +1,4 @@
+import { explainExtensionMismatch, suggestDelimitedFormat } from "./file-intake-diagnostics";
 import { PLAN_RULES } from "../plans/plan-rules";
 import {
   getSupportedExtension,
@@ -44,6 +45,8 @@ export interface FileRejection {
   id: string;
   fileName: string;
   reason: string;
+  formatHint?: "csv" | "tsv";
+  mismatchHint?: string;
 }
 
 // Dosya adındaki son uzantıyı küçük harfli ve karşılaştırılabilir biçimde döndürür.
@@ -142,4 +145,55 @@ export function validateFileSelection(
   });
 
   return { accepted, rejected };
+}
+
+const SNIPPET_INSPECT_BYTES = 4096;
+
+// Dosyanın ilk baytlarını hem modern tarayıcılarda hem jsdom ortamında güvenle okur.
+async function readHeadBytes(file: Blob, maxBytes: number): Promise<Uint8Array> {
+  const slice = file.slice(0, maxBytes);
+  if (typeof slice.arrayBuffer === "function") {
+    return new Uint8Array(await slice.arrayBuffer());
+  }
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result && typeof reader.result !== "string") resolve(new Uint8Array(reader.result));
+      else resolve(new Uint8Array());
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Dosya önizlemesi okunamadı."));
+    reader.readAsArrayBuffer(slice);
+  });
+}
+
+// Desteklenmeyen veya uzantısız reddedilen dosyalarda ilk 4 KiB yerel önizlemeyle biçim önerisi üretir; yüklemeyi açmaz.
+export async function inspectRejectedFileFormats(
+  incomingFiles: File[],
+  rejected: FileRejection[],
+): Promise<Map<string, { formatHint?: "csv" | "tsv"; mismatchHint?: string }>> {
+  const hints = new Map<string, { formatHint?: "csv" | "tsv"; mismatchHint?: string }>();
+  const filesByIndex = new Map<number, File>();
+  incomingFiles.forEach((file, index) => filesByIndex.set(index, file));
+  for (const item of rejected) {
+    if (item.reason !== "Bu dosya türü şu anda desteklenmiyor.") continue;
+    const idParts = item.id.split("::");
+    const indexPart = idParts.length >= 2 ? Number(idParts[idParts.length - 2]) : Number.NaN;
+    const file = Number.isInteger(indexPart) && filesByIndex.has(indexPart)
+      ? filesByIndex.get(indexPart)
+      : incomingFiles.find(candidate => candidate.name === item.fileName);
+    if (!file || file.size === 0) continue;
+    try {
+      const bytes = await readHeadBytes(file, SNIPPET_INSPECT_BYTES);
+      const mismatchHint = explainExtensionMismatch(file.name, bytes) ?? undefined;
+      const snippet = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      const suggested = mismatchHint ? null : suggestDelimitedFormat(file.name, snippet);
+      const formatHint = suggested === "csv" || suggested === "tsv" ? suggested : undefined;
+      if (formatHint || mismatchHint) {
+        hints.set(item.id, { ...(formatHint ? { formatHint } : {}), ...(mismatchHint ? { mismatchHint } : {}) });
+      }
+    } catch {
+      // Yerel önizleme okunamazsa ret mesajı olduğu gibi korunur.
+    }
+  }
+  return hints;
 }

@@ -29,4 +29,21 @@ describe("summarizeTablePreviewQuality (0041/031-100)", () => {
     expect(summary.mixedTypeColumnCount).toBeGreaterThanOrEqual(1);
     expect(summary.distinctColumnSample).toHaveLength(3);
   });
+
+  it("counts mixed-type columns beyond the sixth column while keeping sample display bounded", () => {
+    const wideTable: AnalysisTable = {
+      sourceId: "file-wide",
+      fileName: "genis.csv",
+      sheet: "",
+      columns: ["C1", "C2", "C3", "C4", "C5", "C6", "C7"],
+      rows: 2,
+      sampleRows: [
+        { row: 2, values: ["a", "b", "c", "d", "e", "f", 100] },
+        { row: 3, values: ["g", "h", "i", "j", "k", "l", "metin"] },
+      ],
+    };
+    const summary = summarizeTablePreviewQuality(wideTable);
+    expect(summary.mixedTypeColumnCount).toBe(1);
+    expect(summary.distinctColumnSample).toHaveLength(6);
+  });
 });
