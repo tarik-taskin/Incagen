@@ -390,10 +390,13 @@ export function validateLiveManifestPair({
   deployRawText,
   deployRecord,
   expectedSiteId,
+  expectedDeployId,
   expectedCommit,
   expectedMode = "cloud-preview",
   diagnosticEnabled = false,
   endpointStates = [],
+  expectedEndpoints,
+  expectedEndpointEnabled,
 }) {
   if (!deployRecord || typeof deployRecord !== "object") {
     throw new Error("Gerçek Netlify dağıtım kaydı eksik.");
@@ -406,13 +409,37 @@ export function validateLiveManifestPair({
   if (typeof deployId !== "string" || !/^[a-f0-9]{8,24}$/.test(deployId) || /^(.)\1+$/.test(deployId)) {
     throw new Error("Netlify dağıtım kimliği geçersiz.");
   }
+  if (expectedDeployId && deployId !== expectedDeployId) {
+    throw new Error("Netlify dağıtım kimliği beklenen yayınla eşleşmiyor.");
+  }
   // 053: Taslak dağıtım üretim kanıtı olarak kabul edilmez.
   if (deployRecord.context !== "production") {
     throw new Error("Yalnız production bağlamındaki dağıtım kabul edilir.");
   }
+  const expectedDeployUrl = `https://${deployId}--incagen.netlify.app`;
+  const declaredDeployUrl = deployRecord.deploy_ssl_url ?? deployRecord.deploy_url;
+  if (declaredDeployUrl !== undefined && declaredDeployUrl !== null) {
+    if (typeof declaredDeployUrl !== "string" || declaredDeployUrl.replace(/\/$/, "") !== expectedDeployUrl) {
+      throw new Error("Netlify dağıtım URL’si beklenen değişmez dağıtım adresiyle eşleşmiyor.");
+    }
+  }
   if (!prodManifest || !deployManifest) {
     throw new Error("Üretim veya değişmez dağıtım manifesti eksik.");
   }
+  const countManifestFiles = (manifest, label) => {
+    const files = manifest?.files;
+    if (Array.isArray(files)) {
+      if (files.length === 0) throw new Error(`Manifest (${label}) dosya listesi boş.`);
+      return files.length;
+    }
+    if (files && typeof files === "object") {
+      const keys = Object.keys(files);
+      if (keys.length === 0) throw new Error(`Manifest (${label}) dosya sözlüğü boş.`);
+      return keys.length;
+    }
+    throw new Error(`Manifest (${label}) dosya listesi veya sözlüğü eksik.`);
+  };
+  let fileCount = 0;
   for (const [label, manifest] of [["üretim", prodManifest], ["değişmez", deployManifest]]) {
     if (typeof manifest?.revision?.dirty !== "boolean" || manifest.revision.dirty === true) {
       throw new Error(`Manifest (${label}) dirty alanı eksik veya kirli ağaç bildiriyor.`);
@@ -423,6 +450,8 @@ export function validateLiveManifestPair({
     if (expectedCommit && manifest?.revision?.commit !== expectedCommit) {
       throw new Error(`Manifest (${label}) commit SHA değeri eşleşmiyor.`);
     }
+    const count = countManifestFiles(manifest, label);
+    if (label === "üretim") fileCount = count;
   }
   if (typeof prodRawText === "string" && typeof deployRawText === "string") {
     if (!Buffer.from(prodRawText, "utf8").equals(Buffer.from(deployRawText, "utf8"))) {
@@ -434,6 +463,24 @@ export function validateLiveManifestPair({
   if (diagnosticEnabled === true) {
     throw new Error("Teşhis ucu (checkGemini) açıkken dağıtım doğrulanamaz.");
   }
+  if (Array.isArray(expectedEndpoints) && expectedEndpoints.length > 0) {
+    const expectedSet = new Set(expectedEndpoints);
+    const seen = new Set();
+    for (const item of endpointStates) {
+      if (!item?.name || seen.has(item.name) || !expectedSet.has(item.name)) {
+        throw new Error("Doğrulanan uç kümesi beklenen davetli uç listesiyle eşleşmiyor.");
+      }
+      seen.add(item.name);
+    }
+    if (seen.size !== expectedSet.size) {
+      throw new Error("Doğrulanan uç kümesi eksik; tüm beklenen uçlar gereklidir.");
+    }
+    for (const item of endpointStates) {
+      if (typeof expectedEndpointEnabled === "boolean" && Boolean(item.enabled) !== expectedEndpointEnabled) {
+        throw new Error(`Uç (${item.name}) beklenen kipte değil.`);
+      }
+    }
+  }
   const modes = new Set(endpointStates.map(item => Boolean(item.enabled)));
   if (modes.size > 1) {
     throw new Error("Davetli analiz uçları arasında kip sapması tespit edildi.");
@@ -444,8 +491,25 @@ export function validateLiveManifestPair({
     deployId,
     commit: prodManifest.revision.commit,
     mode: prodManifest.mode,
-    fileCount: Array.isArray(prodManifest.files) ? prodManifest.files.length : null,
+    fileCount,
   };
+}
+
+// Gerçek Netlify dağıtım kaydını salt okunur API üzerinden doğrular; yerel fallback üretmez.
+async function defaultFetchDeployRecord(deployId, { env, siteId = defaultNetlifySiteId } = {}) {
+  const token = env?.NETLIFY_AUTH_TOKEN?.trim();
+  if (!token) {
+    throw new Error("Gerçek Netlify dağıtım kaydı okunamadı: NETLIFY_AUTH_TOKEN eksik; mutasyon başlatılmadı.");
+  }
+  const response = await fetch(`https://api.netlify.com/api/v1/sites/${siteId}/deploys/${deployId}`, {
+    headers: { authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Gerçek Netlify dağıtım kaydı okunamadı (HTTP ${response.status}); mutasyon başlatılmadı.`);
+  }
+  return response.json();
 }
 
 // Canlı Netlify manifestini ham bayt metniyle birlikte salt okunur okur.
@@ -668,6 +732,8 @@ export async function deployClosedFunctions(args, deps = {}) {
       expectedCommit: parsedArgs.expectedCommit,
       diagnosticEnabled,
       endpointStates,
+      expectedEndpoints: inviteBetaFunctions,
+      expectedEndpointEnabled: true,
     });
   }
 
@@ -790,16 +856,22 @@ export async function deployClosedFunctions(args, deps = {}) {
     ) {
       throw new Error("Plan ile mutasyon arasında eşzamanlı canlı yayın değişikliği algılandı; yeni plan ile yeniden doğrulayın.");
     }
-    // 0040/031-040: Önceki davetli yayın deployId biliniyorsa gerçek CLI yolunda da ham bayt manifest çifti zorunlu doğrulanır.
+    // 0040/031-040: Mutasyon öncesi Quality CI sonucu yeniden doğrulanır; değiştiyse sıfır mutasyonla durur.
+    const recheckedQuality = checkGitHubQuality(preDeploySnapshot.commit, {
+      checkQuality: deps.checkQuality,
+      ciEvidencePath: parsedArgs.ciEvidencePath ? resolve(root, parsedArgs.ciEvidencePath) : undefined,
+      readEvidenceFile: path => readEvidence(path),
+      runExec,
+      planOnly: false,
+    });
+    if (recheckedQuality.status !== "verified") {
+      throw new Error(recheckedQuality.reason ?? "Mutasyon öncesi GitHub Quality sonucu doğrulanamadı.");
+    }
+    // 0040/031-040: Önceki davetli yayın deployId biliniyorsa gerçek Netlify kaydı ve ham bayt manifest çifti zorunlu doğrulanır (yerel fallback yok).
     if (verifiedEvidence?.kind === "prior-invite-release" && verifiedEvidence.deployId) {
       const fetchManifestRawByUrl = resolveManifestRawFetcher(deps);
-      const deployRecord = deps.fetchDeployRecord
-        ? await deps.fetchDeployRecord(verifiedEvidence.deployId)
-        : {
-            site_id: verifiedEvidence.siteId ?? (verifiedEvidence.site === siteUrl ? defaultNetlifySiteId : ""),
-            id: verifiedEvidence.deployId,
-            context: verifiedEvidence.context ?? "production",
-          };
+      const fetchDeployRecord = deps.fetchDeployRecord ?? (id => defaultFetchDeployRecord(id, { env, siteId: defaultNetlifySiteId }));
+      const deployRecord = await fetchDeployRecord(verifiedEvidence.deployId);
       const deployUrl = deployRecord?.deploy_ssl_url
         ?? deployRecord?.deploy_url
         ?? `https://${verifiedEvidence.deployId}--incagen.netlify.app`;
@@ -807,6 +879,10 @@ export async function deployClosedFunctions(args, deps = {}) {
         fetchManifestRawByUrl(siteUrl),
         fetchManifestRawByUrl(deployUrl),
       ]);
+      const endpointStates = (preDeploySnapshot.functions ?? []).map(fn => ({
+        name: fn.name,
+        enabled: fn.analysisEnabled === true,
+      }));
       validateLiveManifestPair({
         prodManifest: prodEntry.manifest,
         deployManifest: deployEntry.manifest,
@@ -814,8 +890,12 @@ export async function deployClosedFunctions(args, deps = {}) {
         deployRawText: deployEntry.rawText,
         deployRecord,
         expectedSiteId: defaultNetlifySiteId,
+        expectedDeployId: verifiedEvidence.deployId,
         expectedCommit: verifiedEvidence.commit,
         diagnosticEnabled: preDeploySnapshot.diagnosticEnabledBefore === true,
+        endpointStates,
+        expectedEndpoints: inviteBetaFunctions,
+        expectedEndpointEnabled: true,
       });
     }
 

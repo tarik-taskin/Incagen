@@ -446,6 +446,7 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     revision: { commit: prevSha, dirty: false },
     mode: "cloud-preview",
     flags: { tabularAnalysisEnabled: true, authOnlyPreview: false },
+    files: { "index.html": { sha256: "a".repeat(64), bytes: 120 } },
   };
   const priorManifestRaw = JSON.stringify(priorManifestObj);
   const commonDeps = {
@@ -456,6 +457,12 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     request,
     fetchLiveManifest: async () => priorManifestObj,
     fetchManifestRawByUrl: async () => ({ rawText: priorManifestRaw, manifest: priorManifestObj }),
+    fetchDeployRecord: async id => ({
+      site_id: "9a03e44c-44d8-4c0b-8443-91fba5b9abf9",
+      id,
+      context: "production",
+      deploy_ssl_url: `https://${id}--incagen.netlify.app`,
+    }),
     checkQuality: () => ({ status: "verified", workflowName: "Quality", branch: "main", commit: headSha, runId: 49038294479 }),
     readEvidenceFile: () => JSON.stringify({ commit: prevSha, beta: "invite-only", deployId: "6b1dd852930311aa9ce10b1b", project, site: siteUrl }),
   };
@@ -564,7 +571,33 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
   }), /INCAGEN_NARRATIVE_PROVIDER/);
   assert.equal(deployCalls, 2);
 
-  // 0040/031-040: Ham bayt uyumsuzluğunda veya production dışı deploy bağlamında sıfır mutasyon ile reddeder.
+  // 0040/031-040: Gerçek deploy kaydı okuyucusu yoksa yerel kanıttan sahte kayıt üretmez; sıfır mutasyonla reddeder.
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    fetchDeployRecord: undefined,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /Netlify dağıtım kaydı okunamadı|NETLIFY_AUTH_TOKEN/);
+  assert.equal(deployCalls, 2);
+
+  // 0040/031-040: Ön kontrol sonrası Quality CI durumu değişirse mutasyon başlamaz.
+  let qualityCalls = 0;
+  currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    checkQuality: () => {
+      qualityCalls += 1;
+      return qualityCalls === 1
+        ? { status: "verified", workflowName: "Quality", branch: "main", commit: headSha, runId: 49038294479 }
+        : { status: "unreadable", reason: "CI sonucu değişti." };
+    },
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /CI sonucu değişti/);
+  assert.equal(deployCalls, 2);
+
+  // 0040/031-040: Ham bayt uyumsuzluğunda, yanlış URL'de, eksik files listesinde veya production dışı deploy bağlamında sıfır mutasyon ile reddeder.
   currentInviteRecords = makeInviteRecords(inviteBetaFunctions.map(() => ({ enabled: true, sha: prevSha })));
   await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
     ...commonDeps,
@@ -575,6 +608,13 @@ test("supports read-only --invite-beta --plan, 5-endpoint invite deploy with evi
     }),
     prepareAndDeploy: async () => { deployCalls += 1; },
   }), /ham baytları eşleşmiyor|uyuşmuyor/);
+  assert.equal(deployCalls, 2);
+  await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
+    ...commonDeps,
+    env: { INCAGEN_INVITE_BETA_DEPLOY: "1" },
+    fetchDeployRecord: async id => ({ site_id: "9a03e44c-44d8-4c0b-8443-91fba5b9abf9", id, context: "production", deploy_ssl_url: "https://other--incagen.netlify.app" }),
+    prepareAndDeploy: async () => { deployCalls += 1; },
+  }), /dağıtım URL/);
   assert.equal(deployCalls, 2);
   await assert.rejects(() => deployClosedFunctions(["--invite-beta", "--prior-evidence", "invite.json"], {
     ...commonDeps,
@@ -948,6 +988,28 @@ test("052-058: validateLiveManifestPair binds site/deploy record, rejects drafts
   assert.throws(() => validateLiveManifestPair({ prodManifest: { ...manifest, revision: { commit } }, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit }), /dirty/);
   assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, diagnosticEnabled: true }), /checkGemini/);
   assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, endpointStates: [{ name: "a", enabled: true }, { name: "b", enabled: false }] }), /kip sapması/);
+
+  // 0040/031-040: Boş/eksik files sözlüğü, yanlış deployId/URL ve 0 / 1 kapalı / 5 kapalı uç listeleri reddedilir.
+  const dictManifest = { ...manifest, files: { "index.html": { sha256: "a".repeat(64) }, "app.js": { sha256: "b".repeat(64) } } };
+  const dictOk = validateLiveManifestPair({
+    prodManifest: dictManifest,
+    deployManifest: dictManifest,
+    deployRecord: { ...deployRecord, deploy_ssl_url: `https://${deployRecord.id}--incagen.netlify.app` },
+    expectedSiteId: "site-123",
+    expectedDeployId: deployRecord.id,
+    expectedCommit: commit,
+    expectedEndpoints: inviteBetaFunctions,
+    expectedEndpointEnabled: true,
+    endpointStates: inviteBetaFunctions.map(name => ({ name, enabled: true })),
+  });
+  assert.equal(dictOk.fileCount, 2);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: { ...manifest, files: {} }, deployManifest: { ...manifest, files: {} }, deployRecord, expectedSiteId: "site-123", expectedCommit: commit }), /dosya/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: { ...manifest, files: undefined }, deployManifest: { ...manifest, files: undefined }, deployRecord, expectedSiteId: "site-123", expectedCommit: commit }), /dosya/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedDeployId: "6b271a4b2d005d6b23c861eb", expectedCommit: commit }), /kimliği/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord: { ...deployRecord, deploy_ssl_url: "https://spoof--incagen.netlify.app" }, expectedSiteId: "site-123", expectedCommit: commit }), /dağıtım URL/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, expectedEndpoints: inviteBetaFunctions, expectedEndpointEnabled: true, endpointStates: [] }), /uç kümesi/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, expectedEndpoints: inviteBetaFunctions, expectedEndpointEnabled: true, endpointStates: [{ name: "createAnalysis", enabled: false }] }), /uç kümesi/);
+  assert.throws(() => validateLiveManifestPair({ prodManifest: manifest, deployManifest: manifest, deployRecord, expectedSiteId: "site-123", expectedCommit: commit, expectedEndpoints: inviteBetaFunctions, expectedEndpointEnabled: true, endpointStates: inviteBetaFunctions.map(name => ({ name, enabled: false })) }), /beklenen kipte değil/);
 });
 
 test("0040/031-037: deployClosedFunctions --verify-manifest-pair validates live prod/deploy manifests and endpoint state through CLI", async () => {

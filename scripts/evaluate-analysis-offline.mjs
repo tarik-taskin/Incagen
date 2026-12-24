@@ -868,45 +868,70 @@ export function parseJsonRejectDuplicateKeys(rawJson) {
   return JSON.parse(rawJson);
 }
 
-// 0040/041-050: Metin satırından para birimli tutarı çıkarır ("11.500 USD", "14.200 TRY", "6.200 EUR", "11500 USD").
-function extractCurrencyAmount(text) {
-  const match = /(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(USD|TRY|EUR|TL|GBP)\b/i.exec(text ?? "");
-  if (!match) return null;
-  let raw = match[1];
-  if (raw.includes(".") && raw.includes(",")) {
-    raw = raw.replace(/\./g, "").replace(",", ".");
-  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
-    raw = raw.replace(/\./g, "");
-  } else if (raw.includes(",")) {
-    raw = raw.replace(",", ".");
+// 0040/041-050: Metin satırındaki tüm para birimli tutarları (negatif işaret dahil) çıkarır.
+export function extractAllCurrencyAmounts(text) {
+  const regex = /(-?\s*(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?))\s*(USD|TRY|EUR|TL|GBP)\b/gi;
+  const results = [];
+  for (const match of (text ?? "").matchAll(regex)) {
+    const compact = match[1].replace(/\s+/g, "");
+    const negative = compact.startsWith("-");
+    let raw = negative ? compact.slice(1) : compact;
+    if (raw.includes(".") && raw.includes(",")) {
+      raw = raw.replace(/\./g, "").replace(",", ".");
+    } else if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
+      raw = raw.replace(/\./g, "");
+    } else if (raw.includes(",")) {
+      raw = raw.replace(",", ".");
+    }
+    const magnitude = Number(raw);
+    if (!Number.isFinite(magnitude)) continue;
+    const value = negative ? -magnitude : magnitude;
+    const currency = match[2].toUpperCase() === "TL" ? "TRY" : match[2].toUpperCase();
+    results.push({ value, currency });
   }
-  const value = Number(raw);
-  const currency = match[2].toUpperCase() === "TL" ? "TRY" : match[2].toUpperCase();
-  return Number.isFinite(value) ? { value, currency } : null;
+  return results;
 }
 
-// 0040/041-050: Gerçek OCR sayfasının bölgelerinden ilk para birimli tutarı ve normalize kutusunu türetir.
-function extractAmountAndBboxFromOcrPage(ocrPage, label) {
+// 0040/041-050: Metin satırından ilk para birimli tutarı çıkarır ("11.500 USD", "14.200 TRY", "6.200 EUR").
+function extractCurrencyAmount(text) {
+  return extractAllCurrencyAmounts(text)[0] ?? null;
+}
+
+// 0040/041-050: Gerçek OCR sayfasının bölgelerinden tekil ve pozitif para birimli tutar ile normalize kutusunu türetir.
+export function extractAmountAndBboxFromOcrPage(ocrPage, label, { rejectNegative = true, rejectAmbiguous = true } = {}) {
+  const hits = [];
   for (const region of ocrPage?.regions ?? []) {
-    const parsed = extractCurrencyAmount(region.text);
-    if (parsed && region.bbox) {
-      return {
+    for (const parsed of extractAllCurrencyAmounts(region.text)) {
+      hits.push({
         ...parsed,
-        page: ocrPage.page ?? 1,
-        bbox: {
-          x: Number(region.bbox.x.toFixed(4)),
-          y: Number(region.bbox.y.toFixed(4)),
-          width: Number(region.bbox.width.toFixed(4)),
-          height: Number(region.bbox.height.toFixed(4)),
-        },
-      };
+        bbox: region.bbox
+          ? {
+              x: Number(region.bbox.x.toFixed(4)),
+              y: Number(region.bbox.y.toFixed(4)),
+              width: Number(region.bbox.width.toFixed(4)),
+              height: Number(region.bbox.height.toFixed(4)),
+            }
+          : null,
+      });
     }
   }
-  const fallback = extractCurrencyAmount(ocrPage?.text);
-  if (!fallback) {
+  if (hits.length === 0) {
+    for (const parsed of extractAllCurrencyAmounts(ocrPage?.text)) {
+      hits.push({ ...parsed, bbox: null });
+    }
+  }
+  if (hits.length === 0) {
     throw new Error(`OCR çıktısında para birimli tutar bulunamadı: ${label}`);
   }
-  return { ...fallback, page: ocrPage?.page ?? 1, bbox: null };
+  if (rejectNegative && hits.some(item => item.value < 0)) {
+    throw new Error(`Negatif tutar reddedildi: ${label}`);
+  }
+  const uniqueKeys = new Set(hits.map(item => `${item.value}:${item.currency}`));
+  if (rejectAmbiguous && uniqueKeys.size > 1) {
+    throw new Error(`Aynı sayfada birden fazla farklı tutar bulundu (belirsiz hedef): ${label}`);
+  }
+  const firstWithBbox = hits.find(item => item.bbox) ?? hits[0];
+  return { value: firstWithBbox.value, currency: firstWithBbox.currency, page: ocrPage?.page ?? 1, bbox: firstWithBbox.bbox };
 }
 
 // 041-048: Karma belge (CSV + PNG OCR + PDF) adayını sabit değer kullanmadan gerçek ayrıştırıcı ve OCR motor çıktılarından üretir.
@@ -982,10 +1007,16 @@ export async function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTUR
   const pngAFact = extractAmountAndBboxFromOcrPage(ocrA.pages?.[0], "duplicate-a/monthly-report.png");
   const pngBFact = extractAmountAndBboxFromOcrPage(ocrB.pages?.[0], "duplicate-b/monthly-report.png");
 
-  // mixed-multipage.pdf içinde metin katmanı boş olan ilk taranmış sayfayı gerçek OCR çıktısından al.
+  // mixed-multipage.pdf içinde metin katmanı boş olan ilk taranmış sayfayı ve eşleşen OCR sayfasını kesin olarak bul (sessiz fallback yok).
   const scannedPdfChunk = parsedMixedPdf.chunks.find(chunk => !chunk.text || chunk.text.trim().length === 0);
-  const targetPdfPage = scannedPdfChunk?.locator?.page ?? parsedMixedPdf.chunks.at(-1)?.locator?.page ?? 1;
-  const mixedPdfOcrPage = (ocrMixedPdf.pages ?? []).find(p => p.page === targetPdfPage) ?? ocrMixedPdf.pages?.at(-1);
+  if (!scannedPdfChunk?.locator?.page) {
+    throw new Error("mixed-multipage.pdf içinde hedef taranmış sayfa bulunamadı.");
+  }
+  const targetPdfPage = scannedPdfChunk.locator.page;
+  const mixedPdfOcrPage = (ocrMixedPdf.pages ?? []).find(p => p.page === targetPdfPage);
+  if (!mixedPdfOcrPage) {
+    throw new Error(`OCR çıktısında hedef PDF sayfası eksik: sayfa ${targetPdfPage}`);
+  }
   const mixedPdfFact = extractAmountAndBboxFromOcrPage(mixedPdfOcrPage, `mixed-multipage.pdf#page-${targetPdfPage}`);
 
   // selectable-report.pdf değerini doğrudan metin katmanından ayrıştır.
@@ -1007,29 +1038,39 @@ export async function buildMixedCandidateFromParsers(fixtureDir = DEFAULT_FIXTUR
     mixedPdf: sha256Hex(mixedPdf.bytes),
     selectablePdf: sha256Hex(selectablePdf.bytes),
   };
+  const currencySuffix = code => code[0] + code.slice(1).toLowerCase();
+  const mixedMetrics = {
+    csvNetTry,
+    [`ocrCloud${currencySuffix(pngAFact.currency)}`]: pngAFact.value,
+    [`pdfConsult${currencySuffix(mixedPdfFact.currency)}`]: mixedPdfFact.value,
+  };
+  const conflictMetrics = {
+    [`${pngAFact.currency.toLowerCase()}2026_10`]: pngAFact.value,
+    [`${pngBFact.currency.toLowerCase()}2026_11`]: pngBFact.value,
+  };
   return {
     "mixed-csv-ocr-revenue-v1": {
       citations: [
-        { sourceId: "mixed-src-csv", citedValue: csvNetTry, locator: { tableRow: { rowStart: 1, rowEnd: salesRows.length } } },
-        { sourceId: "mixed-src-png", citedValue: pngAFact.value, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: pngAFact.bbox } },
-        { sourceId: "mixed-src-pdf", citedValue: mixedPdfFact.value, sourceSha256: sourceDigests.mixedPdf, locator: { pdfPage: { page: mixedPdfFact.page } } },
+        { sourceId: "mixed-src-csv", citedValue: csvNetTry, currency: "TRY", locator: { tableRow: { rowStart: 1, rowEnd: salesRows.length } } },
+        { sourceId: "mixed-src-png", citedValue: pngAFact.value, currency: pngAFact.currency, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: pngAFact.bbox } },
+        { sourceId: "mixed-src-pdf", citedValue: mixedPdfFact.value, currency: mixedPdfFact.currency, sourceSha256: sourceDigests.mixedPdf, locator: { pdfPage: { page: mixedPdfFact.page } } },
       ],
-      metrics: { csvNetTry, ocrCloudUsd: pngAFact.value, pdfConsultEur: mixedPdfFact.value },
+      metrics: mixedMetrics,
     },
     "mixed-zero-denom-edge-v1": {
       citations: [
-        { sourceId: "edge-src-csv", citedValue: currentNetTry, locator: { tableRow: { rowStart: 1, rowEnd: edgeRows.length } } },
-        { sourceId: "edge-src-pdf", citedValue: selectablePdfFact.value, sourceSha256: sourceDigests.selectablePdf, locator: { pdfPage: { page: selectablePdfFact.page } } },
+        { sourceId: "edge-src-csv", citedValue: currentNetTry, currency: "TRY", locator: { tableRow: { rowStart: 1, rowEnd: edgeRows.length } } },
+        { sourceId: "edge-src-pdf", citedValue: selectablePdfFact.value, currency: selectablePdfFact.currency, sourceSha256: sourceDigests.selectablePdf, locator: { pdfPage: { page: selectablePdfFact.page } } },
       ],
       metrics: { currentNetTry, priorRevenueTry, growthPercent: priorRevenueTry === 0 ? null : ((currentNetTry - priorRevenueTry) / priorRevenueTry) * 100 },
     },
     "mixed-currency-period-conflict-v1": {
       mergedCurrencies: false,
       citations: [
-        { sourceId: "conflict-a-png", citedValue: pngAFact.value, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: pngAFact.bbox } },
-        { sourceId: "conflict-b-png", citedValue: pngBFact.value, sourceSha256: sourceDigests.pngB, locator: { ocrBbox: pngBFact.bbox } },
+        { sourceId: "conflict-a-png", citedValue: pngAFact.value, currency: pngAFact.currency, sourceSha256: sourceDigests.pngA, locator: { ocrBbox: pngAFact.bbox } },
+        { sourceId: "conflict-b-png", citedValue: pngBFact.value, currency: pngBFact.currency, sourceSha256: sourceDigests.pngB, locator: { ocrBbox: pngBFact.bbox } },
       ],
-      metrics: { usd2026_10: pngAFact.value, try2026_11: pngBFact.value },
+      metrics: conflictMetrics,
     },
     "mixed-neg-wrong-source-v1": {
       citations: [{ sourceId: "pdf-11500", citedValue: selectablePdfFact.value, locator: { pdfPage: { page: selectablePdfFact.page } } }],

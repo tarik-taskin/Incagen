@@ -9,6 +9,7 @@ import {
   compareOfflineReports,
   evaluateAnalysisOffline,
   evaluateMixedReferenceSuite,
+  extractAmountAndBboxFromOcrPage,
   parseJsonRejectDuplicateKeys,
   sanitizeDiagnosticLabel,
   validateExtendedLocator,
@@ -419,19 +420,39 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
     writeFileSync(join(onlyCsvDir, "ocr-v1/selectable-report.pdf"), "X");
     await assert.rejects(() => buildMixedCandidateFromParsers(onlyCsvDir), /Geçersiz PNG ikili yapısı/);
 
-    // 0040/041-050 (Codex regresyonu): duplicate-a yerine geçerli duplicate-b konunca gerçek OCR 14200 okur ve eski cevap anahtarı reddeder.
+    // 0040/041-050 (Codex regresyonu): duplicate-a yerine geçerli duplicate-b konunca TRY tutarı ocrCloudUsd olarak etiketlenmez ve reddedilir.
     copyFileSync("fixtures/analysis-reference/ocr-v2/duplicate-b/monthly-report.png", join(onlyCsvDir, "ocr-v2/duplicate-a/monthly-report.png"));
     copyFileSync("fixtures/analysis-reference/ocr-v2/duplicate-b/monthly-report.png", join(onlyCsvDir, "ocr-v2/duplicate-b/monthly-report.png"));
     copyFileSync("fixtures/analysis-reference/ocr-v2/mixed-multipage.pdf", join(onlyCsvDir, "ocr-v2/mixed-multipage.pdf"));
     copyFileSync("fixtures/analysis-reference/ocr-v1/selectable-report.pdf", join(onlyCsvDir, "ocr-v1/selectable-report.pdf"));
     const swappedPngCandidate = await buildMixedCandidateFromParsers(onlyCsvDir);
-    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudUsd, 14200);
+    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudUsd, undefined);
+    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudTry, 14200);
+    assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].citations[1].currency, "TRY");
     assert.equal(swappedPngCandidate["mixed-csv-ocr-revenue-v1"].citations[1].citedValue, 14200);
     const swappedPngEval = evaluateMixedReferenceSuite({ candidateResults: swappedPngCandidate, selfTest: false });
     assert.equal(swappedPngEval.overallDecision, "fail");
   } finally {
     rmSync(onlyCsvDir, { recursive: true, force: true });
   }
+
+  // 0040/041-050: Negatif tutar, çok tutarlı belirsiz sayfa, aynı tutar farklı para birimi ve farklı dönem ayrı ayrı reddedilir.
+  assert.throws(
+    () => extractAmountAndBboxFromOcrPage({ page: 1, text: "-11.500 USD", regions: [] }, "neg-test"),
+    /Negatif tutar/,
+  );
+  assert.throws(
+    () => extractAmountAndBboxFromOcrPage({ page: 1, text: "11.500 USD / 14.200 TRY", regions: [] }, "multi-test"),
+    /birden fazla farklı tutar/,
+  );
+  const sameAmountWrongCurrency = structuredClone(parsedCandidate);
+  delete sameAmountWrongCurrency["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudUsd;
+  sameAmountWrongCurrency["mixed-csv-ocr-revenue-v1"].metrics.ocrCloudTry = 11500;
+  assert.equal(evaluateMixedReferenceSuite({ candidateResults: sameAmountWrongCurrency, selfTest: false }).overallDecision, "fail");
+  const wrongPeriod = structuredClone(parsedCandidate);
+  delete wrongPeriod["mixed-currency-period-conflict-v1"].metrics.try2026_11;
+  wrongPeriod["mixed-currency-period-conflict-v1"].metrics.try2026_12 = 14200;
+  assert.equal(evaluateMixedReferenceSuite({ candidateResults: wrongPeriod, selfTest: false }).overallDecision, "fail");
 
   // 0040/041-050: Geçerli ama farklı özetli (sourceSha256 uyuşmaz) belge evaluateMixedReferenceSuite'ten geçemez.
   const swappedShaCandidate = structuredClone(parsedCandidate);
