@@ -1579,5 +1579,15 @@
   "Ham değer": "Valor bruto",
   "Excel biçimi": "Formato Excel",
   "Görünen": "Visible",
-  "Tıklama maliyeti": "Coste por clic"
+  "Tıklama maliyeti": "Coste por clic",
+  "Birleştirme kilidi, huni ve formül denetimi": "Bloqueo de unión, embudo y fórmulas",
+  "İlişki türü": "Cardinalidad",
+  "Toplam kilitli": "Totales bloqueados",
+  "Toplam açık": "Totales abiertos",
+  "Huni tamamlanma": "Conversión del embudo",
+  "Atlanan aşama": "Etapas omitidas",
+  "Formül": "Fórmula",
+  "Harici bağlantı (çağrılmadı)": "Enlace externo (no consultado)",
+  "Sabit değer içeriyor": "Contiene valor fijo",
+  "Önbellek sonucu eksik": "Falta resultado en caché"
 }

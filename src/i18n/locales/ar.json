@@ -1579,5 +1579,15 @@
   "Ham değer": "القيمة الخام",
   "Excel biçimi": "تنسيق Excel",
   "Görünen": "المعروض",
-  "Tıklama maliyeti": "تكلفة النقرة"
+  "Tıklama maliyeti": "تكلفة النقرة",
+  "Birleştirme kilidi, huni ve formül denetimi": "قفل الربط والقمع وفحص الصيغ",
+  "İlişki türü": "نوع العلاقة",
+  "Toplam kilitli": "الإجمالي مقفل",
+  "Toplam açık": "الإجمالي مفتوح",
+  "Huni tamamlanma": "اكتمال القمع",
+  "Atlanan aşama": "مراحل متخطاة",
+  "Formül": "الصيغة",
+  "Harici bağlantı (çağrılmadı)": "رابط خارجي (لم يُستدعَ)",
+  "Sabit değer içeriyor": "يحتوي على قيمة ثابتة",
+  "Önbellek sonucu eksik": "النتيجة المخزّنة مفقودة"
 }

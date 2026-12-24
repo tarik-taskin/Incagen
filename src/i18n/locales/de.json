@@ -1579,5 +1579,15 @@
   "Ham değer": "Rohwert",
   "Excel biçimi": "Excel-Format",
   "Görünen": "Anzeige",
-  "Tıklama maliyeti": "Kosten pro Klick"
+  "Tıklama maliyeti": "Kosten pro Klick",
+  "Birleştirme kilidi, huni ve formül denetimi": "Join-Sperre, Funnel und Formelprüfung",
+  "İlişki türü": "Beziehungstyp",
+  "Toplam kilitli": "Summen gesperrt",
+  "Toplam açık": "Summen frei",
+  "Huni tamamlanma": "Funnel-Abschluss",
+  "Atlanan aşama": "Übersprungene Stufen",
+  "Formül": "Formel",
+  "Harici bağlantı (çağrılmadı)": "Externer Link (nicht abgerufen)",
+  "Sabit değer içeriyor": "Enthält festen Wert",
+  "Önbellek sonucu eksik": "Zwischengespeichertes Ergebnis fehlt"
 }

@@ -13,9 +13,10 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 - [x] Sahip: Furkan — **Dalga 2 + 3 · Sepet etkileşimleri, yerel okuma önizlemesi, kayıt tekrarları ve satış köprüsü (`0041/011–070, 101–110`, `0042/001–010`).** `a1ca687` ile teslim edildi (`Quality #51615413517` 4/4, `OCR Benchmark #51615413579` yeşil; masaüstü/mobil Playwright E2E dahil).
 - [~] Sahip: Furkan — **Dalga 4 + 5 · Kategori, eksik değer, sütun anlamı, indirim/iade, kural kontrolü, sepet/birliktelik, çok dilli başlık ve sabit genişlikli metin (`0041/111–140`, `0042/011–050`, `0043/001–040`).** `3281427` ve Dalga 5 yerel UI/5 dil/testlerle tamamlandı.
 - [~] Sahip: Furkan — **Dalga 6 · Düzeltme çalışma alanı, kanal performansı, çok satırlı başlık matrisi ve Excel biçim inceleyici (`0041/141–150`, `0042/051–060`, `0043/041–060`).** `Wave6ToolsControl` + 5 dil + testlerle yerel doğrulama geçti (`347.317` gzip bayt).
-- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/151–500`.** `0038/001–200`, `0039/001–220`, `0040/001–240` kalan satırlar ve `0041/151–500`.
-- [ ] Sahip: Furkan — **Kalan `0042/061–500` (440 iş).** Gerçek arayüz akışları ve regresyon testleri.
-- [ ] Sahip: Furkan — **Kalan `0043/061–500` (440 yeni iş).** Excel formül kaydından başlayarak.
+- [~] Sahip: Furkan — **Dalga 7 · Çapraz tablo birleştirme kilidi, dört aşamalı satış hunisi ve Excel formül denetimi (`0041/151–160`, `0042/061–070`, `0043/061–070`).** `Wave7ToolsControl` + 5 dil + testlerle yerel doğrulama geçti (`348.383` gzip bayt).
+- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/161–500`.** `0038/001–200`, `0039/001–220`, `0040/001–240` kalan satırlar ve `0041/161–500`.
+- [ ] Sahip: Furkan — **Kalan `0042/071–500` (430 iş).** Gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **Kalan `0043/071–500` (430 yeni iş).** Sayfa yapısı karşılaştırmadan başlayarak.
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
 

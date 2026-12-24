@@ -1579,5 +1579,15 @@
   "Ham değer": "Raw value",
   "Excel biçimi": "Excel format",
   "Görünen": "Display",
-  "Tıklama maliyeti": "Cost per click"
+  "Tıklama maliyeti": "Cost per click",
+  "Birleştirme kilidi, huni ve formül denetimi": "Join lock, funnel, and formula check",
+  "İlişki türü": "Join cardinality",
+  "Toplam kilitli": "Totals locked",
+  "Toplam açık": "Totals unlocked",
+  "Huni tamamlanma": "Funnel completion",
+  "Atlanan aşama": "Skipped stages",
+  "Formül": "Formula",
+  "Harici bağlantı (çağrılmadı)": "External link (not fetched)",
+  "Sabit değer içeriyor": "Contains hardcoded constant",
+  "Önbellek sonucu eksik": "Cached result missing"
 }

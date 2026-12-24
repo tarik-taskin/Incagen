@@ -1579,5 +1579,15 @@
   "Ham değer": "Ham değer",
   "Excel biçimi": "Excel biçimi",
   "Görünen": "Görünen",
-  "Tıklama maliyeti": "Tıklama maliyeti"
+  "Tıklama maliyeti": "Tıklama maliyeti",
+  "Birleştirme kilidi, huni ve formül denetimi": "Birleştirme kilidi, huni ve formül denetimi",
+  "İlişki türü": "İlişki türü",
+  "Toplam kilitli": "Toplam kilitli",
+  "Toplam açık": "Toplam açık",
+  "Huni tamamlanma": "Huni tamamlanma",
+  "Atlanan aşama": "Atlanan aşama",
+  "Formül": "Formül",
+  "Harici bağlantı (çağrılmadı)": "Harici bağlantı (çağrılmadı)",
+  "Sabit değer içeriyor": "Sabit değer içeriyor",
+  "Önbellek sonucu eksik": "Önbellek sonucu eksik"
 }

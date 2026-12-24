@@ -23,6 +23,7 @@ import { SalesBridgeControl } from "./sales-bridge-control";
 import { Wave4ToolsControl } from "./wave4-tools-control";
 import { Wave5ToolsControl } from "./wave5-tools-control";
 import { Wave6ToolsControl } from "./wave6-tools-control";
+import { Wave7ToolsControl } from "./wave7-tools-control";
 import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
@@ -333,6 +334,7 @@ function PreviewQualityDetails({ table }: { table: AnalysisTable }) {
           <Wave4ToolsControl table={table} />
           <Wave5ToolsControl table={table} />
           <Wave6ToolsControl table={table} />
+          <Wave7ToolsControl />
         </>
       )}
     </details>
