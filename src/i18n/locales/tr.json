@@ -1562,5 +1562,13 @@
   "İade oranı": "İade oranı",
   "Kalan adet": "Kalan adet",
   "Hazır: {0}": "Hazır: {0}",
-  "Müdahale: {0}": "Müdahale: {0}"
+  "Müdahale: {0}": "Müdahale: {0}",
+  "Kural kontrolü ve başlık eşleme": "Kural kontrolü ve başlık eşleme",
+  "Alt sınır kuralı": "Alt sınır kuralı",
+  "Kural sütunu": "Kural sütunu",
+  "Alt sınır değeri": "Alt sınır değeri",
+  "İhlal sayısı": "İhlal sayısı",
+  "Özel": "Özel",
+  "Sabit genişlikli satır": "Sabit genişlikli satır",
+  "Karakter / bayt": "Karakter / bayt"
 }

@@ -1562,5 +1562,13 @@
   "İade oranı": "Return rate",
   "Kalan adet": "Remaining qty",
   "Hazır: {0}": "Ready: {0}",
-  "Müdahale: {0}": "Needs review: {0}"
+  "Müdahale: {0}": "Needs review: {0}",
+  "Kural kontrolü ve başlık eşleme": "Rule checks and header mapping",
+  "Alt sınır kuralı": "Lower-bound rule",
+  "Kural sütunu": "Rule column",
+  "Alt sınır değeri": "Lower-bound value",
+  "İhlal sayısı": "Violations",
+  "Özel": "Custom",
+  "Sabit genişlikli satır": "Fixed-width line",
+  "Karakter / bayt": "Chars / bytes"
 }

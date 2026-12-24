@@ -1562,5 +1562,13 @@
   "İade oranı": "Retourenquote",
   "Kalan adet": "Verbleibende Menge",
   "Hazır: {0}": "Bereit: {0}",
-  "Müdahale: {0}": "Prüfung: {0}"
+  "Müdahale: {0}": "Prüfung: {0}",
+  "Kural kontrolü ve başlık eşleme": "Regelprüfung und Spaltenzuordnung",
+  "Alt sınır kuralı": "Untergrenzenregel",
+  "Kural sütunu": "Regelspalte",
+  "Alt sınır değeri": "Untergrenze",
+  "İhlal sayısı": "Verstöße",
+  "Özel": "Benutzerdefiniert",
+  "Sabit genişlikli satır": "Zeile mit fester Breite",
+  "Karakter / bayt": "Zeichen / Bytes"
 }

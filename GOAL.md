@@ -10,10 +10,11 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 ### 2026-12-24 — Furkan / Antigravity: TASK-0043, denetim açıkları, 2160 satırlık takip ve yeni kapsam
 
 - [x] Sahip: Furkan — **Dalga 1 · Yayın kilidi, değerlendirme, test kararlılığı ve dosya kabul düzeltmeleri (`0040/031–040, 041–050, 201–240`, `0039/051–060`, `0038/E`, `0041/001, 071–100`).** `2d710f0` ve `8d75da4` ile teslim edildi (`Quality #51610534739` 4/4, `OCR Benchmark #51610534862` yeşil, canlı Netlify `6b2d377c98f6b1d31f89f868`, `rawBytesEqual: true`, `88/88` dosya & `7/7` rota, Functions `b04c0db` `gpt-6-luna` değişmedi).
-- [~] Sahip: Furkan — **Dalga 2 + 3 · Sepet etkileşimleri, yerel okuma önizlemesi, kayıt tekrarları ve satış köprüsü (`0041/011–070, 101–110`, `0042/001–010`).** `use-file-selection.ts`, `selected-file-list.tsx`, `local-intake-preview.ts`, `record-duplicates.ts` + `DuplicateAuditControl`, `sales-bridge.ts` + `SalesBridgeControl` ve E2E testi eklendi; 5 dil doğrulandı.
-- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/111–500`.** `0038/001–200`, `0039/001–220`, `0040/001–240` kalan satırlar ve `0041/111–500`.
-- [ ] Sahip: Furkan — **Kalan `0042/011–500` (490 iş).** İndirim analizinden başlayarak gerçek arayüz akışları ve regresyon testleri.
-- [ ] Sahip: Furkan — **`0043/001–500` (500 yeni iş).** `001–100` içe aktarma, `101–200` keşif, `201–400` örnek iş akışları, `401–480` kullanım ve doğrulama, `481–500` teslim.
+- [x] Sahip: Furkan — **Dalga 2 + 3 · Sepet etkileşimleri, yerel okuma önizlemesi, kayıt tekrarları ve satış köprüsü (`0041/011–070, 101–110`, `0042/001–010`).** `a1ca687` ile teslim edildi (`Quality #51615413517` 4/4, `OCR Benchmark #51615413579` yeşil; masaüstü/mobil Playwright E2E dahil).
+- [~] Sahip: Furkan — **Dalga 4 + 5 · Kategori, eksik değer, sütun anlamı, indirim/iade, kural kontrolü, sepet/birliktelik, çok dilli başlık ve sabit genişlikli metin (`0041/111–140`, `0042/011–050`, `0043/001–040`).** `3281427` ve Dalga 5 yerel UI/5 dil/testlerle tamamlandı.
+- [ ] Sahip: Furkan — **Kalan eski kabul boşlukları ve `0041/141–500`.** `0038/001–200`, `0039/001–220`, `0040/001–240` kalan satırlar ve `0041/141–500`.
+- [ ] Sahip: Furkan — **Kalan `0042/051–500` (450 iş).** Kanal performansından başlayarak gerçek arayüz akışları ve regresyon testleri.
+- [ ] Sahip: Furkan — **Kalan `0043/041–500` (460 yeni iş).** Çok satırlı başlık matrisi ve Excel biçim bilgisinden başlayarak.
 
 ### 2026-12-23 — Furkan / Antigravity: TASK-0042, Codex denetim düzeltmeleri ve 1660 satırlık takip
 

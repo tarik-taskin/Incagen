@@ -1562,5 +1562,13 @@
   "İade oranı": "Tasa de devolución",
   "Kalan adet": "Cant. restante",
   "Hazır: {0}": "Listo: {0}",
-  "Müdahale: {0}": "Requiere revisión: {0}"
+  "Müdahale: {0}": "Requiere revisión: {0}",
+  "Kural kontrolü ve başlık eşleme": "Reglas y mapeo de encabezados",
+  "Alt sınır kuralı": "Regla de límite inferior",
+  "Kural sütunu": "Columna de regla",
+  "Alt sınır değeri": "Valor mínimo",
+  "İhlal sayısı": "Incumplimientos",
+  "Özel": "Personalizado",
+  "Sabit genişlikli satır": "Línea de ancho fijo",
+  "Karakter / bayt": "Caracteres / bytes"
 }

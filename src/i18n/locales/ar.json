@@ -1562,5 +1562,13 @@
   "İade oranı": "نسبة الإرجاع",
   "Kalan adet": "الكمية المتبقية",
   "Hazır: {0}": "جاهز: {0}",
-  "Müdahale: {0}": "يتطلب مراجعة: {0}"
+  "Müdahale: {0}": "يتطلب مراجعة: {0}",
+  "Kural kontrolü ve başlık eşleme": "فحص القواعد ومطابقة العناوين",
+  "Alt sınır kuralı": "قاعدة الحد الأدنى",
+  "Kural sütunu": "عمود القاعدة",
+  "Alt sınır değeri": "الحد الأدنى",
+  "İhlal sayısı": "المخالفات",
+  "Özel": "مخصص",
+  "Sabit genişlikli satır": "سطر ثابت العرض",
+  "Karakter / bayt": "محارف / بايت"
 }
