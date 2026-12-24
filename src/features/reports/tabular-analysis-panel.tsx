@@ -24,6 +24,7 @@ import { Wave4ToolsControl } from "./wave4-tools-control";
 import { Wave5ToolsControl } from "./wave5-tools-control";
 import { Wave6ToolsControl } from "./wave6-tools-control";
 import { Wave7ToolsControl } from "./wave7-tools-control";
+const LocalAnalysisToolkit = lazy(() => import("./local-analysis-toolkit"));
 import { downloadBlob } from "./download-blob";
 import {
   analysisResultRequestKey,
@@ -335,6 +336,9 @@ function PreviewQualityDetails({ table }: { table: AnalysisTable }) {
           <Wave5ToolsControl table={table} />
           <Wave6ToolsControl table={table} />
           <Wave7ToolsControl />
+          <Suspense fallback={null}>
+            <LocalAnalysisToolkit table={table} />
+          </Suspense>
         </>
       )}
     </details>

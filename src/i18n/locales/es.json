@@ -1589,5 +1589,14 @@
   "Formül": "Fórmula",
   "Harici bağlantı (çağrılmadı)": "Enlace externo (no consultado)",
   "Sabit değer içeriyor": "Contiene valor fijo",
-  "Önbellek sonucu eksik": "Falta resultado en caché"
+  "Önbellek sonucu eksik": "Falta resultado en caché",
+  "Kohort, yapı farkı ve ilişki inceleme": "Cohortes, esquema y correlación",
+  "M1 elde tutma": "Retención M1",
+  "Yapı uyumlu": "Esquema compatible",
+  "Evet": "Sí",
+  "Hayır": "No",
+  "Hücre değeri içermez": "Sin valores de celda",
+  "Birinci sütun": "Primera columna",
+  "İkinci sütun": "Segunda columna",
+  "Az gözlem (nedensellik değildir)": "Muestra pequeña (no es causalidad)"
 }

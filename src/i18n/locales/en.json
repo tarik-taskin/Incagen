@@ -1589,5 +1589,14 @@
   "Formül": "Formula",
   "Harici bağlantı (çağrılmadı)": "External link (not fetched)",
   "Sabit değer içeriyor": "Contains hardcoded constant",
-  "Önbellek sonucu eksik": "Cached result missing"
+  "Önbellek sonucu eksik": "Cached result missing",
+  "Kohort, yapı farkı ve ilişki inceleme": "Cohorts, schema diff, and correlation",
+  "M1 elde tutma": "M1 retention",
+  "Yapı uyumlu": "Schema compatible",
+  "Evet": "Yes",
+  "Hayır": "No",
+  "Hücre değeri içermez": "No cell values exported",
+  "Birinci sütun": "First column",
+  "İkinci sütun": "Second column",
+  "Az gözlem (nedensellik değildir)": "Small sample (not causation)"
 }

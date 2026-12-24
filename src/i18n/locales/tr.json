@@ -1589,5 +1589,14 @@
   "Formül": "Formül",
   "Harici bağlantı (çağrılmadı)": "Harici bağlantı (çağrılmadı)",
   "Sabit değer içeriyor": "Sabit değer içeriyor",
-  "Önbellek sonucu eksik": "Önbellek sonucu eksik"
+  "Önbellek sonucu eksik": "Önbellek sonucu eksik",
+  "Kohort, yapı farkı ve ilişki inceleme": "Kohort, yapı farkı ve ilişki inceleme",
+  "M1 elde tutma": "M1 elde tutma",
+  "Yapı uyumlu": "Yapı uyumlu",
+  "Evet": "Evet",
+  "Hayır": "Hayır",
+  "Hücre değeri içermez": "Hücre değeri içermez",
+  "Birinci sütun": "Birinci sütun",
+  "İkinci sütun": "İkinci sütun",
+  "Az gözlem (nedensellik değildir)": "Az gözlem (nedensellik değildir)"
 }

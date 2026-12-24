@@ -1589,5 +1589,14 @@
   "Formül": "الصيغة",
   "Harici bağlantı (çağrılmadı)": "رابط خارجي (لم يُستدعَ)",
   "Sabit değer içeriyor": "يحتوي على قيمة ثابتة",
-  "Önbellek sonucu eksik": "النتيجة المخزّنة مفقودة"
+  "Önbellek sonucu eksik": "النتيجة المخزّنة مفقودة",
+  "Kohort, yapı farkı ve ilişki inceleme": "الأفواج وفرق البنية والارتباط",
+  "M1 elde tutma": "الاحتفاظ في الشهر 1",
+  "Yapı uyumlu": "البنية متوافقة",
+  "Evet": "نعم",
+  "Hayır": "لا",
+  "Hücre değeri içermez": "دون قيم الخلايا",
+  "Birinci sütun": "العمود الأول",
+  "İkinci sütun": "العمود الثاني",
+  "Az gözlem (nedensellik değildir)": "عينة صغيرة (لا تعني السببية)"
 }

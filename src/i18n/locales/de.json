@@ -1589,5 +1589,14 @@
   "Formül": "Formel",
   "Harici bağlantı (çağrılmadı)": "Externer Link (nicht abgerufen)",
   "Sabit değer içeriyor": "Enthält festen Wert",
-  "Önbellek sonucu eksik": "Zwischengespeichertes Ergebnis fehlt"
+  "Önbellek sonucu eksik": "Zwischengespeichertes Ergebnis fehlt",
+  "Kohort, yapı farkı ve ilişki inceleme": "Kohorten, Strukturvergleich und Korrelation",
+  "M1 elde tutma": "M1-Bindung",
+  "Yapı uyumlu": "Struktur kompatibel",
+  "Evet": "Ja",
+  "Hayır": "Nein",
+  "Hücre değeri içermez": "Ohne Zellwerte",
+  "Birinci sütun": "Erste Spalte",
+  "İkinci sütun": "Zweite Spalte",
+  "Az gözlem (nedensellik değildir)": "Wenige Beobachtungen (keine Kausalität)"
 }
