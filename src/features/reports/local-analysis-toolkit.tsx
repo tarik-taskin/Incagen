@@ -8,6 +8,7 @@ import { inspectReadingDecisionLoss, simulateRecordLimit } from "../files/limits
 
 const Wave10Toolkit = lazy(() => import("./wave10-toolkit"));
 const ExtendedLocalToolkits = lazy(() => import("./extended-local-toolkits"));
+const Task45WorkspacePanel = lazy(() => import("./task45-workspace-panel"));
 
 interface LocalAnalysisToolkitProps {
   table: AnalysisTable;
@@ -139,6 +140,9 @@ export default function LocalAnalysisToolkit({ table }: LocalAnalysisToolkitProp
         </Suspense>
         <Suspense fallback={null}>
           <ExtendedLocalToolkits table={table} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <Task45WorkspacePanel table={table} />
         </Suspense>
       </div>
     </details>

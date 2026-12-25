@@ -354,7 +354,7 @@ it("refreshes the signed-in Firebase token and reloads access without starting a
   expect(screen.getByText("Tablo analizi erişimi kontrol ediliyor…")).toBeVisible();
   expect(mocks.user.getIdToken).toHaveBeenCalledExactlyOnceWith(true);
   mocks.access = "available";
-  completeRefresh();
+  await act(async () => { completeRefresh(); });
   expect(await screen.findByText("Analiz oluşturulmaya hazır.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeEnabled();
   expect(mocks.start).not.toHaveBeenCalled();
