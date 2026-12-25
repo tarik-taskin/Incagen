@@ -316,7 +316,7 @@ describe("Gerçek hazırlama aşamaları ve taslak", () => {
     // B yeniden denendiğinde ilk B çağrısındaki aynı requestId kullanılır.
     create = deferred();
     await user.click(screen.getByText("Start"));
-    expect(api.create).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(3));
     expect(api.create.mock.calls[2][0].requestId).toBe(api.create.mock.calls[1][0].requestId);
     expect(api.create.mock.calls[2][0].requestId).not.toBe(api.create.mock.calls[0][0].requestId);
     await act(async () => create.resolve({ data: { id: "analysis-b", paths: ["path-b"] } }));
