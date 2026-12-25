@@ -31,6 +31,8 @@ describe("App routes", () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("oturumsuz analiz çağrısında landing üzerinde giriş modalını açar ve kapatır", async () => {

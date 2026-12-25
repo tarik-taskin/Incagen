@@ -1,9 +1,100 @@
-// TASK-0044/461-480: Görev kabul defterinin bütünlüğünü (tekil ID, sıfır döngü, mevcut yollar, özet eşitliği) denetler.
+// TASK-0044/461-480 & TASK-0045/A1: Görev kabul defterinin yapısal bütünlüğünü ve ürün kabul durumunu ayrı ayrı denetler.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename, extname } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// Bir defter JSON'ını doğrulayıp eksik/kırık kanıt yollarını ve sayaç uyuşmazlıklarını döndürür.
-export function verifyTaskLedger(ledgerPath, { checkExists = existsSync, getSize = p => statSync(p).size } = {}) {
+const ALLOWED_STATUSES = new Set([
+  "verified",
+  "partial",
+  "needs-evidence",
+  "direct-support",
+  "pending",
+  "defect",
+  "blocked-external",
+]);
+
+const OPEN_STATUSES = [
+  "pending",
+  "defect",
+  "partial",
+  "needs-evidence",
+  "direct-support",
+  "blocked-external",
+];
+
+const DOC_ONLY_FILES = new Set([
+  "GOAL.md",
+  "GEMINI.md",
+  "MEMORY.md",
+  "README.md",
+  "FLOW.md",
+  "RULES.md",
+  "AGENTS.md",
+  "chat.md",
+]);
+
+const NON_EVIDENCE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".css",
+  ".html",
+]);
+
+const PLACEHOLDER_TEST_NAME = /^(fake|todo|tbd|none|n\/a|na|placeholder|test|dummy|stub|-|\?)$/i;
+const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+// Belirtilen dosya yolunun gerçek bir koşu/kanıt artefaktı olup olmadığını ayırt eder.
+function isBareNonEvidencePath(rawPath) {
+  const normalized = rawPath.replace(/\\/g, "/");
+  const base = basename(normalized);
+  const ext = extname(base).toLowerCase();
+  if (DOC_ONLY_FILES.has(base)) return true;
+  if (NON_EVIDENCE_EXTENSIONS.has(ext)) return true;
+  if (ext === ".md" && !normalized.includes(".incagen-local/") && !normalized.includes("artifacts/")) {
+    return true;
+  }
+  return false;
+}
+
+// Git geçmişinde commit SHA varlığını yerel olarak denetler.
+function defaultCheckGitCommit(sha) {
+  try {
+    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Beklenen ID dosyasını JSON dizisi, { ids } nesnesi veya satır bazlı metin olarak yükler.
+function loadExpectedIdsFile(filePath) {
+  const content = readFileSync(filePath, "utf8").trim();
+  if (!content) return [];
+  if (content.startsWith("[") || content.startsWith("{")) {
+    const parsed = JSON.parse(content);
+    if (Array.isArray(parsed)) return parsed.map(String);
+    if (Array.isArray(parsed?.ids)) return parsed.ids.map(String);
+    return [];
+  }
+  return content.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+}
+
+// Bir defter JSON'ını doğrulayıp yapısal bütünlük ile ürün kabul sonuçlarını ayrı döndürür.
+export function verifyTaskLedger(
+  ledgerPath,
+  {
+    checkExists = existsSync,
+    getSize = p => statSync(p).size,
+    expectedIds = null,
+    checkGitCommit = null,
+  } = {},
+) {
   const raw = readFileSync(ledgerPath, "utf8");
   const doc = JSON.parse(raw);
   const rows = Array.isArray(doc) ? doc : (doc.rows ?? doc.items ?? []);
@@ -11,41 +102,82 @@ export function verifyTaskLedger(ledgerPath, { checkExists = existsSync, getSize
   const seenIds = new Set();
   const actualCounts = {};
 
-  for (const row of rows) {
-    if (!row || typeof row.id !== "string") {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    issues.push({ id: null, code: "EMPTY_LEDGER" });
+  }
+
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || typeof row.id !== "string" || row.id.trim() === "") {
       issues.push({ id: null, code: "MISSING_ID" });
       continue;
     }
-    if (seenIds.has(row.id)) issues.push({ id: row.id, code: "DUPLICATE_ID" });
-    seenIds.add(row.id);
-    const status = row.status ?? "unknown";
-    actualCounts[status] = (actualCounts[status] ?? 0) + 1;
+    const id = row.id.trim();
+    if (seenIds.has(id)) issues.push({ id, code: "DUPLICATE_ID" });
+    seenIds.add(id);
 
-    const ev = row.evidencePath;
-    if (typeof ev === "string" && ev.length > 0) {
+    const status = typeof row.status === "string" ? row.status.trim() : "";
+    if (!ALLOWED_STATUSES.has(status)) {
+      issues.push({ id, code: "INVALID_STATUS", status: row.status ?? null });
+    }
+    actualCounts[status || "unknown"] = (actualCounts[status || "unknown"] ?? 0) + 1;
+
+    const ev = typeof row.evidencePath === "string" ? row.evidencePath.trim() : "";
+    if (ev.length > 0) {
       if (ev.includes("ledger.json")) {
-        issues.push({ id: row.id, code: "SELF_LEDGER_EVIDENCE" });
+        issues.push({ id, code: "SELF_LEDGER_EVIDENCE" });
       } else if (!ev.startsWith("http://") && !ev.startsWith("https://")) {
         if (!checkExists(ev)) {
-          issues.push({ id: row.id, code: "MISSING_EVIDENCE_PATH", path: ev });
+          issues.push({ id, code: "MISSING_EVIDENCE_PATH", path: ev });
         } else if (getSize(ev) === 0) {
-          issues.push({ id: row.id, code: "EMPTY_EVIDENCE_FILE", path: ev });
+          issues.push({ id, code: "EMPTY_EVIDENCE_FILE", path: ev });
+        } else if (status === "verified" && isBareNonEvidencePath(ev)) {
+          issues.push({ id, code: "NON_EVIDENCE_PATH", path: ev });
         }
       }
+    } else if (status === "verified") {
+      issues.push({ id, code: "VERIFIED_MISSING_EVIDENCE_PATH" });
     }
 
     if (status === "verified") {
-      if (!row.codeLocation) {
-        issues.push({ id: row.id, code: "VERIFIED_MISSING_CODE_LOCATION" });
+      if (!row.codeLocation || String(row.codeLocation).trim() === "") {
+        issues.push({ id, code: "VERIFIED_MISSING_CODE_LOCATION" });
       } else {
-        for (const part of String(row.codeLocation).split(/[,;]/).map(s => s.trim()).filter(Boolean)) {
+        const parts = String(row.codeLocation).split(/[,;]/).map(s => s.trim()).filter(Boolean);
+        if (parts.length > 0 && parts.every(p => DOC_ONLY_FILES.has(basename(p)))) {
+          issues.push({ id, code: "NON_CODE_LOCATION", path: String(row.codeLocation) });
+        }
+        for (const part of parts) {
           if (!checkExists(part)) {
-            issues.push({ id: row.id, code: "MISSING_CODE_LOCATION", path: part });
+            issues.push({ id, code: "MISSING_CODE_LOCATION", path: part });
           }
         }
       }
-      if (!row.testName) issues.push({ id: row.id, code: "VERIFIED_MISSING_TEST_NAME" });
-      if (!row.commit) issues.push({ id: row.id, code: "VERIFIED_MISSING_COMMIT" });
+
+      const testName = typeof row.testName === "string" ? row.testName.trim() : "";
+      if (!testName) {
+        issues.push({ id, code: "VERIFIED_MISSING_TEST_NAME" });
+      } else if (PLACEHOLDER_TEST_NAME.test(testName)) {
+        issues.push({ id, code: "PLACEHOLDER_TEST_NAME", testName });
+      }
+
+      const commit = typeof row.commit === "string" ? row.commit.trim() : "";
+      if (!commit) {
+        issues.push({ id, code: "VERIFIED_MISSING_COMMIT" });
+      } else if (!HEX_SHA_RE.test(commit)) {
+        issues.push({ id, code: "INVALID_COMMIT_SHA", commit });
+      } else if (typeof checkGitCommit === "function" && !checkGitCommit(commit)) {
+        issues.push({ id, code: "UNKNOWN_COMMIT_SHA", commit });
+      }
+    }
+  }
+
+  if (expectedIds !== null) {
+    const expectedSet = expectedIds instanceof Set ? expectedIds : new Set(expectedIds);
+    for (const id of expectedSet) {
+      if (!seenIds.has(id)) issues.push({ id, code: "MISSING_EXPECTED_ID" });
+    }
+    for (const id of seenIds) {
+      if (!expectedSet.has(id)) issues.push({ id, code: "UNEXPECTED_ID" });
     }
   }
 
@@ -55,14 +187,27 @@ export function verifyTaskLedger(ledgerPath, { checkExists = existsSync, getSize
     for (const k of expectedKeys) {
       if ((doc.summary.counts[k] ?? 0) !== (actualCounts[k] ?? 0)) {
         summaryMatches = false;
-        issues.push({ id: null, code: "SUMMARY_COUNT_MISMATCH", status: k, expected: doc.summary.counts[k] ?? 0, actual: actualCounts[k] ?? 0 });
+        issues.push({
+          id: null,
+          code: "SUMMARY_COUNT_MISMATCH",
+          status: k,
+          expected: doc.summary.counts[k] ?? 0,
+          actual: actualCounts[k] ?? 0,
+        });
       }
     }
   }
 
+  const structuralOk = issues.length === 0;
+  const openCount = OPEN_STATUSES.reduce((sum, key) => sum + (actualCounts[key] ?? 0), 0);
+  const productAccepted = structuralOk && (actualCounts.verified ?? 0) > 0 && openCount === 0;
+
   return {
-    ok: issues.length === 0,
-    totalRows: rows.length,
+    ok: structuralOk,
+    structuralOk,
+    productAccepted,
+    openCount,
+    totalRows: Array.isArray(rows) ? rows.length : 0,
     uniqueIds: seenIds.size,
     counts: actualCounts,
     summaryMatches,
@@ -71,14 +216,48 @@ export function verifyTaskLedger(ledgerPath, { checkExists = existsSync, getSize
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const target = process.argv[2];
+  const args = process.argv.slice(2);
+  let target = "";
+  let expectedIdsPath = "";
+  let requireAccepted = false;
+  let noGitCheck = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--expected-ids") {
+      expectedIdsPath = args[i + 1] ?? "";
+      i += 1;
+    } else if (arg === "--require-accepted") {
+      requireAccepted = true;
+    } else if (arg === "--no-git-check") {
+      noGitCheck = true;
+    } else if (!target) {
+      target = arg;
+    }
+  }
+
   if (!target) {
-    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json>");
+    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json> [--expected-ids <file>] [--require-accepted] [--no-git-check]");
     process.exit(2);
   }
-  const result = verifyTaskLedger(target);
-  console.log(JSON.stringify({ ok: result.ok, totalRows: result.totalRows, uniqueIds: result.uniqueIds, counts: result.counts, summaryMatches: result.summaryMatches, issueCount: result.issues.length }, null, 2));
-  if (!result.ok) {
+
+  const expectedIds = expectedIdsPath ? loadExpectedIdsFile(expectedIdsPath) : null;
+  const result = verifyTaskLedger(target, {
+    expectedIds,
+    checkGitCommit: noGitCheck ? null : defaultCheckGitCommit,
+  });
+  console.log(JSON.stringify({
+    ok: result.ok,
+    structuralOk: result.structuralOk,
+    productAccepted: result.productAccepted,
+    openCount: result.openCount,
+    totalRows: result.totalRows,
+    uniqueIds: result.uniqueIds,
+    counts: result.counts,
+    summaryMatches: result.summaryMatches,
+    issueCount: result.issues.length,
+  }, null, 2));
+  if (!result.structuralOk || (requireAccepted && !result.productAccepted)) {
     console.log("First 10 issues:", JSON.stringify(result.issues.slice(0, 10), null, 2));
     process.exit(1);
   }

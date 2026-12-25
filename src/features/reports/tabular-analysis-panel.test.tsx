@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n/runtime";
@@ -43,6 +43,7 @@ vi.mock("firebase/functions", () => ({
 }));
 
 afterEach(() => {
+  cleanup();
   setLocale("tr");
   mocks.start.mockReset();
   mocks.access = "available";

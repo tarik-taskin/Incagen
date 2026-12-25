@@ -1,6 +1,6 @@
 import { WorkspaceDeletionProvider } from "../components/workspace-deletion-provider";
 import { WorkspaceDeletionStatus } from "../components/workspace-deletion-status";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,7 +44,13 @@ describe("HistoryPage - reaktif zaman aşımı ve yaşam döngüsü kabulü", ()
   });
 
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
+    mocks.rows = [];
+    mocks.loading = false;
+    mocks.error = null;
+    mocks.call.mockReset();
+    mocks.download.mockReset();
   });
 
   it("arşiv indirmesi başarısız olduğunda hata gösterir ve yeniden denemeyi kabul eder", () => {
@@ -219,7 +225,7 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
   }
 
   it("toplu silmede Firestore kayıtları erken kalksa da pencereyi açık tutar, ilerlemeyi sayar ve kısmi hatada yalnız başarısızı yeniden dener", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.rows = [
       { id: "h1", title: "Birinci Analiz", business: "B1", status: "completed", createdAt: 3_000, updatedAt: 3_000 },
       { id: "h2", title: "Sorunlu Analiz", business: "B2", status: "completed", createdAt: 2_000, updatedAt: 2_000 },
@@ -313,7 +319,7 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
   it("dinleyici yükleme veya hata durumuna geçtiğinde silme diyaloğunu yeniden bağlamaz", async () => {
     mocks.loading = false;
     mocks.error = null;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.rows = [
       { id: "h1", title: "Birinci", business: "B1", status: "completed", createdAt: 2_000, updatedAt: 2_000 },
       { id: "h2", title: "İkinci", business: "B2", status: "completed", createdAt: 1_000, updatedAt: 1_000 },
@@ -374,7 +380,7 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
   it("kart menüsü ve toplu silmede kapatma sonrası odağı açıcıya veya yedek hedefe döndürür", async () => {
     mocks.loading = false;
     mocks.error = null;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.rows = [
       { id: "h1", title: "Birinci", business: "B1", status: "completed", createdAt: 2_000, updatedAt: 2_000 },
     ];
@@ -417,7 +423,7 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
   it("kart ve menüden analiz açarken mevcut arama ve filtre parametrelerini taşır", async () => {
     mocks.loading = false;
     mocks.error = null;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.rows = [
       { id: "h1", title: "Birinci Analiz", business: "B1", status: "completed", createdAt: Date.now() - 1000, updatedAt: Date.now() },
     ];
@@ -440,7 +446,7 @@ describe("HistoryPage - analiz silme onay, ilerleme ve kısmi hata tekrarı", ()
   it("arşiv özeti durum kartlarına tıklayarak tek adımda filtreler ve tekrar tıklayınca tümünü gösterir", async () => {
     mocks.loading = false;
     mocks.error = null;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mocks.rows = [
       { id: "ok-1", title: "Hazır Rapor", business: "B1", status: "completed", createdAt: Date.now() - 2000, updatedAt: Date.now() },
       { id: "fail-1", title: "Hatalı Rapor", business: "B1", status: "failed", createdAt: Date.now() - 1000, updatedAt: Date.now() },

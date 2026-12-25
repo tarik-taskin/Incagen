@@ -41,9 +41,12 @@ afterEach(() => {
 });
 
 // Kullanıcı gerçek Radix seçeneklerini seçer; sayfa/sütun değerleri testte kestirmeden atanmaz.
+const user = () => userEvent.setup({ delay: null });
+
 async function choose(label: string, option: string) {
-  await userEvent.click(await screen.findByRole("combobox", { name: label }));
-  await userEvent.click(await screen.findByRole("option", { name: option }));
+  const actor = user();
+  await actor.click(await screen.findByRole("combobox", { name: label }));
+  await actor.click(await screen.findByRole("option", { name: option }));
 }
 
 it.each([sourceB, { ...sourceA, sheet: "Q2" }])("keeps $fileName / $sheet when a refreshed table list changes order", async table => {
@@ -55,7 +58,7 @@ it.each([sourceB, { ...sourceA, sheet: "Q2" }])("keeps $fileName / $sheet when a
   mocks.tables.mockResolvedValue({ data: { access: "available", tables: [table, sourceA], limits } });
   view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, ai: failed }} />);
   await waitFor(() => expect(mocks.tables).toHaveBeenCalledTimes(2));
-  await userEvent.click(await screen.findByRole("button", { name: "Yeniden dene" }));
+  await user().click(await screen.findByRole("button", { name: "Yeniden dene" }));
   expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ sourceId: table.sourceId, selection: expect.objectContaining({ sheet: table.sheet, aggregation: "count" }) }));
 });
 
@@ -93,7 +96,7 @@ it.each(["account", "record"])("ignores an old start failure after changing %s",
   let reject!: (error: unknown) => void;
   mocks.start.mockReturnValue(new Promise((_yes, no) => { reject = no; }));
   const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: failed }} />);
-  await userEvent.click(await screen.findByRole("button", { name: "Yeniden dene" }));
+  await user().click(await screen.findByRole("button", { name: "Yeniden dene" }));
   expect(screen.getByRole("heading", { name: "Analiziniz hazırlanıyor" })).toBeVisible();
   if (boundary === "account") mocks.user = { uid: "owner-b" };
   view.rerender(<TabularAnalysisPanel analysis={{ ...analysis, id: boundary === "record" ? "analysis-b" : analysis.id, ai: failed }} />);
@@ -153,7 +156,7 @@ it("keeps loading transition instead of flashing the setup form when startAnalys
   render(<TabularAnalysisPanel analysis={readyBase} />);
   await choose("Analiz tablosu", "revenue.xlsx · Q1");
   await choose("Hesaplama", "Kayıt sayısı");
-  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await user().click(screen.getByRole("button", { name: "Analizi oluştur" }));
   await waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1));
   expect(screen.getByRole("status", { name: "Analiz yükleniyor…" })).toHaveAttribute("aria-busy", "true");
   expect(screen.queryByRole("heading", { name: "Tablodan net bir özet." })).not.toBeInTheDocument();
@@ -167,7 +170,7 @@ it("separates unavailable (recoverable with reload), not-found, and permission-d
   const view = render(<TabularAnalysisPanel analysis={ready} />);
   const alert = await screen.findByRole("alert");
   expect(alert.closest("[data-result-error]")).toHaveAttribute("data-result-error", "recoverable");
-  await userEvent.click(screen.getByRole("button", { name: "Yeniden yükle" }));
+  await user().click(screen.getByRole("button", { name: "Yeniden yükle" }));
   expect(await screen.findByText("Recovered after reload")).toBeVisible();
 
   mocks.result.mockRejectedValueOnce(Object.assign(new Error("Analiz bulunamadı."), { code: "functions/not-found" }));
@@ -208,11 +211,11 @@ it("offers read-only recovery without calling startAnalysis again when Firestore
   render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={25} />);
   await choose("Analiz tablosu", "revenue.xlsx · Q1");
   await choose("Hesaplama", "Kayıt sayısı");
-  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await user().click(screen.getByRole("button", { name: "Analizi oluştur" }));
 
   const recoverBtn = await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" });
   expect(mocks.start).toHaveBeenCalledTimes(1);
-  await userEvent.click(recoverBtn);
+  await user().click(recoverBtn);
   expect(await screen.findByText("Recovered when snapshot stalled")).toBeVisible();
   expect(mocks.start).toHaveBeenCalledTimes(1);
   expect(mocks.result).toHaveBeenCalledTimes(1);
@@ -253,7 +256,7 @@ it("catches lazy report view errors with ReportChunkBoundary and recovers withou
   const reopen = await screen.findByRole("button", { name: "Rapor görünümünü yeniden aç" });
   expect(reopen.closest("[data-chunk-error]")).toHaveAttribute("data-chunk-error", "true");
   mocks.chunkBroken = false;
-  await userEvent.click(reopen);
+  await user().click(reopen);
   expect(await screen.findByText("Recovered report chunk")).toBeVisible();
   expect(mocks.start).not.toHaveBeenCalled();
   spy.mockRestore();
@@ -302,11 +305,11 @@ it("prevents delayed recheckResult recovery from overwriting a newer normal snap
   const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={20} />);
   await choose("Analiz tablosu", "revenue.xlsx · Q1");
   await choose("Hesaplama", "Kayıt sayısı");
-  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await user().click(screen.getByRole("button", { name: "Analizi oluştur" }));
 
   // 1. Toparlanma isteği başlatılır ve havada beklerken normal Firestore completed snapshot'ı gelir.
   const recoverBtn = await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" });
-  await userEvent.click(recoverBtn);
+  await user().click(recoverBtn);
   await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1));
 
   const readySnapshot = {
@@ -371,8 +374,8 @@ it("clears both recovered and normal artifacts on permission-denied without invo
   const view = render(<TabularAnalysisPanel analysis={{ ...analysis, ai: undefined }} snapshotTimeoutMs={20} />);
   await choose("Analiz tablosu", "revenue.xlsx · Q1");
   await choose("Hesaplama", "Kayıt sayısı");
-  await userEvent.click(screen.getByRole("button", { name: "Analizi oluştur" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" }));
+  await user().click(screen.getByRole("button", { name: "Analizi oluştur" }));
+  await user().click(await screen.findByRole("button", { name: "Sonucu yeniden kontrol et" }));
   expect(await screen.findByText("Recovered report visible before auth loss")).toBeVisible();
 
   // Yetki kaybında toparlanmış görünüm de temizlenir ve yeni startAnalysis çağrılmaz.

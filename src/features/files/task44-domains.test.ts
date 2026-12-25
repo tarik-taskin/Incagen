@@ -21,6 +21,26 @@ describe("TASK-0044 domain modules (221-400)", () => {
     ];
     expect(calculateTieredCost(10, tiers).total).toBe(100);
     expect(calculateTieredCost(11, tiers).total).toBe(108);
+    expect(calculateTieredCost(12, [{ min: 1, max: 10, unitPrice: 2, unit: "kg" }])).toEqual({
+      stopped: true,
+      reason: "incomplete-tiers",
+      total: null,
+      uncoveredUnits: 2,
+      gaps: [[11, 12]],
+    });
+    expect(calculateTieredCost(5, [])).toMatchObject({ stopped: true, reason: "empty-tiers", total: null, uncoveredUnits: 5 });
+    expect(calculateTieredCost(5, [{ min: 1, max: 5, unitPrice: 2, unit: "kg" }, { min: 5, max: 10, unitPrice: 3, unit: "kg" }])).toMatchObject({
+      stopped: true,
+      reason: "overlapping-tiers",
+      total: null,
+    });
+    expect(calculateTieredCost(12, [{ min: 1, max: 5, unitPrice: 2, unit: "kg" }, { min: 8, max: null, unitPrice: 3, unit: "kg" }])).toMatchObject({
+      stopped: true,
+      reason: "tier-gap",
+      total: null,
+      uncoveredUnits: 2,
+      gaps: [[6, 7]],
+    });
     expect(calculateTieredCost(5, [{ min: 1, max: 5, unitPrice: 1, unit: "kg" }, { min: 6, max: null, unitPrice: 1, unit: "pcs" }]).stopped).toBe(true);
 
     expect(reconcileDocumentLineTotals([

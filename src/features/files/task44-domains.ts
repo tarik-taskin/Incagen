@@ -37,29 +37,84 @@ export function computeWeightedUnitPrice(
   };
 }
 
-// 0044/241-250: Aşamalı miktar kademeleri (boşluk, birim değişimi reddi ve sınır çift ücretlendirme önleme).
+// 0044/241-250 & A4: Aşamalı miktar kademeleri (boş/örtüşen/eksik kademe ve birim değişimi reddi; eksik tarifede kesin toplam vermez).
 export function calculateTieredCost(
   quantity: number,
   tiers: readonly { min: number; max: number | null; unitPrice: number; unit: string }[],
 ) {
+  const targetQty = Math.max(0, quantity);
+  if (tiers.length === 0) {
+    return { stopped: true, reason: "empty-tiers", total: null, uncoveredUnits: targetQty, gaps: targetQty > 0 ? ([[1, targetQty]] as Array<[number, number]>) : ([] as Array<[number, number]>) };
+  }
   const units = new Set(tiers.map(t => t.unit));
-  if (units.size > 1) return { stopped: true, reason: "unit-mismatch", total: null, gaps: [] as Array<[number, number]> };
+  if (units.size > 1) {
+    return { stopped: true, reason: "unit-mismatch", total: null, uncoveredUnits: targetQty, gaps: [] as Array<[number, number]> };
+  }
   const sorted = [...tiers].sort((a, b) => a.min - b.min);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const cur = sorted[i];
+    if (cur.max !== null && cur.max < cur.min) {
+      return { stopped: true, reason: "overlapping-tiers", total: null, uncoveredUnits: targetQty, gaps: [] as Array<[number, number]> };
+    }
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      if (prev.max === null || cur.min <= prev.max) {
+        return { stopped: true, reason: "overlapping-tiers", total: null, uncoveredUnits: targetQty, gaps: [] as Array<[number, number]> };
+      }
+    }
+  }
+
   const gaps: Array<[number, number]> = [];
+  let uncoveredGapUnits = 0;
+  if (targetQty > 0 && sorted[0].min > 1) {
+    const gapEnd = Math.min(targetQty, sorted[0].min - 1);
+    gaps.push([1, gapEnd]);
+    uncoveredGapUnits += gapEnd;
+  }
   for (let i = 1; i < sorted.length; i += 1) {
     const prev = sorted[i - 1];
-    if (prev.max !== null && sorted[i].min > prev.max + 1) gaps.push([prev.max + 1, sorted[i].min - 1]);
+    if (prev.max !== null && sorted[i].min > prev.max + 1) {
+      const gapStart = prev.max + 1;
+      const gapEnd = Math.min(targetQty, sorted[i].min - 1);
+      if (gapStart <= gapEnd) {
+        gaps.push([gapStart, gapEnd]);
+        uncoveredGapUnits += gapEnd - gapStart + 1;
+      }
+    }
   }
-  let remaining = Math.max(0, quantity);
+
   let total = 0;
+  let coveredUnits = 0;
   for (const tier of sorted) {
-    if (remaining <= 0) break;
-    const span = tier.max === null ? remaining : Math.max(0, tier.max - tier.min + 1);
-    const take = Math.min(remaining, span);
+    if (tier.min > targetQty) break;
+    const upper = tier.max === null ? targetQty : Math.min(targetQty, tier.max);
+    const take = Math.max(0, upper - tier.min + 1);
     total += take * tier.unitPrice;
-    remaining -= take;
+    coveredUnits += take;
   }
-  return { stopped: false, reason: null, total: Number(total.toFixed(4)), gaps };
+
+  const tailMissing = targetQty - Math.min(targetQty, sorted.at(-1)?.max ?? targetQty);
+  if (sorted.at(-1)?.max !== null && tailMissing > 0) {
+    const start = (sorted.at(-1)?.max ?? 0) + 1;
+    gaps.push([start, targetQty]);
+    return {
+      stopped: true,
+      reason: "incomplete-tiers",
+      total: null,
+      uncoveredUnits: targetQty - coveredUnits,
+      gaps,
+    };
+  }
+  if (uncoveredGapUnits > 0) {
+    return {
+      stopped: true,
+      reason: "tier-gap",
+      total: null,
+      uncoveredUnits: uncoveredGapUnits,
+      gaps,
+    };
+  }
+  return { stopped: false, reason: null, total: Number(total.toFixed(4)), uncoveredUnits: 0, gaps: [] as Array<[number, number]> };
 }
 
 // 0044/261-270: Satır toplamı mutabakatı (indirim sırası, ara toplam çift sayma engeli ve kuruş farkı).

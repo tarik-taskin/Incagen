@@ -10,6 +10,7 @@ import {
   summarizeStrictValues,
   validateToolFieldRoles,
 } from "./task44-provenance";
+import { findRealDateColumn, isValidIsoCalendarDate } from "./strict-table-values";
 import {
   auditMultiCurrencyAmounts,
   createFilenameAliasMap,
@@ -61,6 +62,25 @@ describe("TASK-0044 core modules (001-220)", () => {
 
     const noDate: AnalysisTable = { sourceId: "n", fileName: "a.csv", sheet: "", columns: ["V"], rows: 1, sampleRows: [{ row: 2, values: [5] }] };
     expect(inspectDateProvenance(noDate, "2026-12-25T00:00:00Z").allowYtd).toBe(false);
+    expect(isValidIsoCalendarDate("2025-02-29")).toBe(false);
+    expect(isValidIsoCalendarDate("2025-04-31")).toBe(false);
+    expect(isValidIsoCalendarDate("2024-02-29")).toBe(true);
+    expect(findRealDateColumn({
+      sourceId: "d-bad",
+      fileName: "d.csv",
+      sheet: "",
+      columns: ["Tarih"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["2025-02-29"] }],
+    })).toBe(-1);
+    expect(findRealDateColumn({
+      sourceId: "d-leap",
+      fileName: "d.csv",
+      sheet: "",
+      columns: ["Tarih"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["2024-02-29"] }],
+    })).toBe(0);
 
     const card = formatCleanSummaryCard({
       operationLabel: "Toplam",

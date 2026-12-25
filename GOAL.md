@@ -7,6 +7,19 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-25 — Furkan / Antigravity: TASK-0045, A1–A6 düzeltmeleri, 449 eski açık, 3160 satırlık kanıt denetimi ve 500 ek iş
+
+- [x] Sahip: Furkan — **A1 · `scripts/verify-task-ledger.mjs` sertleştirme ve `test:scripts` entegrasyonu.** Boş defter ve sahte `0044/999` (`GOAL.md`, `fake`, `xxxx`, kanıtsız) vakaları reddedildi; `structuralOk` / `productAccepted` ayrıldı; `test:scripts` (`151/151`) içine alındı (`0044/461–480` defterde yeniden açıldı).
+- [~] Sahip: Furkan — **A2 · Önceki 449 açık kalem (`0039/071–080`, `0040/*`, `0041/002–010, 401–440, 471–480`, `0042/401–480`, `0043/401–420, 431–470`, `0044/401–480`) ve 2211 beyan kanıt derinleştirmesi.** Gerçek koşu günlükleri ve güncel SHA bağlantılarıyla taranıyor; ücretli canlı çağrı gerektirenler dürüstçe `[!]` ayrılıyor.
+- [x] Sahip: Furkan — **A3 · `ExtendedLocalToolkits` gerçek veri bağlantıları.** Dead placeholder seçenekler kaldırıldı; `outliers`, `documents`, `formats` ve `controls` gerçek `strict-table-values`, `task44-workspace` ve `task44-domains` hesaplarına bağlandı (`extended-local-toolkits.test.tsx`).
+- [x] Sahip: Furkan — **A4 · Sayısal ve takvim sınır düzeltmeleri.** `findRealDateColumn` içinde `isValidIsoCalendarDate` ile `2025-02-29` reddi / `2024-02-29` kabulü; `calculateTieredCost` içinde boş, örtüşen, boşluklu ve eksik kademede kesin toplam durdurma ve eksik birim raporu.
+- [x] Sahip: Furkan — **A5 · Varsayılan tam `npm run test:run` kararlılığı.** `App`, `history-page.lifecycle`, `tabular-analysis-panel` ve `tabular-session` izolasyon/`cleanup`/`userEvent.setup({ delay: null })` düzeltmeleri; web `93/93` (`489/489`), Functions `25/25` (`391/391`), `test:scripts` `151/151`, Python `286/286` + `10/10` yeşil.
+- [~] Sahip: Furkan — **A6 · Güvenli ara yayın, `0045/001–500` belge zinciri/rapor/kalite kuralları/kabul paketleri ve final teslim.**
+- [~] Sahip: Furkan — **`0045/001–200` · Belge kabul masası, zincir, revizyon, sevk, teslim süresi, iade, masraf dağıtımı, paket içeriği, sayım, depo transferi, ekstre, ödeme eşleştirme, tahsilat, kesinti, vade, yerel döviz, dönem kesimi, yaşlandırma, nakit akışı ve bakiye köprüsü.**
+- [~] Sahip: Furkan — **`0045/201–300` · Rapor okuma listesi, bulgu çekmecesi, satır merceği, ilişki haritası, açıklama katmanı, kesitler, baskı düzeni, yer imleri, karar özeti ve okuma geçmişi.**
+- [~] Sahip: Furkan — **`0045/301–400` · Veri kalitesi kuralları, alanlar arası tutarlılık, koşullu kurallar, kural seti yönetimi, deneme alanı, ihlal kuyruğu, istisnalar, karşılaştırma, kalite raporu ve taşıma.**
+- [~] Sahip: Furkan — **`0045/401–500` · Bağlantı denetimi, örnek kitaplığı, çeviri kapsamı, dosya yaşam döngüsü, zaman akışları, test kararlılığı, kanıt kalitesi, dağıtım farkı, davetli beta kabulü ve GitHub/Netlify son teslimi.**
+
 ### 2026-12-25 — Furkan / Antigravity: TASK-0044, D1–D7 düzeltmeleri, 2660 satırlık kanıt denetimi ve 500 ek iş
 
 - [x] Sahip: Furkan — **D1–D5 · Sahte/sabit örnekleri kaldırma, katı veri kökeni, D3 eşik hesabı, D4 para birimi ayrıştırma, D5 sözlük tekilleştirme ve varsayılan test kararlılığı.** `adc2866` ile teslim edildi (varsayılan `npm run test:run`, `test:python`, `lint`, `build`, `build:functions` ve `check:secrets` yeşil).
