@@ -19,39 +19,61 @@ const sampleTable: AnalysisTable = {
   ],
 };
 
-describe("ExtendedLocalToolkits", () => {
-  it("switches flat categories for outliers/concentration, documents/capacity, and workflow SLA examples", async () => {
+describe("ExtendedLocalToolkits (D1 real-input contract)", () => {
+  it("computes real IQR outliers on actual sample rows and shows unavailable state for unmapped categories", async () => {
     const user = userEvent.setup({ delay: null });
     render(<ExtendedLocalToolkits table={sampleTable} />);
 
     expect(screen.getByText(/IQR Out: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Önizleme: 5\/5/)).toBeInTheDocument();
+    expect(screen.getByText(/Satır: 2–6/)).toBeInTheDocument();
     expect(screen.getByText(/Ücretli iş: 0/)).toBeInTheDocument();
 
     const select = screen.getByLabelText("Ek araçlar");
-    await user.selectOptions(select, "documents");
-    expect(screen.getByText(/Overload: 30dk/)).toBeInTheDocument();
-    expect(screen.getByText(/PDF: 2/)).toBeInTheDocument();
+    for (const cat of ["documents", "workflows", "formats", "transforms", "controls"]) {
+      await user.selectOptions(select, cat);
+      expect(screen.getByText("Gerekli sütunlar bulunamadı")).toBeInTheDocument();
+      expect(screen.queryByText(/Pay: 700/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Exp: 100/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/DelOK: Evet/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Overload: 30dk/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Dur: 2.25sa/)).not.toBeInTheDocument();
+    }
+  });
 
-    await user.selectOptions(select, "workflows");
-    expect(screen.getByText(/Dur: 2.25sa/)).toBeInTheDocument();
-    expect(screen.getByText(/SLA P90: 45dk/)).toBeInTheDocument();
-    expect(screen.getByText(/Check-in: 2/)).toBeInTheDocument();
+  it("D1 regression: handles 200-row table with physical rows 2, 6, 10 for positive, zero/null/empty, and negative inputs", async () => {
+    const user = userEvent.setup({ delay: null });
+    const makeTable = (vals: Array<string | number | boolean | null>): AnalysisTable => ({
+      sourceId: "d1",
+      fileName: "tutar.csv",
+      sheet: "",
+      columns: ["Tutar"],
+      rows: 200,
+      sampleRows: [
+        { row: 2, values: [vals[0]] },
+        { row: 6, values: [vals[1]] },
+        { row: 10, values: [vals[2]] },
+      ],
+    });
 
-    await user.selectOptions(select, "formats");
-    expect(screen.getByText(/DiffQ: 0/)).toBeInTheDocument();
-    expect(screen.getByText(/Ship: 125/)).toBeInTheDocument();
-    expect(screen.getByText(/L\/100: 6/)).toBeInTheDocument();
+    const { rerender } = render(<ExtendedLocalToolkits table={makeTable([10, 20, 30])} />);
+    expect(screen.getByText(/Önizleme: 3\/200/)).toBeInTheDocument();
+    expect(screen.getByText(/Satır: 2–10/)).toBeInTheDocument();
+    expect(screen.getByText(/Geçerli: 3/)).toBeInTheDocument();
+    expect(screen.getByText("Önizleme kapsamıdır; tam tablo toplamı değildir")).toBeInTheDocument();
 
-    await user.selectOptions(select, "transforms");
-    expect(screen.getByText(/Pivot: 10/)).toBeInTheDocument();
-    expect(screen.getByText(/LFL: %20/)).toBeInTheDocument();
-    expect(screen.getByText(/Close: Evet/)).toBeInTheDocument();
+    rerender(<ExtendedLocalToolkits table={makeTable([0, null, ""])} />);
+    expect(screen.getByText(/Geçerli: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Boş: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Top3: —/)).toBeInTheDocument();
 
-    await user.selectOptions(select, "controls");
-    expect(screen.getByText(/DelOK: Evet/)).toBeInTheDocument();
-    expect(screen.getByText(/Exp: 100/)).toBeInTheDocument();
-    expect(screen.getByText(/Pay: 700/)).toBeInTheDocument();
-    expect(screen.getByText(/Recipe: Evet/)).toBeInTheDocument();
-    expect(screen.getByText(/Pick: 1/)).toBeInTheDocument();
+    rerender(<ExtendedLocalToolkits table={makeTable([-60, -10, -5])} />);
+    expect(screen.getByText(/Geçerli: 3/)).toBeInTheDocument();
+    expect(screen.getByText(/Top3: —/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Ek araçlar"), "controls");
+    expect(screen.queryByText(/Pay: 700/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Exp: 100/)).not.toBeInTheDocument();
+    expect(screen.getByText("Gerekli sütunlar bulunamadı")).toBeInTheDocument();
   });
 });

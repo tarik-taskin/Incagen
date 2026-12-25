@@ -1546,7 +1546,6 @@
   "Başlık ve içerik çelişkisi": "Başlık ve içerik çelişkisi",
   "Örnekler": "Örnekler",
   "Kategori varyantı": "Kategori varyantı",
-  "Boş satır": "Boş satır",
   "Boşluklu hücre": "Boşluklu hücre",
   "Gerçek sıfır": "Gerçek sıfır",
   "Geçerli / dışlanan": "Geçerli / dışlanan",
@@ -1630,5 +1629,14 @@
   "İş akışı örnekleri": "İş akışı örnekleri",
   "Biçim ve güven denetimi": "Biçim ve güven denetimi",
   "Özet ve dönem kapanışı": "Özet ve dönem kapanışı",
-  "Kontrol ve bölme": "Kontrol ve bölme"
+  "Kontrol ve bölme": "Kontrol ve bölme",
+  "Önizleme": "Önizleme",
+  "Geçerli": "Geçerli",
+  "Boş": "Boş",
+  "Pencere": "Pencere",
+  "Senaryo": "Senaryo",
+  "Gerekli sütunlar bulunamadı": "Gerekli sütunlar bulunamadı",
+  "Tarih sütunu yok": "Tarih sütunu yok",
+  "Önizleme kapsamıdır; tam tablo toplamı değildir": "Önizleme kapsamıdır; tam tablo toplamı değildir",
+  "Pozitif taban olmadığı için yüzde senaryosu kapalı": "Pozitif taban olmadığı için yüzde senaryosu kapalı"
 }

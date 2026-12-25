@@ -1546,7 +1546,6 @@
   "Başlık ve içerik çelişkisi": "Konflikt zwischen Titel und Inhalt",
   "Örnekler": "Beispiele",
   "Kategori varyantı": "Kategorievarianten",
-  "Boş satır": "Leere Zeilen",
   "Boşluklu hücre": "Leerzeichen-Zellen",
   "Gerçek sıfır": "Echte Nullen",
   "Geçerli / dışlanan": "Gültig / ausgeschlossen",
@@ -1630,5 +1629,14 @@
   "İş akışı örnekleri": "Workflow-Beispiele",
   "Biçim ve güven denetimi": "Formate und Vertrauensprüfung",
   "Özet ve dönem kapanışı": "Pivot und Periodenabschluss",
-  "Kontrol ve bölme": "Kontrollen und Aufteilung"
+  "Kontrol ve bölme": "Kontrollen und Aufteilung",
+  "Önizleme": "Vorschau",
+  "Geçerli": "Gültig",
+  "Boş": "Leer",
+  "Pencere": "Fenster",
+  "Senaryo": "Szenario",
+  "Gerekli sütunlar bulunamadı": "Erforderliche Spalten fehlen",
+  "Tarih sütunu yok": "Keine Datumsspalte",
+  "Önizleme kapsamıdır; tam tablo toplamı değildir": "Nur Vorschauumfang; keine Gesamtsumme",
+  "Pozitif taban olmadığı için yüzde senaryosu kapalı": "Prozentszenario ohne positive Basis deaktiviert"
 }

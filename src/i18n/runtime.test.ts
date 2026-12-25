@@ -12,7 +12,19 @@ import { reportNumber } from "../features/reports/report-format";
 
 afterEach(() => setLocale("tr"));
 describe("merkezi dil kaynakları", () => {
-  it("beş dilin anahtarları, yer tutucuları ve boş olmayan metinleri eşleşir", () => {
+  it("beş dilin anahtarları, yer tutucuları ve boş olmayan metinleri eşleşir; yinelenen anahtar yoktur", () => {
+    for (const file of ["tr.json", "en.json", "de.json", "es.json", "ar.json"]) {
+      const raw = readFileSync(path.resolve("src/i18n/locales", file), "utf8");
+      const seen = new Set<string>();
+      const duplicates: string[] = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const match = /^\s*"((?:[^"\\]|\\.)*)"\s*:/.exec(line);
+        if (!match) continue;
+        if (seen.has(match[1])) duplicates.push(match[1]);
+        seen.add(match[1]);
+      }
+      expect(duplicates, file).toEqual([]);
+    }
     const placeholders = (s: string) => [...s.matchAll(/\{\d+\}/g)].map(item => item[0]).sort();
     for (const catalog of [en, de, es, ar]) {
       expect(Object.keys(catalog).sort()).toEqual(Object.keys(tr).sort());

@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthCard } from "./auth-card";
 
 const sendPasswordResetEmailMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -28,9 +28,12 @@ describe("Kimlik kartı", () => {
     vi.clearAllMocks();
     signInWithPopupMock.mockResolvedValue(undefined);
   });
+  afterEach(() => {
+    cleanup();
+  });
 
   it("giriş ekranında şifresini unutan kullanıcıya bağlantı yollar", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAuthCard();
 
     await user.click(screen.getByRole("button", { name: "Şifremi unuttum" }));
@@ -43,7 +46,7 @@ describe("Kimlik kartı", () => {
   });
 
   it("kayıt alanlarını canlı doğrular; Google'ı etkin, diğer sosyal seçenekleri pasif gösterir", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAuthCard();
 
     expect(screen.getByRole("button", { name: "Google ile giriş yap" })).toBeEnabled();
@@ -78,7 +81,7 @@ describe("Kimlik kartı", () => {
   });
 
   it("Google penceresini hesap seçiciyle açar ve başarıda çalışma alanına geçer", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAuthCard();
 
     await user.click(screen.getByRole("button", { name: "Google ile giriş yap" }));
@@ -93,7 +96,7 @@ describe("Kimlik kartı", () => {
   });
 
   it("kapatılan Google penceresini hata saymaz, başka yöntemle kayıtlı e-postayı açıklar", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAuthCard();
     const google = screen.getByRole("button", { name: "Google ile giriş yap" });
 

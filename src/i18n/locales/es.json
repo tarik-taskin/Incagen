@@ -1546,7 +1546,6 @@
   "Başlık ve içerik çelişkisi": "Conflicto entre encabezado y contenido",
   "Örnekler": "Ejemplos",
   "Kategori varyantı": "Variantes de categoría",
-  "Boş satır": "Filas vacías",
   "Boşluklu hücre": "Celdas con espacios",
   "Gerçek sıfır": "Ceros reales",
   "Geçerli / dışlanan": "Válidas / excluidas",
@@ -1630,5 +1629,14 @@
   "İş akışı örnekleri": "Ejemplos de flujo",
   "Biçim ve güven denetimi": "Formatos y auditoría de confianza",
   "Özet ve dönem kapanışı": "Tabla dinámica y cierre",
-  "Kontrol ve bölme": "Controles y división"
+  "Kontrol ve bölme": "Controles y división",
+  "Önizleme": "Vista previa",
+  "Geçerli": "Válido",
+  "Boş": "Vacío",
+  "Pencere": "Ventana",
+  "Senaryo": "Escenario",
+  "Gerekli sütunlar bulunamadı": "Faltan columnas requeridas",
+  "Tarih sütunu yok": "Sin columna de fecha",
+  "Önizleme kapsamıdır; tam tablo toplamı değildir": "Solo vista previa; no es un total completo",
+  "Pozitif taban olmadığı için yüzde senaryosu kapalı": "Escenario porcentual desactivado sin base positiva"
 }

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Analysis } from "../../../functions/src/contracts";
@@ -35,6 +35,7 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = () => {};
 });
 afterEach(() => {
+  cleanup();
   resetAnalysisResultLoader();
   vi.restoreAllMocks();
 });

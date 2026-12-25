@@ -38,6 +38,10 @@ describe("Wave 13-14 modules (0041/221-260, 0042/191-230, 0043/201-260)", () => 
     expect(conc.groupsTo80).toBe(1);
     expect(conc.otherRows).toHaveLength(1);
     expect(computeConcentration([{ label: "A", value: -5 }, { label: "B", value: 10 }]).hasNegative).toBe(true);
+    // D3 & 0044/071-080: Ham değerden %80 eşiği (79.996% < 80% -> 2 grup; tam %80 -> 1 grup; üstü -> 1 grup).
+    expect(computeConcentration([{ label: "A", value: 79996 }, { label: "B", value: 20004 }]).groupsTo80).toBe(2);
+    expect(computeConcentration([{ label: "A", value: 80000 }, { label: "B", value: 20000 }]).groupsTo80).toBe(1);
+    expect(computeConcentration([{ label: "A", value: 80001 }, { label: "B", value: 19999 }]).groupsTo80).toBe(1);
 
     const q = summarizeReadingQueue([
       { id: "f1", reviewed: true, evidenceOpened: true, requiredEvidenceCount: 1, attachedEvidenceCount: 1 },

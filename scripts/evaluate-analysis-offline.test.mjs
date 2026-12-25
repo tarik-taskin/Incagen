@@ -9,6 +9,7 @@ import {
   compareOfflineReports,
   evaluateAnalysisOffline,
   evaluateMixedReferenceSuite,
+  extractAllCurrencyAmounts,
   extractAmountAndBboxFromOcrPage,
   parseJsonRejectDuplicateKeys,
   sanitizeDiagnosticLabel,
@@ -435,6 +436,12 @@ test("045, 046, 048: rejects wrong-page same-amount citation, duplicate JSON key
   } finally {
     rmSync(onlyCsvDir, { recursive: true, force: true });
   }
+
+  // D4 regresyonu: US binlik, boşluklu binlik, parantezli negatif ve TR negatif tutar ayrıştırma.
+  assert.deepEqual(extractAllCurrencyAmounts("Toplam 1,234.56 USD"), [{ value: 1234.56, currency: "USD" }]);
+  assert.deepEqual(extractAllCurrencyAmounts("Tutar 1 250 EUR"), [{ value: 1250, currency: "EUR" }]);
+  assert.deepEqual(extractAllCurrencyAmounts("Bakiye (1.250,50) TRY"), [{ value: -1250.5, currency: "TRY" }]);
+  assert.deepEqual(extractAllCurrencyAmounts("Fark -1.250,50 TRY"), [{ value: -1250.5, currency: "TRY" }]);
 
   // 0040/041-050: Negatif tutar, çok tutarlı belirsiz sayfa, aynı tutar farklı para birimi ve farklı dönem ayrı ayrı reddedilir.
   assert.throws(

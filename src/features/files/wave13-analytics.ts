@@ -59,22 +59,25 @@ export function detectIqrOutliers(items: readonly { id: string; value: number; g
   };
 }
 
-// 0041/231-240: Pay ve yoğunlaşma (ilk N, Diğer açılımı, %80 eşiğine ulaşan grup sayısı, negatif katkı sınırı).
+// 0041/231-240, D3, 0044/071-080: Pay ve yoğunlaşma (%80 eşiği yuvarlanmamış ham toplama göre hesaplanır).
 export function computeConcentration(items: readonly { label: string; value: number }[], topN = 3) {
   const hasNegative = items.some(i => i.value < 0);
   const total = Number(items.reduce((s, i) => s + i.value, 0).toFixed(4));
   const sorted = [...items].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   const n = Math.max(1, Math.min(sorted.length, Math.floor(topN)));
 
-  let cumulativePct = 0;
+  let rawCumulativeValue = 0;
+  let cumulativeDisplayPct = 0;
   let groupsTo80: number | null = null;
   const rows = sorted.map((item, idx) => {
     const sharePct = !hasNegative && total > 0 ? Number(((item.value / total) * 100).toFixed(2)) : null;
     if (sharePct !== null) {
-      cumulativePct = Number((cumulativePct + sharePct).toFixed(2));
-      if (groupsTo80 === null && cumulativePct >= 80) groupsTo80 = idx + 1;
+      rawCumulativeValue += item.value;
+      cumulativeDisplayPct = Number((cumulativeDisplayPct + sharePct).toFixed(2));
+      // Yuvarlanmış %80 yerine ham değer üzerinden kesin karşılaştırma (79996/100000 = 0.79996 < 0.80).
+      if (groupsTo80 === null && rawCumulativeValue * 100 >= total * 80) groupsTo80 = idx + 1;
     }
-    return { label: item.label, value: item.value, sharePct, cumulativePct: sharePct !== null ? cumulativePct : null };
+    return { label: item.label, value: item.value, sharePct, cumulativePct: sharePct !== null ? cumulativeDisplayPct : null };
   });
 
   const topRows = rows.slice(0, n);
@@ -82,7 +85,7 @@ export function computeConcentration(items: readonly { label: string; value: num
   const top3SharePct = !hasNegative && total > 0
     ? Number(rows.slice(0, 3).reduce((s, r) => s + (r.sharePct ?? 0), 0).toFixed(2))
     : null;
-  const roundingDiffPct = !hasNegative && total > 0 ? Number((100 - cumulativePct).toFixed(2)) : null;
+  const roundingDiffPct = !hasNegative && total > 0 ? Number((100 - cumulativeDisplayPct).toFixed(2)) : null;
   return { total, hasNegative, rows, topRows, otherRows, top3SharePct, groupsTo80, roundingDiffPct };
 }
 

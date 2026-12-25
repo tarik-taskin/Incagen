@@ -1546,7 +1546,6 @@
   "Başlık ve içerik çelişkisi": "Header-content conflict",
   "Örnekler": "Samples",
   "Kategori varyantı": "Category variants",
-  "Boş satır": "Blank rows",
   "Boşluklu hücre": "Whitespace cells",
   "Gerçek sıfır": "Genuine zeros",
   "Geçerli / dışlanan": "Valid / excluded",
@@ -1630,5 +1629,14 @@
   "İş akışı örnekleri": "Workflow samples",
   "Biçim ve güven denetimi": "Formats and confidence audit",
   "Özet ve dönem kapanışı": "Pivot and period close",
-  "Kontrol ve bölme": "Controls and splitting"
+  "Kontrol ve bölme": "Controls and splitting",
+  "Önizleme": "Preview",
+  "Geçerli": "Valid",
+  "Boş": "Empty",
+  "Pencere": "Window",
+  "Senaryo": "Scenario",
+  "Gerekli sütunlar bulunamadı": "Required columns missing",
+  "Tarih sütunu yok": "No date column",
+  "Önizleme kapsamıdır; tam tablo toplamı değildir": "Preview scope only; not a full-table total",
+  "Pozitif taban olmadığı için yüzde senaryosu kapalı": "Percentage scenario disabled without a positive base"
 }

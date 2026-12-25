@@ -1546,7 +1546,6 @@
   "Başlık ve içerik çelişkisi": "تعارض العنوان والمحتوى",
   "Örnekler": "أمثلة",
   "Kategori varyantı": "صيغ الفئات",
-  "Boş satır": "صفوف فارغة",
   "Boşluklu hücre": "خلايا بمسافات فقط",
   "Gerçek sıfır": "أصفار حقيقية",
   "Geçerli / dışlanan": "صالح / مستبعد",
@@ -1630,5 +1629,14 @@
   "İş akışı örnekleri": "أمثلة سير العمل",
   "Biçim ve güven denetimi": "التنسيقات وتدقيق الموثوقية",
   "Özet ve dönem kapanışı": "الملخص وإغلاق الفترة",
-  "Kontrol ve bölme": "التحكم والتقسيم"
+  "Kontrol ve bölme": "التحكم والتقسيم",
+  "Önizleme": "معاينة",
+  "Geçerli": "صالح",
+  "Boş": "فارغ",
+  "Pencere": "النافذة",
+  "Senaryo": "سيناريو",
+  "Gerekli sütunlar bulunamadı": "الأعمدة المطلوبة غير متوفرة",
+  "Tarih sütunu yok": "لا يوجد عمود تاريخ",
+  "Önizleme kapsamıdır; tam tablo toplamı değildir": "نطاق معاينة فقط؛ ليس إجمالي الجدول الكامل",
+  "Pozitif taban olmadığı için yüzde senaryosu kapalı": "سيناريو النسبة معطّل دون أساس موجب"
 }

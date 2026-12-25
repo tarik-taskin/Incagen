@@ -868,18 +868,37 @@ export function parseJsonRejectDuplicateKeys(rawJson) {
   return JSON.parse(rawJson);
 }
 
-// 0040/041-050: Metin satırındaki tüm para birimli tutarları (negatif işaret dahil) çıkarır.
+// 0040/041-050, D4: Metin satırındaki tüm para birimli tutarları (US, TR/EU, boşluklu binlik, eksi ve parantezli negatif dahil) çıkarır.
 export function extractAllCurrencyAmounts(text) {
-  const regex = /(-?\s*(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?))\s*(USD|TRY|EUR|TL|GBP)\b/gi;
+  const numPattern = "(?:\\d{1,3}(?:[., \\u00A0]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)";
+  const regex = new RegExp(`(\\(${numPattern}\\)|-\\s*${numPattern}|${numPattern})\\s*(USD|TRY|EUR|TL|GBP)\\b`, "gi");
   const results = [];
   for (const match of (text ?? "").matchAll(regex)) {
-    const compact = match[1].replace(/\s+/g, "");
-    const negative = compact.startsWith("-");
-    let raw = negative ? compact.slice(1) : compact;
-    if (raw.includes(".") && raw.includes(",")) {
-      raw = raw.replace(/\./g, "").replace(",", ".");
+    const token = match[1].trim();
+    const isParenNegative = token.startsWith("(") && token.endsWith(")");
+    const isMinusNegative = token.startsWith("-");
+    const negative = isParenNegative || isMinusNegative;
+    let raw = isParenNegative
+      ? token.slice(1, -1).trim()
+      : isMinusNegative
+        ? token.slice(1).trim()
+        : token;
+    // Binlik ayırıcı boşluk ve NBSP karakterlerini kaldır.
+    raw = raw.replace(/[ \u00A0]+/g, "");
+    const lastDot = raw.lastIndexOf(".");
+    const lastComma = raw.lastIndexOf(",");
+    if (lastDot !== -1 && lastComma !== -1) {
+      if (lastDot > lastComma) {
+        // US biçimi: 1,234.56
+        raw = raw.replace(/,/g, "");
+      } else {
+        // TR/EU biçimi: 1.250,50
+        raw = raw.replace(/\./g, "").replace(",", ".");
+      }
     } else if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
       raw = raw.replace(/\./g, "");
+    } else if (/^\d{1,3}(?:,\d{3})+$/.test(raw)) {
+      raw = raw.replace(/,/g, "");
     } else if (raw.includes(",")) {
       raw = raw.replace(",", ".");
     }
