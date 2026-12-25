@@ -9,8 +9,8 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ### 2026-12-25 — Furkan / Antigravity: TASK-0044, D1–D7 düzeltmeleri, 2660 satırlık kanıt denetimi ve 500 ek iş
 
-- [~] Sahip: Furkan — **D1–D5 · Sahte/sabit örnekleri kaldırma, katı veri kökeni, D3 eşik hesabı, D4 para birimi ayrıştırma, D5 sözlük tekilleştirme ve varsayılan test kararlılığı.** Gerçek fiziksel satır ve katı sayısal ayrıştırma yardımcıları eklendi; tüm yerel araçlarda sabit örnekler kaldırıldı.
-- [ ] Sahip: Furkan — **D6–D7 · Kanıt yolu/özet denetimi (2.660 tekil satır), 342 açık maddenin incelenmesi ve `0044/001–500` yeni kapsam.**
+- [x] Sahip: Furkan — **D1–D5 · Sahte/sabit örnekleri kaldırma, katı veri kökeni, D3 eşik hesabı, D4 para birimi ayrıştırma, D5 sözlük tekilleştirme ve varsayılan test kararlılığı.** `adc2866` ile teslim edildi (varsayılan `npm run test:run`, `test:python`, `lint`, `build`, `build:functions` ve `check:secrets` yeşil).
+- [~] Sahip: Furkan — **D6–D7 · Kanıt yolu/özet denetimi (2.660 tekil satır), 342 açık maddenin incelenmesi ve `0044/001–500` yeni kapsam.** `task44-provenance`, `task44-workspace`, `task44-domains`, ID-kolonu korumalı `findRealNumericColumn` ve `scripts/verify-task-ledger.mjs` tam doğrulamadan geçti.
 
 ### 2026-12-24 — Furkan / Antigravity: TASK-0043, denetim açıkları, 2160 satırlık takip ve yeni kapsam
 

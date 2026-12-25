@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { AnalysisTable } from "../../../functions/src/analysis/tabular-contract";
@@ -19,7 +19,7 @@ const sampleTable: AnalysisTable = {
   ],
 };
 
-describe("ExtendedLocalToolkits (D1 real-input contract)", () => {
+describe("ExtendedLocalToolkits (D1 & TASK-0044 real-input contract)", () => {
   it("computes real IQR outliers on actual sample rows and shows unavailable state for unmapped categories", async () => {
     const user = userEvent.setup({ delay: null });
     render(<ExtendedLocalToolkits table={sampleTable} />);
@@ -27,6 +27,7 @@ describe("ExtendedLocalToolkits (D1 real-input contract)", () => {
     expect(screen.getByText(/IQR Out: 1/)).toBeInTheDocument();
     expect(screen.getByText(/Önizleme: 5\/5/)).toBeInTheDocument();
     expect(screen.getByText(/Satır: 2–6/)).toBeInTheDocument();
+    expect(screen.getByText("Tam kaynak")).toBeInTheDocument();
     expect(screen.getByText(/Ücretli iş: 0/)).toBeInTheDocument();
 
     const select = screen.getByLabelText("Ek araçlar");
@@ -41,39 +42,40 @@ describe("ExtendedLocalToolkits (D1 real-input contract)", () => {
     }
   });
 
-  it("D1 regression: handles 200-row table with physical rows 2, 6, 10 for positive, zero/null/empty, and negative inputs", async () => {
+  it("D1 & 0044/001-060 regression: handles 100-row sample watermark, [0,'0',null,'',false], leading-zero ID risk, and formula escaping", async () => {
     const user = userEvent.setup({ delay: null });
-    const makeTable = (vals: Array<string | number | boolean | null>): AnalysisTable => ({
-      sourceId: "d1",
-      fileName: "tutar.csv",
+    const scopedTable: AnalysisTable = {
+      sourceId: "t44",
+      fileName: "kodlar.csv",
       sheet: "",
-      columns: ["Tutar"],
-      rows: 200,
+      columns: ["Kod", "Tutar"],
+      rows: 100,
       sampleRows: [
-        { row: 2, values: [vals[0]] },
-        { row: 6, values: [vals[1]] },
-        { row: 10, values: [vals[2]] },
+        { row: 2, values: ["001", 0] },
+        { row: 4, values: ["1", "0"] },
+        { row: 6, values: ["002", null] },
+        { row: 8, values: ["003", ""] },
+        { row: 10, values: ["004", false] },
       ],
-    });
+    };
 
-    const { rerender } = render(<ExtendedLocalToolkits table={makeTable([10, 20, 30])} />);
-    expect(screen.getByText(/Önizleme: 3\/200/)).toBeInTheDocument();
-    expect(screen.getByText(/Satır: 2–10/)).toBeInTheDocument();
-    expect(screen.getByText(/Geçerli: 3/)).toBeInTheDocument();
+    render(<ExtendedLocalToolkits table={scopedTable} />);
+    expect(screen.getByText("Önizleme (5/100)")).toBeInTheDocument();
+    expect(screen.getByText(/Geçerli: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/0: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/bool: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Boş: 2/)).toBeInTheDocument();
     expect(screen.getByText("Önizleme kapsamıdır; tam tablo toplamı değildir")).toBeInTheDocument();
 
-    rerender(<ExtendedLocalToolkits table={makeTable([0, null, ""])} />);
-    expect(screen.getByText(/Geçerli: 1/)).toBeInTheDocument();
-    expect(screen.getByText(/Boş: 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Top3: —/)).toBeInTheDocument();
-
-    rerender(<ExtendedLocalToolkits table={makeTable([-60, -10, -5])} />);
-    expect(screen.getByText(/Geçerli: 3/)).toBeInTheDocument();
-    expect(screen.getByText(/Top3: —/)).toBeInTheDocument();
-
     await user.selectOptions(screen.getByLabelText("Ek araçlar"), "controls");
-    expect(screen.queryByText(/Pay: 700/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Exp: 100/)).not.toBeInTheDocument();
-    expect(screen.getByText("Gerekli sütunlar bulunamadı")).toBeInTheDocument();
+    expect(screen.getByText("001≠1")).toBeInTheDocument();
+    expect(screen.getByText("Tarih sütunu yok")).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Formül");
+    fireEvent.change(input, { target: { value: "\t=1+1" } });
+    expect(screen.getByText(/ESCAPED: '\s*=1\+1/)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "-42.5" } });
+    expect(screen.getByText("RAW: -42.5")).toBeInTheDocument();
   });
 });

@@ -88,12 +88,21 @@ export function findRealDateColumn(table: AnalysisTable): number {
   });
 }
 
-// Tabloda en az bir katı sayısal değer taşıyan ilk sütunun indeksini döndürür; yoksa -1 verir.
+// Tabloda kimlik (başta sıfır "001", 16+ haneli ID, telefon) olmayan ve en az bir katı sayısal değer taşıyan ilk sütunun indeksini döndürür.
 export function findRealNumericColumn(table: AnalysisTable, excludeIndex = -1): number {
   const sampleRows = table.sampleRows ?? [];
   if (sampleRows.length === 0) return -1;
   return table.columns.findIndex((_, idx) => {
     if (idx === excludeIndex) return false;
-    return sampleRows.some(s => parseStrictNumericCell(s.values[idx]) !== null);
+    const rawValues = sampleRows.map(s => s.values[idx]);
+    const stringNonEmpty = rawValues
+      .filter(v => typeof v === "string" && v.trim() !== "")
+      .map(v => String(v).trim());
+    // 0044/351-360: Başında sıfır taşıyan kodlar ("001"), 16+ haneli kimlikler ve telefon benzeri alanlar ölçü sayılmaz.
+    const looksLikeIdentifier = stringNonEmpty.some(
+      s => /^0\d+/.test(s) || /^\d{16,}$/.test(s) || /^\+?\d[\d\s()-]{8,}$/.test(s),
+    );
+    if (looksLikeIdentifier) return false;
+    return rawValues.some(v => parseStrictNumericCell(v) !== null);
   });
 }
