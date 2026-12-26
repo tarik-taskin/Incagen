@@ -262,8 +262,18 @@ describe("TabularAnalysisPanel - Görev 2 kapsam ve düzen kontrolleri", () => {
       sourceId: "file-1",
       selection: { sheet: null, valueColumn: null, groupColumn: null, aggregation: "count", numberFormat: "plain", unit: "count" },
     }));
+  });
 
-    // Boş ve okunamayan tablolarda gerçek neden görünür ve analiz başlatma kilitlenir.
+  it("boş ve okunamayan tablolarda gerçek nedeni gösterir ve analiz başlatmayı kilitler", async () => {
+    const user = userEvent.setup({ delay: null });
+    mocks.tables = [
+      { sourceId: "file-2", fileName: "bos.csv", sheet: null, columns: ["A"], rows: 0, nonEmptyRows: 0, unavailableReason: "empty-table" },
+      { sourceId: "file-3", fileName: "bozuk.xlsx", sheet: "Sayfa1", columns: [], rows: 0, unavailableReason: "unreadable-table" },
+    ];
+    const analysis = { id: "stable-2", title: "Sorunlu", business: "Test", status: "completed", createdAt: 1, updatedAt: 1 } as Analysis;
+    render(<TabularAnalysisPanel analysis={analysis} />);
+
+    await screen.findByText("1. İncelenecek veri kaynağı");
     await user.click(screen.getByRole("combobox", { name: "Analiz tablosu" }));
     await user.click(await screen.findByRole("option", { name: "bos.csv" }));
     expect(screen.getByText("Bu tabloda hesaplanabilecek veri satırı yok. Boş olmayan bir tablo seçin.")).toBeVisible();

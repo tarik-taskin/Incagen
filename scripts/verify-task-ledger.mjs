@@ -1,4 +1,4 @@
-// TASK-0044/461-480 & TASK-0045/A1: Görev kabul defterinin yapısal bütünlüğünü ve ürün kabul durumunu ayrı ayrı denetler.
+// TASK-0044/461-480, TASK-0045/A1 & TASK-0046/B4: Görev kabul defterinin yapısal bütünlüğünü ve ürün kabul durumunu denetler.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
@@ -48,6 +48,16 @@ const NON_EVIDENCE_EXTENSIONS = new Set([
 
 const PLACEHOLDER_TEST_NAME = /^(fake|todo|tbd|none|n\/a|na|placeholder|test|dummy|stub|-|\?)$/i;
 const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
+const PINNED_NETLIFY_RE = /^https:\/\/[0-9a-f]{24}--incagen\.netlify\.app\//i;
+
+// B4: Yalnız izinli CI ve Netlify adreslerini ağ çağrısı yapmadan kabul eder.
+function isTrustedEvidenceUrl(rawUrl) {
+  return (
+    rawUrl.startsWith("https://github.com/tarik-taskin/Incagen/actions/runs/") ||
+    rawUrl.startsWith("https://incagen.netlify.app/") ||
+    PINNED_NETLIFY_RE.test(rawUrl)
+  );
+}
 
 // Belirtilen dosya yolunun gerçek bir koşu/kanıt artefaktı olup olmadığını ayırt eder.
 function isBareNonEvidencePath(rawPath) {
@@ -60,6 +70,67 @@ function isBareNonEvidencePath(rawPath) {
     return true;
   }
   return false;
+}
+
+// B4: Yerel test raporu (.json Vitest veya .txt log) içinde testName karşılığının gerçekten geçtiğini denetler.
+function verifyTestNameInLocalReport(evPath, testName, issues, rowId) {
+  const ext = extname(evPath).toLowerCase();
+  if (ext !== ".json" && ext !== ".txt") return;
+  let content = "";
+  try {
+    content = readFileSync(evPath, "utf8");
+  } catch {
+    return;
+  }
+  const tokens = testName
+    .split(/[\s+,;]+/)
+    .map(t => t.trim())
+    .filter(t => t.length >= 4 && !/^(and|with|for|the|passes|pass|check|verify|smoke|test)$/i.test(t));
+  const testFileTokens = tokens.filter(t => /\.test\.(ts|tsx|mjs|js|py)$/i.test(t));
+
+  if (ext === ".json") {
+    let parsed;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(parsed?.testResults)) return; // Manifest vb. JSON raporları için yalnız test raporlarını denetle
+    const results = parsed.testResults;
+    if (testFileTokens.length > 0) {
+      let matchedAny = false;
+      for (const fileTok of testFileTokens) {
+        const hit = results.find(r => String(r.name ?? "").replace(/\\/g, "/").endsWith(fileTok.replace(/\\/g, "/")) || String(r.name ?? "").includes(basename(fileTok)));
+        if (hit) {
+          matchedAny = true;
+          if (hit.status !== "passed") {
+            issues.push({ id: rowId, code: "TEST_FAILED_IN_EVIDENCE", testName: fileTok, path: evPath });
+          }
+        }
+      }
+      if (!matchedAny) {
+        issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+      }
+      return;
+    }
+    const hay = results
+      .flatMap(r => [r.name ?? "", ...(r.assertionResults ?? []).filter(a => a.status === "passed").map(a => `${a.fullName ?? ""} ${a.title ?? ""}`)])
+      .join("\n")
+      .toLowerCase();
+    const matched = tokens.some(t => hay.includes(t.toLowerCase()));
+    if (!matched) {
+      issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+    }
+    return;
+  }
+
+  // .txt test loglarında (test-scripts-report.txt, test-python-report.txt) somut dosya/ad eşleşmesi ara
+  if (testFileTokens.length > 0) {
+    const lower = content.toLowerCase();
+    if (!testFileTokens.some(t => lower.includes(basename(t).toLowerCase()) || lower.includes(t.replace(/\.test\.(mjs|js|ts|tsx|py)$/i, "").toLowerCase()))) {
+      issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+    }
+  }
 }
 
 // Git geçmişinde commit SHA varlığını yerel olarak denetler.
@@ -93,6 +164,7 @@ export function verifyTaskLedger(
     getSize = p => statSync(p).size,
     expectedIds = null,
     checkGitCommit = null,
+    checkReportContents = true,
   } = {},
 ) {
   const raw = readFileSync(ledgerPath, "utf8");
@@ -122,23 +194,39 @@ export function verifyTaskLedger(
     actualCounts[status || "unknown"] = (actualCounts[status || "unknown"] ?? 0) + 1;
 
     const ev = typeof row.evidencePath === "string" ? row.evidencePath.trim() : "";
+    const testName = typeof row.testName === "string" ? row.testName.trim() : "";
+    let evIsLocalExisting = false;
+
     if (ev.length > 0) {
       if (ev.includes("ledger.json")) {
         issues.push({ id, code: "SELF_LEDGER_EVIDENCE" });
-      } else if (!ev.startsWith("http://") && !ev.startsWith("https://")) {
-        if (!checkExists(ev)) {
-          issues.push({ id, code: "MISSING_EVIDENCE_PATH", path: ev });
-        } else if (getSize(ev) === 0) {
-          issues.push({ id, code: "EMPTY_EVIDENCE_FILE", path: ev });
-        } else if (status === "verified" && isBareNonEvidencePath(ev)) {
-          issues.push({ id, code: "NON_EVIDENCE_PATH", path: ev });
+      } else if (ev.startsWith("http://") || ev.startsWith("https://")) {
+        if (status === "verified" && !isTrustedEvidenceUrl(ev)) {
+          issues.push({ id, code: "UNTRUSTED_EVIDENCE_URL", path: ev });
         }
+      } else if (!checkExists(ev)) {
+        issues.push({ id, code: "MISSING_EVIDENCE_PATH", path: ev });
+      } else if (getSize(ev) === 0) {
+        issues.push({ id, code: "EMPTY_EVIDENCE_FILE", path: ev });
+      } else if (status === "verified" && isBareNonEvidencePath(ev)) {
+        issues.push({ id, code: "NON_EVIDENCE_PATH", path: ev });
+      } else {
+        evIsLocalExisting = true;
       }
     } else if (status === "verified") {
       issues.push({ id, code: "VERIFIED_MISSING_EVIDENCE_PATH" });
     }
 
     if (status === "verified") {
+      const expectedText = typeof row.expected === "string" ? row.expected.trim() : "";
+      if (expectedText.length < 5) {
+        issues.push({ id, code: "VERIFIED_MISSING_EXPECTED" });
+      }
+      const actualText = typeof row.actual === "string" ? row.actual.trim() : "";
+      if (actualText.length < 5) {
+        issues.push({ id, code: "VERIFIED_MISSING_ACTUAL" });
+      }
+
       if (!row.codeLocation || String(row.codeLocation).trim() === "") {
         issues.push({ id, code: "VERIFIED_MISSING_CODE_LOCATION" });
       } else {
@@ -153,11 +241,12 @@ export function verifyTaskLedger(
         }
       }
 
-      const testName = typeof row.testName === "string" ? row.testName.trim() : "";
       if (!testName) {
         issues.push({ id, code: "VERIFIED_MISSING_TEST_NAME" });
       } else if (PLACEHOLDER_TEST_NAME.test(testName)) {
         issues.push({ id, code: "PLACEHOLDER_TEST_NAME", testName });
+      } else if (checkReportContents && evIsLocalExisting) {
+        verifyTestNameInLocalReport(ev, testName, issues, id);
       }
 
       const commit = typeof row.commit === "string" ? row.commit.trim() : "";

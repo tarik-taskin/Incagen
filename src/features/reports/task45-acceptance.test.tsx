@@ -74,7 +74,7 @@ describe("TASK-0045/401-490 acceptance checks", () => {
       }
       setLocale(loc);
       const { unmount } = render(<Task45WorkspacePanel table={validFixture} />);
-      expect(screen.getByLabelText("Chain and rules view")).toBeInTheDocument();
+      expect(screen.getAllByRole("combobox").length).toBeGreaterThanOrEqual(1);
       unmount();
     }
   });

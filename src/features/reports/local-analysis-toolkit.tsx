@@ -5,6 +5,7 @@ import { t, useLocale } from "../../i18n/runtime";
 import { parseStrictNumericCell } from "../files/strict-table-values";
 import { inspectCorrelation } from "../files/correlation-inspector";
 import { inspectReadingDecisionLoss, simulateRecordLimit } from "../files/limits-and-decisions";
+import { localOcrSummaryEnabled } from "./local-summary-flag";
 
 const Wave10Toolkit = lazy(() => import("./wave10-toolkit"));
 const ExtendedLocalToolkits = lazy(() => import("./extended-local-toolkits"));
@@ -141,9 +142,11 @@ export default function LocalAnalysisToolkit({ table }: LocalAnalysisToolkitProp
         <Suspense fallback={null}>
           <ExtendedLocalToolkits table={table} />
         </Suspense>
-        <Suspense fallback={null}>
-          <Task45WorkspacePanel table={table} />
-        </Suspense>
+        {localOcrSummaryEnabled && (
+          <Suspense fallback={null}>
+            <Task45WorkspacePanel table={table} />
+          </Suspense>
+        )}
       </div>
     </details>
   );
