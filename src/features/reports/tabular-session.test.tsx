@@ -41,12 +41,12 @@ afterEach(() => {
 });
 
 // Kullanıcı gerçek Radix seçeneklerini seçer; sayfa/sütun değerleri testte kestirmeden atanmaz.
-const user = () => userEvent.setup({ delay: null });
+const sharedUser = userEvent.setup({ delay: null });
+const user = () => sharedUser;
 
 async function choose(label: string, option: string) {
-  const actor = user();
-  await actor.click(await screen.findByRole("combobox", { name: label }));
-  await actor.click(await screen.findByRole("option", { name: option }));
+  await sharedUser.click(await screen.findByRole("combobox", { name: label }));
+  await sharedUser.click(await screen.findByRole("option", { name: option }));
 }
 
 it.each([sourceB, { ...sourceA, sheet: "Q2" }])("keeps $fileName / $sheet when a refreshed table list changes order", async table => {

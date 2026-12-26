@@ -249,7 +249,7 @@ function Task45WorkspacePanelInner({ table }: Task45WorkspacePanelProps) {
             onChange={e => setTab(e.target.value as PanelTab)}
           >
             <option value="chain">{t("Belge")}</option>
-            <option value="finance">{t("Tutar")}</option>
+            <option value="finance">{t("Değer")}</option>
             <option value="report">{t("Satır")}</option>
             <option value="rules">{t("Aralık")}</option>
           </select>
@@ -288,7 +288,7 @@ function Task45WorkspacePanelInner({ table }: Task45WorkspacePanelProps) {
             </select>
             <input
               type="number"
-              aria-label={t("Hesap")}
+              aria-label={`${t("Değer")} (${t("Birim")})`}
               className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground"
               value={allocCents}
               onChange={e => setAllocCents(e.target.value)}
@@ -331,7 +331,7 @@ function Task45WorkspacePanelInner({ table }: Task45WorkspacePanelProps) {
             </label>
             <label className="inline-flex items-center gap-1">
               <span>{t("Değer")}</span>
-              <select aria-label={`${t("Değer")} ${t("Hesap")}`} className="rounded border border-border bg-background px-1 py-0.5 text-foreground" value={amountCol} onChange={e => setAmountCol(Number(e.target.value))}>
+              <select aria-label={`${t("Değer")} ${t("Kaynak")}`} className="rounded border border-border bg-background px-1 py-0.5 text-foreground" value={amountCol} onChange={e => setAmountCol(Number(e.target.value))}>
                 {colOptions}
               </select>
             </label>
@@ -445,7 +445,7 @@ function Task45WorkspacePanelInner({ table }: Task45WorkspacePanelProps) {
             />
             {importedRules && (
               <button type="button" className="rounded border border-border px-1.5 py-0.5 text-foreground" onClick={handleCancelImport}>
-                {t("İptal")}
+                {t("Geri al")}
               </button>
             )}
             {bundleStatus && <span>{bundleStatus}</span>}
