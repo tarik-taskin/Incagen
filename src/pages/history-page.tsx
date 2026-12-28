@@ -279,7 +279,29 @@ export function HistoryPage() {
         <div className="flex items-center gap-2"><SlidersHorizontal className="h-4 w-4 text-primary dark:text-secondary" aria-hidden="true" /><h2 id="history-filter-title" className="text-sm font-semibold">{t("Arşivde bul")}</h2></div>
         <p className="text-xs text-muted-foreground" aria-live="polite">{visibleRows.length.toLocaleString(localeTag())} / {rows.length.toLocaleString(localeTag())}  {t("analiz gösteriliyor")}</p>
       </div>
-      <div className="mt-4">
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={t("Duruma göre filtrele")} data-testid="history-quick-filters">
+        {([
+          { id: "all", label: "Tüm durumlar", count: summary.total },
+          { id: "completed", label: "Analize hazır", count: summary.completed },
+          { id: "active", label: "Devam ediyor", count: summary.active },
+          { id: "failed", label: "Dikkat istiyor", count: summary.failed },
+        ] as const).map(chip => {
+          const active = statusFilter === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => updateView({ status: chip.id })}
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${active ? "border-primary/40 bg-primary/10 text-primary dark:border-secondary/40 dark:bg-secondary/15 dark:text-secondary" : "border-border bg-muted/35 text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+            >
+              <span>{t(chip.label)}</span>
+              <span className="tabular-nums opacity-80">{chip.count.toLocaleString(localeTag())}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-3">
         <label className="relative block">
           <span className="sr-only">{t("Arşivde ara")}</span>
           <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

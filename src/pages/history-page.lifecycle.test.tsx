@@ -111,7 +111,7 @@ describe("HistoryPage - reaktif zaman aşımı ve yaşam döngüsü kabulü", ()
 
     // 1. Başlangıçta: "Analiz hazırlanıyor" ve "Devam ediyor" sayacı 1
     expect(screen.getAllByText("Analiz hazırlanıyor").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Devam ediyor")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Arşiv özeti" })).getByText("Devam ediyor")).toBeInTheDocument();
 
     // 2. Zamanı 5100 ms ileri saralım (artık Date.now() = 10100 ms > leaseUntil 10000 ms)
     act(() => {

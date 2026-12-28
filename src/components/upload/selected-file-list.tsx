@@ -147,12 +147,17 @@ export function SelectedFileList({
   duplicateWarnings = [],
 }: SelectedFileListProps) {
   useLocale();
+  const [filterMode, setFilterMode] = useState<"all" | "tabular">("all");
   if (files.length === 0 && !canUndoRemoval) return null;
   const sizeShares = computeFileSizeShares(
     files.map(({ id, file }) => ({ id, name: file.name, size: file.size, sha256: "", ext: "" })),
     LIMITS.totalBytes,
   );
   const shareById = new Map(sizeShares.map(item => [item.id, item.shareOfLimit]));
+  const totalBytes = files.reduce((sum, item) => sum + item.file.size, 0);
+  const tabularCount = files.filter(item => isTabularAnalysisCandidate(item.file)).length;
+  const docOnlyCount = files.length - tabularCount;
+  const shownFiles = filterMode === "tabular" ? files.filter(item => isTabularAnalysisCandidate(item.file)) : files;
   const pct = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 });
   const duplicateIds = new Set(duplicateWarnings.flatMap(item => item.ids));
   const importBuckets = groupImportItems(
@@ -164,14 +169,40 @@ export function SelectedFileList({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-6">
         <div>
           <h2 id="selected-files-title" className="font-semibold">{t("Seçilen dosyalar")}</h2>
-          <p className="mt-1 text-xs text-muted-foreground">{t("{0}/{1} dosya seçildi", files.length, limit)}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <span>{t("{0}/{1} dosya seçildi", files.length, limit)}</span>
+            {files.length > 0 && <span className="tabular-nums">· {formatFileSize(totalBytes)}</span>}
+          </p>
           {files.length > 0 && (
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {t("Hazır: {0}", importBuckets.ready.length)} · {t("Müdahale: {0}", importBuckets.interventionCount)}
+              {docOnlyCount > 0 && ` · ${t("Tablo analizi adayı")}: ${tabularCount} · ${t("Yalnız belge hazırlığı")}: ${docOnlyCount}`}
             </p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {tabularCount > 0 && docOnlyCount > 0 && (
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]" role="group" aria-label={t("Filtreler")}>
+              <button
+                type="button"
+                aria-pressed={filterMode === "all"}
+                data-testid="file-filter-all"
+                onClick={() => setFilterMode("all")}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${filterMode === "all" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {t("Tüm durumlar")} ({files.length})
+              </button>
+              <button
+                type="button"
+                aria-pressed={filterMode === "tabular"}
+                data-testid="file-filter-tabular"
+                onClick={() => setFilterMode("tabular")}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${filterMode === "tabular" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {t("Tablo analizi adayı")} ({tabularCount})
+              </button>
+            </div>
+          )}
           {canUndoRemoval && onUndoRemoval && (
             <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" onClick={onUndoRemoval}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -199,7 +230,8 @@ export function SelectedFileList({
 
       {files.length > 0 && (
         <ul className="divide-y divide-border/70" aria-label={t("Seçilen dosyalar")}>
-          {files.map(({ id, file, category }, index) => {
+          {shownFiles.map(({ id, file, category }) => {
+            const index = files.findIndex(item => item.id === id);
             const CategoryIcon = categoryIconMap[category];
             const tabularCandidate = isTabularAnalysisCandidate(file);
             const ext = getFileExtension(file.name);
@@ -207,6 +239,9 @@ export function SelectedFileList({
             return (
               <li key={id} className="px-5 py-4 sm:px-6">
                 <div className="flex items-center gap-3">
+                  <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/50 px-1 text-[11px] font-semibold tabular-nums text-muted-foreground" aria-hidden="true">
+                    {index + 1}
+                  </span>
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary dark:bg-secondary/10 dark:text-secondary">
                     <CategoryIcon className="h-5 w-5" aria-hidden="true" />
                   </span>
