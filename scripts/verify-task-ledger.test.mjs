@@ -215,7 +215,7 @@ test("verifyTaskLedger separates structuralOk from productAccepted and rejects i
     const acceptedPath = join(dir, "accepted.json");
     writeFileSync(acceptedPath, JSON.stringify({
       summary: { counts: { verified: 1 } },
-      rows: [{ id: "0044/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile }],
+      rows: [{ id: "0044/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.tsx passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile }],
     }));
     const accepted = verifyTaskLedger(acceptedPath, { expectedIds: ["0044/001"], checkGitCommit: sha => sha === "112b72d" });
     assert.equal(accepted.ok, true);

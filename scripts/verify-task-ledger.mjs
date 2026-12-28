@@ -102,7 +102,7 @@ function verifyTestNameInLocalReport(evPath, testName, issues, rowId) {
   }
 
   const specs = splitTestSpecs(testName);
-  const fileTokenRe = /[A-Za-z0-9_./-]+\.test\.(?:ts|tsx|mjs|js|py)/gi;
+  const fileTokenRe = /[A-Za-z0-9_./-]+\.test\.(?:tsx|ts|jsx|mjs|js|py)\b/gi;
 
   if (ext === ".json") {
     let parsed;
