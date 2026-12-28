@@ -124,9 +124,9 @@ export function scaledToNumber(value: bigint): number {
   return sign * Number(`${intPart}.${String(fracPart).padStart(SCALE_DIGITS, "0")}`);
 }
 
-// İki ölçekli değer arasındaki yüzde değişimini Python ROUND_HALF_EVEN ile 2 ondalık basamağa yuvarlar; sıfır bazda null döner.
+// İki ölçekli değer arasındaki yüzde değişimini Python ROUND_HALF_EVEN ile 2 ondalık basamağa yuvarlar; sıfır ve negatif tabanda tanımsız yüzde (null) döner.
 export function computePercentChangeScaled(first: bigint, second: bigint): number | null {
-  if (first === 0n) return null;
+  if (first <= 0n) return null;
   const delta = second - first;
   const absFirst = first < 0n ? -first : first;
   const sign = delta < 0n ? -1n : 1n;
