@@ -18,6 +18,10 @@ const Task46LocalWorkbench =
   import.meta.env.VITE_FIREBASE_MODE !== "cloud" && import.meta.env.VITE_LOCAL_OCR_SUMMARY_ENABLED === "true"
     ? lazy(() => import("./task46-local-workbench"))
     : null;
+const Task47LocalWorkbench =
+  import.meta.env.VITE_FIREBASE_MODE !== "cloud" && import.meta.env.VITE_LOCAL_OCR_SUMMARY_ENABLED === "true"
+    ? lazy(() => import("./task47-local-workbench"))
+    : null;
 
 interface LocalAnalysisToolkitProps {
   table: AnalysisTable;
@@ -151,13 +155,16 @@ export default function LocalAnalysisToolkit({ table, tables }: LocalAnalysisToo
         <Suspense fallback={null}>
           <ExtendedLocalToolkits table={table} />
         </Suspense>
-        {localOcrSummaryEnabled && Task45WorkspacePanel && Task46LocalWorkbench && (
+        {localOcrSummaryEnabled && Task45WorkspacePanel && Task46LocalWorkbench && Task47LocalWorkbench && (
           <>
             <Suspense fallback={null}>
               <Task45WorkspacePanel table={table} />
             </Suspense>
             <Suspense fallback={null}>
               <Task46LocalWorkbench table={table} tables={tables} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <Task47LocalWorkbench table={table} tables={tables} />
             </Suspense>
           </>
         )}

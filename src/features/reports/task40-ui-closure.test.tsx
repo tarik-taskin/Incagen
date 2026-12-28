@@ -25,7 +25,7 @@ describe("TASK-0040 UI & report helper closure checks", () => {
   it("0040/051-054: separates legacy v1 from missing identity, rejects digest mismatch, and isolates late error keys", () => {
     expect(inspectArtifactIdentity(undefined, { requireIdentity: false })).toBe("legacy-unverified");
     expect(inspectArtifactIdentity(undefined, { requireIdentity: true })).toBe("missing-identity");
-    expect(verifyArtifactIdentity({ attemptId: "att-1", artifactSha256: "a".repeat(64) }, { attemptId: "att-1", artifactSha256: "b".repeat(64) })).toBe(false);
+    expect(verifyArtifactIdentity({ attemptId: "att-1", artifactSha256: "a".repeat(64), preparationAttempt: "prep-1" }, { attemptId: "att-1", artifactSha256: "b".repeat(64) })).toBe(false);
 
     const kOld = analysisResultRequestKey("u1", "a1", "att-old", "a".repeat(64), "s-1", "p-1");
     const kNew = analysisResultRequestKey("u1", "a1", "att-new", "b".repeat(64), "s-1", "p-2");
