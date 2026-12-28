@@ -9,15 +9,23 @@ import { localOcrSummaryEnabled } from "./local-summary-flag";
 
 const Wave10Toolkit = lazy(() => import("./wave10-toolkit"));
 const ExtendedLocalToolkits = lazy(() => import("./extended-local-toolkits"));
-const Task45WorkspacePanel = lazy(() => import("./task45-workspace-panel"));
-const Task46LocalWorkbench = lazy(() => import("./task46-local-workbench"));
+// C4: Derleme zamanı koşulu sayesinde cloud-preview üretim manifestine deneysel JS parçaları hiç girmez.
+const Task45WorkspacePanel =
+  import.meta.env.VITE_FIREBASE_MODE !== "cloud" && import.meta.env.VITE_LOCAL_OCR_SUMMARY_ENABLED === "true"
+    ? lazy(() => import("./task45-workspace-panel"))
+    : null;
+const Task46LocalWorkbench =
+  import.meta.env.VITE_FIREBASE_MODE !== "cloud" && import.meta.env.VITE_LOCAL_OCR_SUMMARY_ENABLED === "true"
+    ? lazy(() => import("./task46-local-workbench"))
+    : null;
 
 interface LocalAnalysisToolkitProps {
   table: AnalysisTable;
+  tables?: readonly AnalysisTable[];
 }
 
 // Sabit sentetik örnek üretmeden yalnız gerçek tablo satırları üzerinde ilişki, kayıt sınırı ve dönüşüm kaybı incelemesi yapar.
-export default function LocalAnalysisToolkit({ table }: LocalAnalysisToolkitProps) {
+export default function LocalAnalysisToolkit({ table, tables }: LocalAnalysisToolkitProps) {
   useLocale();
   const [leftCol, setLeftCol] = useState(0);
   const [rightCol, setRightCol] = useState(Math.min(1, Math.max(0, table.columns.length - 1)));
@@ -143,13 +151,13 @@ export default function LocalAnalysisToolkit({ table }: LocalAnalysisToolkitProp
         <Suspense fallback={null}>
           <ExtendedLocalToolkits table={table} />
         </Suspense>
-        {localOcrSummaryEnabled && (
+        {localOcrSummaryEnabled && Task45WorkspacePanel && Task46LocalWorkbench && (
           <>
             <Suspense fallback={null}>
               <Task45WorkspacePanel table={table} />
             </Suspense>
             <Suspense fallback={null}>
-              <Task46LocalWorkbench table={table} />
+              <Task46LocalWorkbench table={table} tables={tables} />
             </Suspense>
           </>
         )}

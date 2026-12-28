@@ -103,28 +103,86 @@ export function applyTemporaryFixLayer<T extends Record<string, unknown>>(rows: 
   return { originalUntouched: rows, previewRows: preview as T[], changeCount: fixes.length };
 }
 
-// 0046/381-400: Ağ görselleri, yerel mutlak yollar ve özel notlar temizlenmiş çevrimdışı rapor paketi ve gizlilik kontrolü.
+// Metindeki yerel mutlak yolları, ham kaynak dosya adlarını ve özel işaretleyicileri takma adla temizler.
+function scrubOfflineText(
+  text: string,
+  replacements: readonly string[],
+  alias: string,
+): string {
+  let out = text
+    .replace(/\/Users\/[^\s"']+/g, alias)
+    .replace(/\/home\/[^\s"']+/g, alias)
+    .replace(/[A-Za-z]:\\[^\s"']+/g, alias);
+  for (const needle of replacements) {
+    if (!needle) continue;
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(escaped, "gi"), alias);
+  }
+  return out;
+}
+
+// 0046/381-400 (C3): Ağ görselleri, yerel mutlak yollar, ham dosya adları ve özel notlar tüm alanlardan temizlenmiş tek dosyalı çevrimdışı paket.
 export function buildOfflineReportPackage(input: {
   title: string;
+  titleAlias?: string;
   sections: readonly { id: string; heading: string; body: string; alias: string; privateNote?: string }[];
+  metrics?: readonly { label: string; value: string }[];
+  appendix?: readonly { alias: string; rows: string }[];
+  rawSourceNames?: readonly string[];
   includePrivateNotes?: boolean;
   syntheticMarkers?: readonly string[];
 }) {
-  const cleanSections = input.sections.map(s => ({
-    id: s.id,
-    heading: s.heading,
-    body: s.body.replace(/\/Users\/[^\s]+/g, s.alias),
-    sourceAlias: s.alias,
-    ...(input.includePrivateNotes && s.privateNote ? { note: s.privateNote } : {}),
+  const defaultAlias = input.sections[0]?.alias || "Kaynak";
+  const allMarkers = [
+    ...(input.rawSourceNames ?? []),
+    ...(input.syntheticMarkers ?? []),
+  ].filter(Boolean);
+  const titleAlias = input.titleAlias ?? defaultAlias;
+  const cleanTitle = scrubOfflineText(input.title, allMarkers, titleAlias);
+
+  const cleanSections = input.sections.map(s => {
+    const safeAlias = s.alias || defaultAlias;
+    return {
+      id: s.id,
+      heading: scrubOfflineText(s.heading, allMarkers, safeAlias),
+      body: scrubOfflineText(s.body, allMarkers, safeAlias),
+      sourceAlias: safeAlias,
+      ...(input.includePrivateNotes && s.privateNote ? { note: scrubOfflineText(s.privateNote, allMarkers, safeAlias) } : {}),
+    };
+  });
+
+  const cleanMetrics = (input.metrics ?? []).map(m => ({
+    label: scrubOfflineText(m.label, allMarkers, defaultAlias),
+    value: scrubOfflineText(m.value, allMarkers, defaultAlias),
   }));
-  const serialized = JSON.stringify({ title: input.title, toc: cleanSections.map(s => s.heading), sections: cleanSections, offlineOnly: true });
-  const leakedMarkers = (input.syntheticMarkers ?? []).filter(m => m && serialized.includes(m));
+
+  const cleanAppendix = (input.appendix ?? []).map(a => ({
+    alias: scrubOfflineText(a.alias, allMarkers, defaultAlias),
+    rows: scrubOfflineText(a.rows, allMarkers, defaultAlias),
+  }));
+
+  const toc = cleanSections.map(s => s.heading);
+  const payload = {
+    title: cleanTitle,
+    toc,
+    sections: cleanSections,
+    metrics: cleanMetrics,
+    appendix: cleanAppendix,
+    offlineOnly: true,
+    fileCount: 1,
+  };
+  const serialized = JSON.stringify(payload);
+  const lowerSerialized = serialized.toLowerCase();
+  const leakedMarkers = allMarkers.filter(m => lowerSerialized.includes(m.toLowerCase()));
   return {
-    files: ["index.json", "metrics.json"],
-    toc: cleanSections.map(s => s.heading),
+    files: ["offline-report.json"],
+    title: cleanTitle,
+    toc,
+    metrics: cleanMetrics,
+    appendix: cleanAppendix,
     serialized,
     leakedMarkers,
-    hasLocalAbsolutePath: serialized.includes("/Users/"),
+    hasLocalAbsolutePath: /\/Users\/|\/home\/|[A-Za-z]:\\/.test(serialized),
     hasPrivateNotes: Boolean(input.includePrivateNotes),
   };
 }

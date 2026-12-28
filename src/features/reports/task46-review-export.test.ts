@@ -42,15 +42,28 @@ describe("TASK-0046/301-400 review and offline export modules", () => {
     expect(fix.previewRows[0].val).toBe(99);
   });
 
-  it("381-400: builds offline package without local paths, private notes, or leaked synthetic markers", () => {
+  it("381-400 (C3): scrubs raw filename markers across title, toc, heading, body, metrics and appendix with exact file count 1", () => {
     const pkg = buildOfflineReportPackage({
-      title: "Özet",
-      sections: [{ id: "s1", heading: "Bölüm 1", body: "Kaynak /Users/secret/file.csv", alias: "Kaynak A", privateNote: "DO_NOT_LEAK" }],
+      title: "SYNTH_PRIVATE.csv Özet",
+      titleAlias: "Kapsam özeti",
+      sections: [{
+        id: "s1",
+        heading: "SYNTH_PRIVATE.csv Bölüm 1",
+        body: "Kaynak /Users/secret/SYNTH_PRIVATE.csv",
+        alias: "Kaynak A",
+        privateNote: "DO_NOT_LEAK",
+      }],
+      metrics: [{ label: "SYNTH_PRIVATE.csv Toplam", value: "150" }],
+      appendix: [{ alias: "SYNTH_PRIVATE.csv", rows: "2/2" }],
+      rawSourceNames: ["SYNTH_PRIVATE.csv"],
       includePrivateNotes: false,
-      syntheticMarkers: ["DO_NOT_LEAK", "/Users/secret"],
+      syntheticMarkers: ["DO_NOT_LEAK", "/Users/secret", "SYNTH_PRIVATE.csv"],
     });
+    expect(pkg.files).toEqual(["offline-report.json"]);
     expect(pkg.hasLocalAbsolutePath).toBe(false);
     expect(pkg.leakedMarkers).toEqual([]);
     expect(pkg.hasPrivateNotes).toBe(false);
+    expect(pkg.serialized).not.toContain("SYNTH_PRIVATE.csv");
+    expect(pkg.toc.join(" ")).not.toContain("SYNTH_PRIVATE.csv");
   });
 });

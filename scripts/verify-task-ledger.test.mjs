@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { verifyTaskLedger } from "./verify-task-ledger.mjs";
+import { compareLedgerTransitions, verifyTaskLedger } from "./verify-task-ledger.mjs";
 
 test("verifyTaskLedger rejects empty ledgers and synthetic false-green 0044/999 rows", () => {
   const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-a1-"));
@@ -17,7 +17,7 @@ test("verifyTaskLedger rejects empty ledgers and synthetic false-green 0044/999 
 
     const fakePath = join(dir, "fake.json");
     writeFileSync(fakePath, JSON.stringify({
-      rows: [{ id: "0044/999", status: "verified", codeLocation: "GOAL.md", testName: "fake", commit: "xxxx", evidencePath: "" }],
+      rows: [{ id: "0044/999", status: "verified", env: "pending", codeLocation: "GOAL.md", testName: "fake", commit: "xxxx", evidencePath: "" }],
     }));
     const fakeRes = verifyTaskLedger(fakePath, { expectedIds: ["0044/001"] });
     assert.equal(fakeRes.structuralOk, false);
@@ -27,6 +27,7 @@ test("verifyTaskLedger rejects empty ledgers and synthetic false-green 0044/999 
     assert.ok(fakeCodes.has("PLACEHOLDER_TEST_NAME"));
     assert.ok(fakeCodes.has("INVALID_COMMIT_SHA"));
     assert.ok(fakeCodes.has("VERIFIED_MISSING_EVIDENCE_PATH"));
+    assert.ok(fakeCodes.has("INVALID_VERIFIED_ENV"));
     assert.ok(fakeCodes.has("MISSING_EXPECTED_ID"));
     assert.ok(fakeCodes.has("UNEXPECTED_ID"));
   } finally {
@@ -34,15 +35,36 @@ test("verifyTaskLedger rejects empty ledgers and synthetic false-green 0044/999 
   }
 });
 
-test("verifyTaskLedger rejects B4 untrusted URL, empty expected/actual, and missing test in Vitest JSON without network calls", () => {
-  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-b4-"));
+test("verifyTaskLedger rejects B4/C5 untrusted URL, partial multi-test match, skipped/failed subtests, common words, and pending env", () => {
+  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-c5-"));
   try {
     const codeFile = join(dir, "real.ts");
     writeFileSync(codeFile, "export const v = 1;\n");
     const vitestReport = join(dir, "vitest-report.json");
     writeFileSync(vitestReport, JSON.stringify({
       testResults: [
-        { name: "/repo/src/real.test.ts", status: "passed", assertionResults: [{ fullName: "real math works", title: "works", status: "passed" }] },
+        {
+          name: "/repo/src/features/files/task46-multi-source.test.ts",
+          status: "passed",
+          assertionResults: [
+            { fullName: "multi source computes coverage", title: "computes coverage", status: "passed" },
+          ],
+        },
+        {
+          name: "/repo/src/features/files/with-skip.test.ts",
+          status: "passed",
+          assertionResults: [
+            { fullName: "suite keeps one pass", title: "keeps one pass", status: "passed" },
+            { fullName: "suite skips critical check", title: "skips critical check", status: "skipped" },
+          ],
+        },
+        {
+          name: "/repo/src/features/files/with-fail.test.ts",
+          status: "passed",
+          assertionResults: [
+            { fullName: "suite has failure", title: "has failure", status: "failed" },
+          ],
+        },
       ],
     }));
 
@@ -52,6 +74,7 @@ test("verifyTaskLedger rejects B4 untrusted URL, empty expected/actual, and miss
       rows: [{
         id: "0045/001",
         status: "verified",
+        env: "local-vitest",
         codeLocation: codeFile,
         testName: "noSuchExample20261225",
         expected: "",
@@ -62,29 +85,118 @@ test("verifyTaskLedger rejects B4 untrusted URL, empty expected/actual, and miss
     }));
     const b4Res = verifyTaskLedger(b4Path, { expectedIds: ["0045/001"], checkGitCommit: () => true });
     assert.equal(b4Res.structuralOk, false);
-    assert.equal(b4Res.productAccepted, false);
     const codes = new Set(b4Res.issues.map(i => i.code));
     assert.ok(codes.has("UNTRUSTED_EVIDENCE_URL"));
     assert.ok(codes.has("VERIFIED_MISSING_EXPECTED"));
     assert.ok(codes.has("VERIFIED_MISSING_ACTUAL"));
 
-    const ghostTestPath = join(dir, "ghost.json");
-    writeFileSync(ghostTestPath, JSON.stringify({
+    // C5: Mevcut dosyanın yanına uydurma dosya eklenirse kabul reddedilmeli.
+    const partialMatchPath = join(dir, "partial.json");
+    writeFileSync(partialMatchPath, JSON.stringify({
       summary: { counts: { verified: 1 } },
       rows: [{
-        id: "0045/001",
+        id: "0046/001",
         status: "verified",
+        env: "local-vitest",
         codeLocation: codeFile,
-        testName: "noSuchExample20261225",
-        expected: "Document chain must match expected intake count",
-        actual: "Matched 3 documents across 3 files",
-        commit: "8b5bdea",
+        testName: "task46-multi-source.test.ts + fictional-missing.test.ts",
+        expected: "Both listed test files must exist and pass",
+        actual: "Checking partial match rejection",
+        commit: "c54e2f0",
         evidencePath: vitestReport,
       }],
     }));
-    const ghostRes = verifyTaskLedger(ghostTestPath, { expectedIds: ["0045/001"], checkGitCommit: () => true });
-    assert.equal(ghostRes.structuralOk, false);
-    assert.ok(ghostRes.issues.some(i => i.code === "TEST_NOT_FOUND_IN_EVIDENCE"));
+    const partialRes = verifyTaskLedger(partialMatchPath, { expectedIds: ["0046/001"], checkGitCommit: () => true });
+    assert.equal(partialRes.structuralOk, false);
+    assert.equal(partialRes.productAccepted, false);
+    assert.ok(partialRes.issues.some(i => i.code === "TEST_NOT_FOUND_IN_EVIDENCE" && i.testName === "fictional-missing.test.ts"));
+
+    // C5: Atlanmış alt test, başarısız alt test, ortak sözcük ve pending env reddedilmeli.
+    const strictPath = join(dir, "strict.json");
+    writeFileSync(strictPath, JSON.stringify({
+      summary: { counts: { verified: 4 } },
+      rows: [
+        {
+          id: "0047/474",
+          status: "verified",
+          env: "local-vitest",
+          codeLocation: codeFile,
+          testName: "with-skip.test.ts",
+          expected: "Skipped subtest must not count as verified",
+          actual: "File reported skipped assertion",
+          commit: "c54e2f0",
+          evidencePath: vitestReport,
+        },
+        {
+          id: "0047/475",
+          status: "verified",
+          env: "local-vitest",
+          codeLocation: codeFile,
+          testName: "with-fail.test.ts",
+          expected: "Failed subtest must block acceptance",
+          actual: "File reported failed assertion",
+          commit: "c54e2f0",
+          evidencePath: vitestReport,
+        },
+        {
+          id: "0047/473",
+          status: "verified",
+          env: "local-vitest",
+          codeLocation: codeFile,
+          testName: "passes verify check",
+          expected: "Generic stopwords must be rejected",
+          actual: "No specific test title provided",
+          commit: "c54e2f0",
+          evidencePath: vitestReport,
+        },
+        {
+          id: "0047/476",
+          status: "verified",
+          env: "pending",
+          codeLocation: codeFile,
+          testName: "task46-multi-source.test.ts::multi source computes coverage",
+          expected: "Verified rows must declare concrete environment",
+          actual: "Pending env label rejected",
+          commit: "c54e2f0",
+          evidencePath: vitestReport,
+        },
+      ],
+    }));
+    const strictRes = verifyTaskLedger(strictPath, { checkGitCommit: () => true });
+    assert.equal(strictRes.structuralOk, false);
+    const strictCodes = new Map(strictRes.issues.map(i => [i.id, i.code]));
+    assert.equal(strictCodes.get("0047/474"), "TEST_SKIPPED_IN_EVIDENCE");
+    assert.equal(strictCodes.get("0047/475"), "TEST_FAILED_IN_EVIDENCE");
+    assert.equal(strictCodes.get("0047/473"), "NON_SPECIFIC_TEST_NAME");
+    assert.equal(strictCodes.get("0047/476"), "INVALID_VERIFIED_ENV");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("compareLedgerTransitions calculates exact 324 transitions for synthetic 490 -> 166 closure", () => {
+  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-diff-"));
+  try {
+    const prevRows = [];
+    const nextRows = [];
+    for (let i = 1; i <= 490; i += 1) {
+      const id = `0040/${String(i).padStart(3, "0")}`;
+      const prevStatus = i <= 300 ? "needs-evidence" : i <= 324 ? "partial" : "needs-evidence";
+      const nextStatus = i <= 324 ? "verified" : prevStatus;
+      prevRows.push({ id, status: prevStatus });
+      nextRows.push({ id, status: nextStatus });
+    }
+    const prevPath = join(dir, "prev.json");
+    const nextPath = join(dir, "next.json");
+    writeFileSync(prevPath, JSON.stringify({ rows: prevRows }));
+    writeFileSync(nextPath, JSON.stringify({ rows: nextRows }));
+    const diff = compareLedgerTransitions(prevPath, nextPath);
+    assert.equal(diff.openPrev, 490);
+    assert.equal(diff.openNext, 166);
+    assert.equal(diff.transitionCount, 324);
+    assert.equal(diff.closedToVerified, 324);
+    assert.equal(diff.transitionsByPair["needs-evidence->verified"], 300);
+    assert.equal(diff.transitionsByPair["partial->verified"], 24);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -103,7 +215,7 @@ test("verifyTaskLedger separates structuralOk from productAccepted and rejects i
     const acceptedPath = join(dir, "accepted.json");
     writeFileSync(acceptedPath, JSON.stringify({
       summary: { counts: { verified: 1 } },
-      rows: [{ id: "0044/001", status: "verified", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile }],
+      rows: [{ id: "0044/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile }],
     }));
     const accepted = verifyTaskLedger(acceptedPath, { expectedIds: ["0044/001"], checkGitCommit: sha => sha === "112b72d" });
     assert.equal(accepted.ok, true);
@@ -114,7 +226,7 @@ test("verifyTaskLedger separates structuralOk from productAccepted and rejects i
     writeFileSync(openPath, JSON.stringify({
       summary: { counts: { verified: 1, "needs-evidence": 1 } },
       rows: [
-        { id: "0044/001", status: "verified", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile },
+        { id: "0044/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Computes exact output", actual: "Matched exact output", commit: "112b72d", evidencePath: evFile },
         { id: "0044/002", status: "needs-evidence", codeLocation: codeFile, testName: "", commit: "", evidencePath: "" },
       ],
     }));
@@ -127,9 +239,9 @@ test("verifyTaskLedger separates structuralOk from productAccepted and rejects i
     writeFileSync(badPath, JSON.stringify({
       summary: { counts: { verified: 99 } },
       rows: [
-        { id: "0044/001", status: "verified", codeLocation: join(dir, "missing.ts"), testName: "real.test", expected: "Expect A", actual: "Got A", commit: "112b72d", evidencePath: join(dir, "ledger.json") },
-        { id: "0044/001", status: "verified", codeLocation: codeFile, testName: "", expected: "Expect B", actual: "Got B", commit: "deadbeef", evidencePath: emptyEv },
-        { id: "0044/003", status: "verified", codeLocation: codeFile, testName: "real.test", expected: "Expect C", actual: "Got C", commit: "112b72d", evidencePath: codeFile },
+        { id: "0044/001", status: "verified", env: "local-vitest", codeLocation: join(dir, "missing.ts"), testName: "real.test", expected: "Expect A", actual: "Got A", commit: "112b72d", evidencePath: join(dir, "ledger.json") },
+        { id: "0044/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "", expected: "Expect B", actual: "Got B", commit: "deadbeef", evidencePath: emptyEv },
+        { id: "0044/003", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "real.test", expected: "Expect C", actual: "Got C", commit: "112b72d", evidencePath: codeFile },
         { id: "0044/004", status: "bogus", codeLocation: codeFile, testName: "real.test", expected: "Expect D", actual: "Got D", commit: "112b72d", evidencePath: evFile },
       ],
     }));

@@ -297,7 +297,7 @@ function tableIdentity(table: AnalysisTable) { return JSON.stringify([table.sour
 
 // Form, bekleyen istek ve sonuç yalnız aynı kullanıcı/oturum/kayıt/hazırlık/denemede paylaşılır.
 // Önizleme veri kalitesi ve yerel araçlarını yalnız kullanıcı açtığında oluşturarak ilk çizimi hafif tutar.
-function PreviewQualityDetails({ table }: { table: AnalysisTable }) {
+function PreviewQualityDetails({ table, tables }: { table: AnalysisTable; tables?: readonly AnalysisTable[] }) {
   const [open, setOpen] = useState(false);
   const quality = open ? summarizeTablePreviewQuality(table) : null;
   const pctFormat = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 });
@@ -337,7 +337,7 @@ function PreviewQualityDetails({ table }: { table: AnalysisTable }) {
           <Wave6ToolsControl table={table} />
           <Wave7ToolsControl />
           <Suspense fallback={null}>
-            <LocalAnalysisToolkit table={table} />
+            <LocalAnalysisToolkit table={table} tables={tables} />
           </Suspense>
         </>
       )}
@@ -950,7 +950,7 @@ function AnalysisSession({ analysis, snapshotTimeoutMs }: { analysis: Analysis; 
       )}
 
       {selected && valid && <SampleIssues table={selected} selection={normalizedSelection} />}
-      {selected && (selected.sampleRows?.length ?? 0) > 0 && <PreviewQualityDetails table={selected} />}
+      {selected && (selected.sampleRows?.length ?? 0) > 0 && <PreviewQualityDetails table={selected} tables={tables ?? undefined} />}
       {selected && (selected.sampleRows?.length ?? 0) > 0 && (() => {
         const audit = auditOpen ? auditTableSample(selected, normalizedSelection) : null;
         const fixIssues: AuditFixIssue[] = activeFullAudit

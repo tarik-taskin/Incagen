@@ -92,6 +92,9 @@ test("secret markers are rejected in text, JSON, source maps and private-key hea
   for (const [name, content] of [["assets/local-leak.js", "export const call = 'getLocalComparisonTables';"], ["assets/summary-leak.js", "const fn = 'runLocalGroundedSummary';"]]) {
     assert.throws(() => verifyDistDirectory(fixture(t, { extra: { [name]: content } }), revision), /yerel özet\/karşılaştırma/);
   }
+  for (const chunk of ["assets/task45-workspace-panel-abc123.js", "assets/task46-local-workbench-def456.js", "assets/task47-local-workbench-7890ab.js"]) {
+    assert.throws(() => verifyDistDirectory(fixture(t, { extra: { [chunk]: "export const exp = true;" } }), revision), /deneysel çalışma alanı/);
+  }
 });
 
 test("git check uses an isolated repo and deterministically rejects dirty trees", t => {

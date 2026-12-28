@@ -22,6 +22,29 @@ describe("TASK-0046/201-300 time analytics modules", () => {
     const roll = computeRollingWindow(Array.from({ length: 8 }, (_, i) => ({ group: "G1", date: `2026-01-0${i + 1}`, value: 1 })), 7);
     expect(roll[7].sum).toBe(7);
     expect(roll[7].windowStart).toBe("2026-01-02");
+    expect(roll[7].mode).toBe("calendar");
+
+    // C2: 1 Ocak 100 ve 31 Ocak 20 için 7 günlük takvim penceresi 20, işlem kipi 120 verir.
+    const calSparse = computeRollingWindow([
+      { group: "G1", date: "2026-01-01", value: 100 },
+      { group: "G1", date: "2026-01-31", value: 20 },
+    ], 7, { mode: "calendar" });
+    expect(calSparse[1]).toMatchObject({ date: "2026-01-31", windowStart: "2026-01-31", sum: 20, mode: "calendar", includedDays: 1 });
+
+    const txnSparse = computeRollingWindow([
+      { group: "G1", date: "2026-01-01", value: 100 },
+      { group: "G1", date: "2026-01-31", value: 20 },
+    ], 7, { mode: "transaction" });
+    expect(txnSparse[1]).toMatchObject({ date: "2026-01-31", windowStart: "2026-01-01", sum: 120, mode: "transaction" });
+
+    // C2: Aynı gün birleşimi ve null ile gerçek 0 ayrımı korunur.
+    const nullVsZero = computeRollingWindow([
+      { group: "G1", date: "2026-02-01", value: null },
+      { group: "G1", date: "2026-02-02", value: 0 },
+      { group: "G1", date: "2026-02-02", value: null },
+    ], 1, { mode: "calendar" });
+    expect(nullVsZero[0]).toMatchObject({ sum: null, validEntries: 0, missingEntries: 1 });
+    expect(nullVsZero[1]).toMatchObject({ sum: 0, validEntries: 1, missingEntries: 1 });
 
     const acc = computePeriodAccumulation([
       { date: "2026-01-31", id: "1", amount: 50 },

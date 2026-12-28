@@ -1,5 +1,6 @@
 // TASK-0046/201-300: Dönem tablosu dönüşümü, hareketli zaman penceresi, dönem içi birikim, karşılaştırılabilir dönemler,
 // hareket sıklığı, dönemsel hedef dağıtımı, aralık bazlı fiyat listesi, dağılım karşılaştırması, eksik zaman ve zaman çizelgesi.
+import { isValidIsoCalendarDate } from "./strict-table-values";
 
 // 0046/201-210: Çoklu ay sütunlarını hücre koordinatını koruyarak uzun tarih satırlarına açar; boşlukları sıfırlamaz.
 export function unpivotMonthColumns(
@@ -16,29 +17,116 @@ export function unpivotMonthColumns(
   return { orderedMonths: ordered, rowExpansionCount: records.length, records };
 }
 
-// 0046/211-220: Grup izolasyonlu hareketli pencere (7 günlük örnekte 8. gün ilk günü düşürür).
+export type RollingWindowMode = "calendar" | "transaction";
+
+export interface RollingWindowPoint {
+  group: string;
+  date: string;
+  windowStart: string;
+  mode: RollingWindowMode;
+  sum: number | null;
+  includedDays: number;
+  validEntries: number;
+  missingEntries: number;
+  incomplete: boolean;
+}
+
+const MS_PER_DAY = 86_400_000;
+
+// Takvim tarihini UTC gün başlangıcı milisaniyesine çevirir.
+function isoToUtcDayMs(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+// 0046/211-220 (C2): Grup izolasyonlu hareketli pencere; takvim ve işlem kipi ayrılır, aynı gün birleştirilir, null ile 0 korunur.
 export function computeRollingWindow(
-  entries: readonly { group: string; date: string; value: number }[],
+  entries: readonly { group: string; date: string; value: number | null }[],
   windowSize: number,
-) {
+  options?: { mode?: RollingWindowMode },
+): RollingWindowPoint[] {
   const safeWin = Math.max(1, Math.floor(windowSize));
-  const byGroup = new Map<string, Array<{ date: string; value: number }>>();
+  const mode: RollingWindowMode = options?.mode ?? "calendar";
+  const byGroup = new Map<string, Array<{ date: string; value: number | null }>>();
+
   for (const e of entries) {
+    if (!isValidIsoCalendarDate(e.date)) continue;
+    const numericVal = e.value !== null && typeof e.value === "number" && Number.isFinite(e.value) ? e.value : null;
     if (!byGroup.has(e.group)) byGroup.set(e.group, []);
-    byGroup.get(e.group)!.push({ date: e.date, value: e.value });
+    byGroup.get(e.group)!.push({ date: e.date, value: numericVal });
   }
-  const output: Array<{ group: string; date: string; windowStart: string; sum: number; incomplete: boolean }> = [];
+
+  const output: RollingWindowPoint[] = [];
   for (const [group, list] of byGroup.entries()) {
-    const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
-    for (let i = 0; i < sorted.length; i += 1) {
-      const startIdx = Math.max(0, i - safeWin + 1);
-      const slice = sorted.slice(startIdx, i + 1);
+    if (mode === "transaction") {
+      const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 0; i < sorted.length; i += 1) {
+        const startIdx = Math.max(0, i - safeWin + 1);
+        const slice = sorted.slice(startIdx, i + 1);
+        const validVals = slice.map(x => x.value).filter((v): v is number => v !== null);
+        const missingEntries = slice.length - validVals.length;
+        const uniqueDays = new Set(slice.map(x => x.date)).size;
+        output.push({
+          group,
+          date: sorted[i].date,
+          windowStart: slice[0].date,
+          mode: "transaction",
+          sum: validVals.length > 0 ? Number(validVals.reduce((s, v) => s + v, 0).toFixed(2)) : null,
+          includedDays: uniqueDays,
+          validEntries: validVals.length,
+          missingEntries,
+          incomplete: slice.length < safeWin,
+        });
+      }
+      continue;
+    }
+
+    // Takvim kipi: aynı gündeki kayıtları önce toplar, ardından [d - (safeWin - 1) gün, d] UTC aralığını süzer.
+    const byDay = new Map<string, { dayMs: number; validSum: number; validEntries: number; missingEntries: number }>();
+    for (const item of list) {
+      let bucket = byDay.get(item.date);
+      if (!bucket) {
+        bucket = { dayMs: isoToUtcDayMs(item.date), validSum: 0, validEntries: 0, missingEntries: 0 };
+        byDay.set(item.date, bucket);
+      }
+      if (item.value === null) {
+        bucket.missingEntries += 1;
+      } else {
+        bucket.validSum += item.value;
+        bucket.validEntries += 1;
+      }
+    }
+
+    const sortedDays = [...byDay.entries()].sort((a, b) => a[1].dayMs - b[1].dayMs);
+    for (let i = 0; i < sortedDays.length; i += 1) {
+      const [date, cur] = sortedDays[i];
+      const minMs = cur.dayMs - (safeWin - 1) * MS_PER_DAY;
+      let sum = 0;
+      let validEntries = 0;
+      let missingEntries = 0;
+      let includedDays = 0;
+      let windowStart = date;
+
+      for (let j = i; j >= 0; j -= 1) {
+        const [pDate, pBucket] = sortedDays[j];
+        if (pBucket.dayMs < minMs) break;
+        windowStart = pDate;
+        includedDays += 1;
+        sum += pBucket.validSum;
+        validEntries += pBucket.validEntries;
+        missingEntries += pBucket.missingEntries;
+      }
+
       output.push({
         group,
-        date: sorted[i].date,
-        windowStart: slice[0].date,
-        sum: Number(slice.reduce((s, x) => s + x.value, 0).toFixed(2)),
-        incomplete: slice.length < safeWin,
+        date,
+        windowStart,
+        mode: "calendar",
+        sum: validEntries > 0 ? Number(sum.toFixed(2)) : null,
+        includedDays,
+        validEntries,
+        missingEntries,
+        incomplete: includedDays < safeWin,
       });
     }
   }

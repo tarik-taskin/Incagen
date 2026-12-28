@@ -1,6 +1,6 @@
 // TASK-0045/451-460, 0046/441-450 & 0046/481-490: Ölçek, bellek kararlılığı, zamanlayıcı izolasyonu
 // ve üç kaynaklı uçtan uca yerel çalışma akışı doğrulaması (0 ücretli çağrı).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisTable } from "../../../functions/src/analysis/tabular-contract";
@@ -72,24 +72,46 @@ describe("TASK-0045/451-460 & TASK-0046/441-450, 481-490 scale, stability & loca
 
   it("0046/481-490: executes full local multi-file flow (match 10/8/9, customer allocation, temp fix rollback, private-note-free package, zero paid calls)", async () => {
     const user = userEvent.setup({ delay: null });
-    const table: AnalysisTable = {
-      sourceId: "e2e-local-1",
-      fileName: "zincir-e2e.csv",
+    const ordersTable: AnalysisTable = {
+      sourceId: "e2e-ord",
+      fileName: "siparis.csv",
       sheet: "",
-      columns: ["Belge", "Müşteri", "Tarih", "Dönem", "Tutar"],
-      rows: 3,
-      sampleRows: [
-        { row: 2, values: ["INV-1", "Acme", "2026-01-05", "2026-01", 100] },
-        { row: 3, values: ["INV-2", "Acme", "2026-02-05", "2026-02", 200] },
-        { row: 4, values: ["INV-3", "Beta", "2026-02-10", "2026-02", 50] },
-      ],
+      columns: ["Belge", "Adet"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["INV-1", 10] }],
+    };
+    const shipmentsTable: AnalysisTable = {
+      sourceId: "e2e-shp",
+      fileName: "sevk.csv",
+      sheet: "",
+      columns: ["Belge", "Adet"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["INV-1", 8] }],
+    };
+    const invoicesNine: AnalysisTable = {
+      sourceId: "e2e-inv-9",
+      fileName: "fatura9.csv",
+      sheet: "",
+      columns: ["Belge", "Adet"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["INV-1", 9] }],
+    };
+    const invoicesEight: AnalysisTable = {
+      sourceId: "e2e-inv-8",
+      fileName: "fatura8.csv",
+      sheet: "",
+      columns: ["Belge", "Adet"],
+      rows: 1,
+      sampleRows: [{ row: 2, values: ["INV-1", 8] }],
     };
 
-    const view = render(<Task46LocalWorkbench table={table} />);
+    const view = render(<Task46LocalWorkbench table={ordersTable} tables={[ordersTable, shipmentsTable, invoicesNine, invoicesEight]} />);
     await user.selectOptions(screen.getByTestId("t46-tab"), "match");
-    expect(screen.getByTestId("t46-match")).toHaveTextContent("1");
-    fireEvent.change(screen.getByLabelText("invoiced"), { target: { value: "8" } });
-    expect(screen.getByTestId("t46-match")).toHaveTextContent("0");
+    await user.selectOptions(screen.getByLabelText("role-shipments-table"), JSON.stringify(["e2e-shp", ""]));
+    await user.selectOptions(screen.getByLabelText("role-invoices-table"), JSON.stringify(["e2e-inv-9", ""]));
+    expect(screen.getByTestId("t46-threeway-diff")).toHaveTextContent("1");
+    await user.selectOptions(screen.getByLabelText("role-invoices-table"), JSON.stringify(["e2e-inv-8", ""]));
+    expect(screen.getByTestId("t46-threeway-diff")).toHaveTextContent("0");
     view.unmount();
 
     const alloc = allocateBulkReceipt(

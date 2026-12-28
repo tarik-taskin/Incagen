@@ -1,4 +1,5 @@
-// TASK-0044/461-480, TASK-0045/A1 & TASK-0046/B4: Görev kabul defterinin yapısal bütünlüğünü ve ürün kabul durumunu denetler.
+// TASK-0044/461-480, TASK-0045/A1, TASK-0046/B4 & TASK-0047/C5:
+// Görev kabul defterinin yapısal bütünlüğünü, tüm test başlıklarını/ortam etiketlerini ve sürüm geçiş farkını denetler.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
@@ -47,6 +48,8 @@ const NON_EVIDENCE_EXTENSIONS = new Set([
 ]);
 
 const PLACEHOLDER_TEST_NAME = /^(fake|todo|tbd|none|n\/a|na|placeholder|test|dummy|stub|-|\?)$/i;
+const INVALID_VERIFIED_ENV_RE = /^(|pending|tbd|todo|unknown|n\/a|na|-|\?)$/i;
+const STOPWORD_TOKEN_RE = /^(and|with|for|the|that|this|from|into|when|passes|pass|passed|check|verify|smoke|test|tests|suite|file|files|all|ok|true|false)$/i;
 const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
 const PINNED_NETLIFY_RE = /^https:\/\/[0-9a-f]{24}--incagen\.netlify\.app\//i;
 
@@ -72,7 +75,22 @@ function isBareNonEvidencePath(rawPath) {
   return false;
 }
 
-// B4: Yerel test raporu (.json Vitest veya .txt log) içinde testName karşılığının gerçekten geçtiğini denetler.
+// testName dizesini "+" / ";" / "," ile çoklu test kalemlerine böler.
+function splitTestSpecs(testName) {
+  return testName
+    .split(/\s*(?:\+|;|,)\s*/)
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+// Bir test dosya adının Vitest JSON sonucundaki tam yol ile eşleşip eşleşmediğini kontrol eder.
+function matchesTestFile(resultName, token) {
+  const normRes = String(resultName ?? "").replace(/\\/g, "/").toLowerCase();
+  const normTok = token.replace(/\\/g, "/").toLowerCase();
+  return normRes.endsWith(normTok) || basename(normRes) === basename(normTok);
+}
+
+// C5: Yerel test raporunda listelenen TÜM test dosyalarının ve belirtilen tam başlıkların atlanmadan geçtiğini denetler.
 function verifyTestNameInLocalReport(evPath, testName, issues, rowId) {
   const ext = extname(evPath).toLowerCase();
   if (ext !== ".json" && ext !== ".txt") return;
@@ -82,11 +100,9 @@ function verifyTestNameInLocalReport(evPath, testName, issues, rowId) {
   } catch {
     return;
   }
-  const tokens = testName
-    .split(/[\s+,;]+/)
-    .map(t => t.trim())
-    .filter(t => t.length >= 4 && !/^(and|with|for|the|passes|pass|check|verify|smoke|test)$/i.test(t));
-  const testFileTokens = tokens.filter(t => /\.test\.(ts|tsx|mjs|js|py)$/i.test(t));
+
+  const specs = splitTestSpecs(testName);
+  const fileTokenRe = /[A-Za-z0-9_./-]+\.test\.(?:ts|tsx|mjs|js|py)/gi;
 
   if (ext === ".json") {
     let parsed;
@@ -95,40 +111,118 @@ function verifyTestNameInLocalReport(evPath, testName, issues, rowId) {
     } catch {
       return;
     }
-    if (!Array.isArray(parsed?.testResults)) return; // Manifest vb. JSON raporları için yalnız test raporlarını denetle
+    if (!Array.isArray(parsed?.testResults)) return; // Manifest vb. JSON raporları atlanır.
     const results = parsed.testResults;
-    if (testFileTokens.length > 0) {
-      let matchedAny = false;
-      for (const fileTok of testFileTokens) {
-        const hit = results.find(r => String(r.name ?? "").replace(/\\/g, "/").endsWith(fileTok.replace(/\\/g, "/")) || String(r.name ?? "").includes(basename(fileTok)));
-        if (hit) {
-          matchedAny = true;
-          if (hit.status !== "passed") {
+    let verifiedSpecCount = 0;
+
+    for (const spec of specs) {
+      // "dosya.test.ts::tam test başlığı" biçimini destekler.
+      const [leftPart, explicitTitle] = spec.split("::").map(s => s.trim());
+      const fileTokens = [...(leftPart.match(fileTokenRe) ?? [])];
+
+      if (fileTokens.length > 0) {
+        verifiedSpecCount += fileTokens.length;
+        for (const fileTok of fileTokens) {
+          const hit = results.find(r => matchesTestFile(r.name, fileTok));
+          if (!hit) {
+            issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName: fileTok, path: evPath });
+            continue;
+          }
+          const assertions = Array.isArray(hit.assertionResults) ? hit.assertionResults : [];
+          const hasFailed = hit.status !== "passed" || assertions.some(a => a.status === "failed");
+          if (hasFailed) {
             issues.push({ id: rowId, code: "TEST_FAILED_IN_EVIDENCE", testName: fileTok, path: evPath });
+            continue;
+          }
+          const passedAssertions = assertions.filter(a => a.status === "passed");
+          const skippedAssertions = assertions.filter(a => a.status === "skipped" || a.status === "pending" || a.status === "todo");
+
+          if (explicitTitle) {
+            const needle = explicitTitle.toLowerCase();
+            const titleHit = assertions.find(a =>
+              String(a.fullName ?? "").toLowerCase().includes(needle) ||
+              String(a.title ?? "").toLowerCase().includes(needle),
+            );
+            if (!titleHit) {
+              issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName: spec, path: evPath });
+            } else if (titleHit.status === "skipped" || titleHit.status === "pending" || titleHit.status === "todo") {
+              issues.push({ id: rowId, code: "TEST_SKIPPED_IN_EVIDENCE", testName: spec, path: evPath });
+            } else if (titleHit.status !== "passed") {
+              issues.push({ id: rowId, code: "TEST_FAILED_IN_EVIDENCE", testName: spec, path: evPath });
+            }
+          } else {
+            if (assertions.length > 0 && passedAssertions.length === 0) {
+              issues.push({ id: rowId, code: "TEST_SKIPPED_IN_EVIDENCE", testName: fileTok, path: evPath });
+            } else if (assertions.length > 0 && skippedAssertions.length > 0) {
+              issues.push({ id: rowId, code: "TEST_SKIPPED_IN_EVIDENCE", testName: fileTok, path: evPath });
+            }
           }
         }
+        continue;
       }
-      if (!matchedAny) {
-        issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+
+      // Dosya adı içermeyen kalemlerde ortak/genel sözcük eşleşmesi kabul edilmez; tam başlık aranır.
+      const meaningfulTokens = spec
+        .split(/\s+/)
+        .map(t => t.trim())
+        .filter(t => t.length >= 4 && !STOPWORD_TOKEN_RE.test(t));
+      if (meaningfulTokens.length === 0) {
+        issues.push({ id: rowId, code: "NON_SPECIFIC_TEST_NAME", testName: spec, path: evPath });
+        continue;
       }
-      return;
+      verifiedSpecCount += 1;
+      const specNeedle = spec.toLowerCase();
+      const allAssertions = results.flatMap(r => Array.isArray(r.assertionResults) ? r.assertionResults : []);
+      const exactHit = allAssertions.find(a =>
+        String(a.fullName ?? "").toLowerCase() === specNeedle ||
+        String(a.title ?? "").toLowerCase() === specNeedle ||
+        (specNeedle.length >= 12 && (
+          String(a.fullName ?? "").toLowerCase().includes(specNeedle) ||
+          String(a.title ?? "").toLowerCase().includes(specNeedle)
+        )),
+      );
+      if (!exactHit) {
+        issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName: spec, path: evPath });
+      } else if (exactHit.status === "skipped" || exactHit.status === "pending" || exactHit.status === "todo") {
+        issues.push({ id: rowId, code: "TEST_SKIPPED_IN_EVIDENCE", testName: spec, path: evPath });
+      } else if (exactHit.status !== "passed") {
+        issues.push({ id: rowId, code: "TEST_FAILED_IN_EVIDENCE", testName: spec, path: evPath });
+      }
     }
-    const hay = results
-      .flatMap(r => [r.name ?? "", ...(r.assertionResults ?? []).filter(a => a.status === "passed").map(a => `${a.fullName ?? ""} ${a.title ?? ""}`)])
-      .join("\n")
-      .toLowerCase();
-    const matched = tokens.some(t => hay.includes(t.toLowerCase()));
-    if (!matched) {
-      issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+
+    if (verifiedSpecCount === 0) {
+      issues.push({ id: rowId, code: "NON_SPECIFIC_TEST_NAME", testName, path: evPath });
     }
     return;
   }
 
-  // .txt test loglarında (test-scripts-report.txt, test-python-report.txt) somut dosya/ad eşleşmesi ara
-  if (testFileTokens.length > 0) {
-    const lower = content.toLowerCase();
-    if (!testFileTokens.some(t => lower.includes(basename(t).toLowerCase()) || lower.includes(t.replace(/\.test\.(mjs|js|ts|tsx|py)$/i, "").toLowerCase()))) {
-      issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName, path: evPath });
+  // .txt raporlarında listelenen TÜM test dosya adlarını ve varsa açık başlıkları doğrular.
+  const lower = content.toLowerCase();
+  const lines = content.split(/\r?\n/);
+  const allFileTokens = specs.flatMap(s => [...(s.match(fileTokenRe) ?? [])]);
+  for (const fileTok of allFileTokens) {
+    const base = basename(fileTok).toLowerCase();
+    const stem = base.replace(/\.test\.(mjs|js|ts|tsx|py)$/i, "");
+    const matchingLines = lines.filter(l => {
+      const ll = l.toLowerCase();
+      return ll.includes(base) || (stem.length >= 6 && ll.includes(stem));
+    });
+    if (matchingLines.length === 0) {
+      issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName: fileTok, path: evPath });
+    } else if (matchingLines.some(l => /(^|\s)(FAIL|FAILED|×|✖)(\s|$)/i.test(l))) {
+      issues.push({ id: rowId, code: "TEST_FAILED_IN_EVIDENCE", testName: fileTok, path: evPath });
+    }
+  }
+  if (allFileTokens.length === 0) {
+    const specificTerms = specs.filter(s => s.length >= 8 && !STOPWORD_TOKEN_RE.test(s));
+    if (specificTerms.length === 0) {
+      issues.push({ id: rowId, code: "NON_SPECIFIC_TEST_NAME", testName, path: evPath });
+    } else {
+      for (const term of specificTerms) {
+        if (!lower.includes(term.toLowerCase())) {
+          issues.push({ id: rowId, code: "TEST_NOT_FOUND_IN_EVIDENCE", testName: term, path: evPath });
+        }
+      }
     }
   }
 }
@@ -156,6 +250,61 @@ function loadExpectedIdsFile(filePath) {
   return content.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 }
 
+// C5: İki görev defterinin gerçek durum geçişlerini tekil ID üzerinden hesaplar (çift sayım yok).
+export function compareLedgerTransitions(prevLedgerPath, nextLedgerPath) {
+  const loadRows = filePath => {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    return Array.isArray(parsed) ? parsed : (parsed.rows ?? parsed.items ?? []);
+  };
+  const prevRows = loadRows(prevLedgerPath);
+  const nextRows = loadRows(nextLedgerPath);
+  const prevMap = new Map(prevRows.map(r => [String(r.id).trim(), String(r.status).trim()]));
+  const nextMap = new Map(nextRows.map(r => [String(r.id).trim(), String(r.status).trim()]));
+
+  const isOpen = status => OPEN_STATUSES.includes(status);
+  const transitionsByPair = {};
+  let transitionCount = 0;
+  let closedToVerified = 0;
+  let reopenedFromVerified = 0;
+  let addedIds = 0;
+  let removedIds = 0;
+
+  for (const [id, nextStatus] of nextMap.entries()) {
+    if (!prevMap.has(id)) {
+      addedIds += 1;
+      continue;
+    }
+    const prevStatus = prevMap.get(id);
+    if (prevStatus !== nextStatus) {
+      transitionCount += 1;
+      const pair = `${prevStatus}->${nextStatus}`;
+      transitionsByPair[pair] = (transitionsByPair[pair] ?? 0) + 1;
+      if (isOpen(prevStatus) && nextStatus === "verified") closedToVerified += 1;
+      if (prevStatus === "verified" && isOpen(nextStatus)) reopenedFromVerified += 1;
+    }
+  }
+  for (const id of prevMap.keys()) {
+    if (!nextMap.has(id)) removedIds += 1;
+  }
+
+  const openPrev = [...prevMap.values()].filter(isOpen).length;
+  const openNext = [...nextMap.values()].filter(isOpen).length;
+
+  return {
+    totalPrev: prevMap.size,
+    totalNext: nextMap.size,
+    openPrev,
+    openNext,
+    netOpenChange: openNext - openPrev,
+    transitionCount,
+    closedToVerified,
+    reopenedFromVerified,
+    addedIds,
+    removedIds,
+    transitionsByPair,
+  };
+}
+
 // Bir defter JSON'ını doğrulayıp yapısal bütünlük ile ürün kabul sonuçlarını ayrı döndürür.
 export function verifyTaskLedger(
   ledgerPath,
@@ -173,6 +322,7 @@ export function verifyTaskLedger(
   const issues = [];
   const seenIds = new Set();
   const actualCounts = {};
+  const actualTextCounts = new Map();
 
   if (!Array.isArray(rows) || rows.length === 0) {
     issues.push({ id: null, code: "EMPTY_LEDGER" });
@@ -225,6 +375,14 @@ export function verifyTaskLedger(
       const actualText = typeof row.actual === "string" ? row.actual.trim() : "";
       if (actualText.length < 5) {
         issues.push({ id, code: "VERIFIED_MISSING_ACTUAL" });
+      } else {
+        actualTextCounts.set(actualText, (actualTextCounts.get(actualText) ?? 0) + 1);
+      }
+
+      // C5: Doğrulanmış satırda bekleyen/boş ortam etiketi kabul edilmez.
+      const envText = typeof row.env === "string" ? row.env.trim() : "";
+      if (INVALID_VERIFIED_ENV_RE.test(envText)) {
+        issues.push({ id, code: "INVALID_VERIFIED_ENV", env: row.env ?? null });
       }
 
       if (!row.codeLocation || String(row.codeLocation).trim() === "") {
@@ -287,6 +445,8 @@ export function verifyTaskLedger(
     }
   }
 
+  const repeatedActualMax = actualTextCounts.size > 0 ? Math.max(...actualTextCounts.values()) : 0;
+  const repeatedActualGroups = [...actualTextCounts.values()].filter(c => c > 1).length;
   const structuralOk = issues.length === 0;
   const openCount = OPEN_STATUSES.reduce((sum, key) => sum + (actualCounts[key] ?? 0), 0);
   const productAccepted = structuralOk && (actualCounts.verified ?? 0) > 0 && openCount === 0;
@@ -300,6 +460,8 @@ export function verifyTaskLedger(
     uniqueIds: seenIds.size,
     counts: actualCounts,
     summaryMatches,
+    repeatedActualGroups,
+    repeatedActualMax,
     issues,
   };
 }
@@ -308,6 +470,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const args = process.argv.slice(2);
   let target = "";
   let expectedIdsPath = "";
+  let diffFromPath = "";
   let requireAccepted = false;
   let noGitCheck = false;
 
@@ -315,6 +478,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const arg = args[i];
     if (arg === "--expected-ids") {
       expectedIdsPath = args[i + 1] ?? "";
+      i += 1;
+    } else if (arg === "--diff-from") {
+      diffFromPath = args[i + 1] ?? "";
       i += 1;
     } else if (arg === "--require-accepted") {
       requireAccepted = true;
@@ -326,7 +492,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
 
   if (!target) {
-    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json> [--expected-ids <file>] [--require-accepted] [--no-git-check]");
+    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json> [--expected-ids <file>] [--diff-from <prev.json>] [--require-accepted] [--no-git-check]");
     process.exit(2);
   }
 
@@ -335,6 +501,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     expectedIds,
     checkGitCommit: noGitCheck ? null : defaultCheckGitCommit,
   });
+  const diff = diffFromPath ? compareLedgerTransitions(diffFromPath, target) : null;
   console.log(JSON.stringify({
     ok: result.ok,
     structuralOk: result.structuralOk,
@@ -344,7 +511,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     uniqueIds: result.uniqueIds,
     counts: result.counts,
     summaryMatches: result.summaryMatches,
+    repeatedActualGroups: result.repeatedActualGroups,
+    repeatedActualMax: result.repeatedActualMax,
     issueCount: result.issues.length,
+    ...(diff ? { diff } : {}),
   }, null, 2));
   if (!result.structuralOk || (requireAccepted && !result.productAccepted)) {
     console.log("First 10 issues:", JSON.stringify(result.issues.slice(0, 10), null, 2));

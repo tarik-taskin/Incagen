@@ -18,6 +18,8 @@ const retryableTransport = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "UND
 export const HOSTING_COMMENT = "<!-- This site is hosted on Netlify. Anyone can build and deploy a site\n     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=9a03e44c-44d8-4c0b-8443-91fba5b9abf9\n     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->\n";
 export const FORBIDDEN_SECRET_PATTERNS = [/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/, /GEMINI_API_KEY|SecretManagerServiceClient|@google\/genai|AI_GATEWAY_TOKEN/, /["']type["']\s*:\s*["']service_account["']/, /["'](?:private_key|client_secret)["']\s*:/, /ya29\.[A-Za-z0-9_-]{20,}/];
 export const FORBIDDEN_LIVE_LOCAL_SUMMARY_PATTERNS = [/runLocalGroundedSummary|getLocalGroundedSummary|getLocalSummarySource|getLocalComparisonTables|local-grounded-summary|local-period-comparison/];
+// C4: Yerel deney panellerinin üretim paketindeki dosya parçaları olarak sızmasını engeller.
+export const FORBIDDEN_LIVE_EXPERIMENTAL_CHUNK_RE = /(?:^|\/)task4[567]-(?:workspace-panel|local-workbench)(?:[-.].*)?$/i;
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
 // Salt okunur Git kontrolü; kirli ağaç veya başka commit'ten paket tam kabulden geçemez.
@@ -71,6 +73,7 @@ export function verifyDistDirectory(directory = "dist", revision, { inviteBeta =
   assert.deepEqual(info.files, expected, "Paket dosyaları build manifestiyle eşleşmiyor.");
   let publicKeyFound = false; const js = [];
   for (const name of Object.keys(manifest)) {
+    assert.ok(!FORBIDDEN_LIVE_EXPERIMENTAL_CHUNK_RE.test(name), `Canlı pakette deneysel çalışma alanı parçası bulundu: ${name}`);
     if (!textExtensions.has(extname(name))) continue;
     const content = readFileSync(join(directory, name), "utf8");
     for (const pattern of FORBIDDEN_SECRET_PATTERNS) assert.ok(!pattern.test(content), `Backend secret/modül işareti bulundu: ${name}`);
