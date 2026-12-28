@@ -1,25 +1,87 @@
-// TASK-0047/001-490: Hazırlık, geri alınabilir düzeltme, belge denetimi, rapor inceleme/dipnot
-// ve yedek/çıktı denetimini aynı yerel/emülatör çalışma alanında birleştirir.
+// TASK-0047/001-490 & TASK-0048/D1-D3: Hazırlık, gerçek geri alınabilir düzeltme (editedRows),
+// belge denetimi, rapor inceleme/dipnot ve yedek/çıktı denetimini aynı yerel/emülatör çalışma alanında birleştirir.
 // Derleme zamanı bayrağı arkasında tutulur; cloud-preview üretim paketinde yer almaz.
 import { useMemo, useRef, useState } from "react";
 import type { AnalysisTable } from "../../../functions/src/analysis/tabular-contract";
 import { t, useLocale } from "../../i18n/runtime";
 import { downloadBlob } from "./download-blob";
 import { buildPreparationSummary, classifyReportRows, parseRegionalNumber } from "../files/task47-prep";
-import { createEditHistory, findAndSuggestEdits, inspectAndCleanWhitespace } from "../files/task47-cleanup";
+import { findAndSuggestEdits, inspectAndCleanWhitespace } from "../files/task47-cleanup";
 import { auditDocumentSequence, buildValidationVoucher, evaluateDiscountChain } from "../files/task47-doc-audit";
-import { auditExportBundle, buildSourceFootnoteAppendix, buildVarianceTree, exportWorkspaceRecipe, nextGridCell } from "./task47-review-ops";
+import {
+  auditExportBundle,
+  buildSourceFootnoteAppendix,
+  buildVarianceTree,
+  exportWorkspaceRecipe,
+  nextGridCell,
+  restoreWorkspaceRecipe,
+} from "./task47-review-ops";
 
 type Tab47 = "prep" | "cleanup" | "audit" | "review" | "backup";
+type TableRow = NonNullable<AnalysisTable["sampleRows"]>[number];
+interface EditSnapshot {
+  cell: string;
+  before: string;
+  after: string;
+  prevRows: TableRow[];
+  nextRows: TableRow[];
+}
 
 interface Task47LocalWorkbenchProps {
   table: AnalysisTable;
   tables?: readonly AnalysisTable[];
 }
 
+// Özgün satırları değiştirmeden derin kopyalar.
+function cloneRows(rows: readonly TableRow[]): TableRow[] {
+  return rows.map(r => ({ row: r.row, values: [...r.values] }));
+}
+
+// Bir satırdaki ilk gerçek sayısal hücre değerini döndürür (yoksa null).
+function extractRowNumber(values: readonly unknown[]): number | null {
+  if (typeof values[1] === "number" && Number.isFinite(values[1])) return values[1];
+  const raw = values[1];
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const parsed = parseRegionalNumber(raw, { locale: "tr" });
+    if (parsed.ok && typeof parsed.value === "number" && Number.isFinite(parsed.value)) {
+      return parsed.value;
+    }
+  }
+  for (let i = 0; i < values.length; i += 1) {
+    if (i === 1) continue;
+    const v = values[i];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
 // Yalnız yerel/emülatör kipinde yüklenen ve özgün tabloyu değiştirmeyen 5 sekmeli çalışma alanı.
 export default function Task47LocalWorkbench({ table, tables }: Task47LocalWorkbenchProps) {
-  return <Task47LocalWorkbenchInner key={table.sourceId} table={table} pool={tables ?? [table]} />;
+  // Sayfa (sheet) değişiminde de düzenleme geçmişi sıfırlansın diye anahtara sayfa adı dahil edilir.
+  return (
+    <Task47LocalWorkbenchInner
+      key={`${table.sourceId}::${table.sheet ?? ""}`}
+      table={table}
+      pool={tables ?? [table]}
+    />
+  );
+}
+
+// Tablo verisinden gerçek CSV çıktısı üretir (özel not sütunu hariç tutulabilir).
+function serializeRowsCsv(columns: readonly string[], rows: readonly TableRow[], excludePrivateNote: boolean): string {
+  const esc = (val: unknown) => {
+    const s = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  const headerCols = excludePrivateNote ? columns : [...columns, "private_note"];
+  const lines = [headerCols.map(esc).join(",")];
+  for (const r of rows) {
+    const vals = r.values.slice(0, columns.length);
+    if (!excludePrivateNote) vals.push("");
+    lines.push(vals.map(esc).join(","));
+  }
+  return lines.join("\n");
 }
 
 function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool: readonly AnalysisTable[] }) {
@@ -27,90 +89,123 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
   const [tab, setTab] = useState<Tab47>("prep");
   const [findText, setFindText] = useState("");
   const [replaceText, setReplaceText] = useState("");
-  const [seqInput, setSeqInput] = useState("A009,A011");
-  const [discountInput, setDiscountInput] = useState("100");
+  const [seqInput, setSeqInput] = useState("");
+  const [discountInput, setDiscountInput] = useState("");
+  const [discountStepsInput, setDiscountStepsInput] = useState("");
+  const [recipePaste, setRecipePaste] = useState("");
+  const [recipeStatus, setRecipeStatus] = useState<string>("");
+  const [excludePrivateNote, setExcludePrivateNote] = useState(true);
+  const [downloadError, setDownloadError] = useState<string>("");
+  const [lastExportCheck, setLastExportCheck] = useState<string>("");
+  const [editNotice, setEditNotice] = useState<string>("");
   const [activeCell, setActiveCell] = useState({ row: 0, col: 0 });
-  const [historyTick, setHistoryTick] = useState(0);
-  const [historyCount, setHistoryCount] = useState(0);
-  const gridRef = useRef<HTMLDivElement>(null);
-  const historyRef = useRef(createEditHistory());
 
-  const sampleRows = useMemo(() => table.sampleRows ?? [], [table.sampleRows]);
+  // D2: Özgün kaynak satırları salt okunur kalır; düzenlemeler ayrı katmanda tutulur.
+  const originalRows = useMemo(() => cloneRows(table.sampleRows ?? []), [table.sampleRows]);
+  const [editedRows, setEditedRows] = useState<TableRow[]>(() => cloneRows(table.sampleRows ?? []));
+  const [undoStack, setUndoStack] = useState<EditSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<EditSnapshot[]>([]);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const prepSummary = useMemo(() => {
     const classified = classifyReportRows(
-      sampleRows.map(r => ({
+      editedRows.map(r => ({
         id: String(r.row),
         text: String(r.values[0] ?? ""),
-        amount: typeof r.values[1] === "number" ? r.values[1] : null,
+        amount: extractRowNumber(r.values),
       })),
     );
-    const regionalCheck = sampleRows.length > 0 ? parseRegionalNumber(String(sampleRows[0].values[1] ?? ""), { locale: "tr" }) : null;
+    const regionalCheck = editedRows.length > 0
+      ? parseRegionalNumber(String(editedRows[0].values[1] ?? ""), { locale: "tr" })
+      : null;
     const summary = buildPreparationSummary({
       steps: pool.map(tb => ({
         id: tb.sourceId,
         role: tb.sheet || "table",
-        ready: (tb.sampleRows?.length ?? 0) > 0,
+        ready: tb.sourceId === table.sourceId && (tb.sheet ?? "") === (table.sheet ?? "")
+          ? editedRows.length > 0
+          : (tb.sampleRows?.length ?? 0) > 0,
         severity: 2,
         affectsTotal: true,
         calcName: tb.fileName,
       })),
-      recentChanges: [],
+      recentChanges: undoStack.map(s => s.cell),
     });
     return { classified, regionalCheck, summary };
-  }, [pool, sampleRows]);
+  }, [editedRows, pool, table.sheet, table.sourceId, undoStack]);
 
   const cleanupPreview = useMemo(() => {
     const clean = inspectAndCleanWhitespace(
-      sampleRows.map(r => ({ key: String(r.row), value: String(r.values[0] ?? "") })),
+      editedRows.map(r => ({ key: String(r.row), value: String(r.values[0] ?? "") })),
     );
     const find = findText
       ? findAndSuggestEdits(
-        sampleRows.map(r => ({ row: r.row, visible: true, cells: Object.fromEntries(table.columns.map((c, idx) => [c, String(r.values[idx] ?? "")])) })),
+        editedRows.map(r => ({
+          row: r.row,
+          visible: true,
+          cells: Object.fromEntries(table.columns.map((c, idx) => [c, String(r.values[idx] ?? "")])),
+        })),
         findText,
         replaceText,
         { allowBlankReplace: false },
       )
       : null;
     return { clean, find };
-  }, [findText, replaceText, sampleRows, table.columns]);
+  }, [editedRows, findText, replaceText, table.columns]);
 
+  // D1: Sabit A009/A011, 100 ve %10 yerine gerçek satırlardan veya kullanıcı girdisinden hesaplanır.
   const auditSummary = useMemo(() => {
-    const seqTokens = seqInput.split(",").map(s => s.trim()).filter(Boolean).map(raw => ({ raw }));
-    const seq = auditDocumentSequence(seqTokens);
-    const baseNum = Number(discountInput) || 0;
-    const disc = evaluateDiscountChain(baseNum, [
-      { id: "d1", kind: "percent", value: 10 },
-      { id: "d2", kind: "percent", value: 10 },
-    ]);
+    const effectiveSeqTokens = seqInput.trim() !== ""
+      ? seqInput.split(",").map(s => s.trim()).filter(Boolean).map(raw => ({ raw }))
+      : editedRows.map(r => ({ raw: String(r.values[0] ?? "").trim() })).filter(x => x.raw !== "");
+    const seq = auditDocumentSequence(effectiveSeqTokens);
+
+    const rowTotal = editedRows.reduce((acc, r) => acc + (extractRowNumber(r.values) ?? 0), 0);
+    const hasCustomBase = discountInput.trim() !== "";
+    const baseNum = hasCustomBase ? (Number(discountInput) || 0) : rowTotal;
+
+    const customSteps = discountStepsInput
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map((raw, idx) => ({ id: `d${idx + 1}`, kind: "percent" as const, value: Number(raw) }))
+      .filter(step => Number.isFinite(step.value) && step.value > 0);
+    const disc = evaluateDiscountChain(baseNum, customSteps);
+
     const voucher = buildValidationVoucher({
-      startCount: sampleRows.length,
-      addedCount: 0,
-      removedCount: 0,
+      startCount: originalRows.length,
+      addedCount: Math.max(0, editedRows.length - originalRows.length),
+      removedCount: Math.max(0, originalRows.length - editedRows.length),
       exclusionsByReason: {},
       balancesByCurrency: {},
       unexplainedDiff: 0,
       filters: {},
-      version: "v1",
+      version: `v${1 + undoStack.length}`,
     });
-    return { seq, disc, voucher };
-  }, [discountInput, sampleRows.length, seqInput]);
+    return { seq, disc, voucher, baseNum, hasData: editedRows.length > 0 || hasCustomBase };
+  }, [discountInput, discountStepsInput, editedRows, originalRows.length, seqInput, undoStack.length]);
 
+  // D1: Sabit 30/-50/40 fark ağacı kaldırıldı; gerçek satır değerleri kullanılır.
   const reviewSummary = useMemo(() => {
-    const tree = buildVarianceTree(20, [
-      { id: "web", label: "Web", amount: 30, count: 1 },
-      { id: "store", label: "Magaza", amount: -50, count: 1 },
-      { id: "dealer", label: "Bayi", amount: 40, count: 1 },
-    ]);
+    const causes = editedRows
+      .map(r => {
+        const amount = extractRowNumber(r.values);
+        if (amount === null) return null;
+        const label = String(r.values[0] ?? "").trim() || `${t("Satır")} ${r.row}`;
+        return { id: `r-${r.row}`, label, amount, count: 1 };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    const total = Number(causes.reduce((s, c) => s + c.amount, 0).toFixed(2));
+    const tree = buildVarianceTree(total, causes);
     const footnotes = buildSourceFootnoteAppendix(
-      sampleRows.slice(0, 3).map((r, i) => ({
-        text: `${t("Satır")} ${r.row}`,
+      editedRows.slice(0, 3).map((r, i) => ({
+        text: `${t("Satır")} ${r.row}: ${String(r.values[0] ?? "")}`,
         sourceAlias: `${t("Kaynak")} ${i + 1}`,
         coords: `R${r.row}`,
       })),
     );
-    return { tree, footnotes };
-  }, [sampleRows]);
+    return { tree, footnotes, hasData: causes.length > 0 };
+  }, [editedRows]);
 
   const recipeJson = useMemo(() => exportWorkspaceRecipe({
     version: 1,
@@ -118,23 +213,104 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
     requiredSources: pool.map((_, i) => `source-${i + 1}`),
   }), [pool]);
 
-  const bundleAudit = useMemo(() => auditExportBundle(
-    ["recipe.json"],
-    [{ name: "recipe.json", content: recipeJson }],
-    pool.map(tb => tb.fileName),
-  ), [pool, recipeJson]);
+  const cleanedTableCsv = useMemo(
+    () => serializeRowsCsv(table.columns, editedRows, excludePrivateNote),
+    [editedRows, excludePrivateNote, table.columns],
+  );
 
+  const cleanedTableJson = useMemo(() => JSON.stringify({
+    sourceAlias: "source-1",
+    sheet: table.sheet || null,
+    columns: table.columns,
+    rows: editedRows.map(r => ({ row: r.row, values: r.values })),
+    privateNotesIncluded: !excludePrivateNote,
+  }, null, 2), [editedRows, excludePrivateNote, table.columns, table.sheet]);
+
+  const bundleAudit = useMemo(() => auditExportBundle(
+    ["recipe.json", "cleaned-table.json"],
+    [
+      { name: "recipe.json", content: recipeJson },
+      { name: "cleaned-table.json", content: cleanedTableJson },
+    ],
+    pool.map(tb => tb.fileName),
+  ), [cleanedTableJson, pool, recipeJson]);
+
+  // D2: Yalnız gerçek eşleşme varsa düzenleme uygulanır; 0 eşleşmede geçmiş artmaz ve durum bildirilir.
   const applyDemoEdit = () => {
-    if (!findText || !replaceText) return;
-    historyRef.current.apply({ cell: `${activeCell.row}:${activeCell.col}`, before: findText, after: replaceText });
-    setHistoryCount(historyRef.current.activeSteps().length);
-    setHistoryTick(v => v + 1);
+    const suggestions = cleanupPreview.find?.suggestions ?? [];
+    if (!findText || !replaceText || suggestions.length === 0) {
+      setEditNotice("no-match");
+      return;
+    }
+
+    const prevRows = cloneRows(editedRows);
+    const nextRows = cloneRows(editedRows);
+    let applied = 0;
+
+    for (const s of suggestions) {
+      const colIdx = table.columns.indexOf(s.col);
+      if (colIdx < 0) continue;
+      const targetRow = nextRows.find(r => r.row === s.row);
+      if (!targetRow) continue;
+      if (String(targetRow.values[colIdx] ?? "") !== s.oldValue) continue;
+      targetRow.values[colIdx] = s.newValue;
+      applied += 1;
+    }
+
+    if (applied === 0) {
+      setEditNotice("no-match");
+      return;
+    }
+    setEditedRows(nextRows);
+    setUndoStack(prev => [
+      ...prev,
+      { cell: `${suggestions[0].row}:${suggestions[0].col}`, before: findText, after: replaceText, prevRows, nextRows },
+    ]);
+    setRedoStack([]);
+    setEditNotice(`applied:${applied}`);
   };
 
+  // D2: Son uygulanan düzenlemeyi tam olarak geri alır ve yineleme yığınına ekler.
   const undoDemoEdit = () => {
-    historyRef.current.undo();
-    setHistoryCount(historyRef.current.activeSteps().length);
-    setHistoryTick(v => v + 1);
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setEditedRows(cloneRows(last.prevRows));
+    setUndoStack(prev => prev.slice(0, -1));
+    setRedoStack(prev => [...prev, last]);
+  };
+
+  // D2: Geri alınan son düzenlemeyi yeniden uygular.
+  const redoDemoEdit = () => {
+    if (redoStack.length === 0) return;
+    const last = redoStack[redoStack.length - 1];
+    setEditedRows(cloneRows(last.nextRows));
+    setRedoStack(prev => prev.slice(0, -1));
+    setUndoStack(prev => [...prev, last]);
+  };
+
+  const handleRestoreRecipe = () => {
+    const raw = recipePaste.trim();
+    if (!raw) {
+      setRecipeStatus("empty");
+      return;
+    }
+    const available = pool.map((_, i) => `source-${i + 1}`);
+    const result = restoreWorkspaceRecipe(raw, 1, available);
+    setRecipeStatus(result.ok ? "restored" : result.reason ?? "invalid");
+  };
+
+  const handleDownload = (content: string, mime: string, fileName: string) => {
+    setDownloadError("");
+    try {
+      downloadBlob(new Blob([content], { type: mime }), fileName);
+      // İndirilen içeriğin yeniden ayrıştırılabilir olduğunu doğrular.
+      if (fileName.endsWith(".json")) {
+        JSON.parse(content);
+      }
+      setLastExportCheck(`${fileName}:${content.length}`);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : "download-failed");
+    }
   };
 
   const onGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -143,14 +319,18 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
     e.preventDefault();
     const isRtl = typeof document !== "undefined" && document.documentElement.dir === "rtl";
     const next = nextGridCell(activeCell, e.key as typeof allowed[number], {
-      rows: Math.max(1, sampleRows.length),
+      rows: Math.max(1, editedRows.length),
       cols: Math.max(1, table.columns.length),
       rtl: isRtl,
-      invalidRows: [Math.min(1, Math.max(0, sampleRows.length - 1))],
+      invalidRows: [Math.min(1, Math.max(0, editedRows.length - 1))],
     });
     setActiveCell({ row: next.row, col: next.col });
     if (next.action === "cancel-return-focus") gridRef.current?.focus();
   };
+
+  const historyCount = undoStack.length;
+  const redoCount = redoStack.length;
+  const matchCount = cleanupPreview.find?.suggestions.length ?? 0;
 
   return (
     <div className="mt-2 space-y-2 border-t border-border/50 pt-2 text-[11px] text-muted-foreground" data-testid="t47-workbench">
@@ -188,14 +368,18 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
           <div className="flex flex-wrap items-center gap-1.5">
             <input aria-label="t47-find" className="w-24 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={findText} onChange={e => setFindText(e.target.value)} />
             <input aria-label="t47-replace" className="w-24 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={replaceText} onChange={e => setReplaceText(e.target.value)} />
-            <button type="button" className="rounded border border-border px-1.5 py-0.5 text-foreground" onClick={applyDemoEdit}>{t("Kaynak")}</button>
-            <button type="button" className="rounded border border-border px-1.5 py-0.5 text-foreground" onClick={undoDemoEdit}>{t("Geri al")}</button>
+            <button type="button" data-testid="t47-apply" className={`rounded border border-border px-1.5 py-0.5 text-foreground ${!findText || !replaceText || matchCount === 0 ? "opacity-60" : ""}`} onClick={applyDemoEdit}>{t("Kaynak")}</button>
+            <button type="button" data-testid="t47-undo" className="rounded border border-border px-1.5 py-0.5 text-foreground disabled:opacity-50" disabled={historyCount === 0} onClick={undoDemoEdit}>{t("Geri al")}</button>
+            <button type="button" data-testid="t47-redo" className="rounded border border-border px-1.5 py-0.5 text-foreground disabled:opacity-50" disabled={redoCount === 0} onClick={redoDemoEdit}>{t("Yinele")}</button>
           </div>
           <div ref={gridRef} tabIndex={0} onKeyDown={onGridKeyDown} data-testid="t47-grid" className="rounded border border-border/60 px-2 py-1 text-foreground">
-            {activeCell.row}:{activeCell.col} · {historyCount} · {historyTick} · {cleanupPreview.clean.leadingInvisibleCount}
+            {activeCell.row}:{activeCell.col} · {historyCount} · {redoCount} · {cleanupPreview.clean.leadingInvisibleCount}
           </div>
           {cleanupPreview.find && (
-            <span data-testid="t47-find-count">{cleanupPreview.find.suggestions.length}</span>
+            <span data-testid="t47-find-count">{matchCount}</span>
+          )}
+          {editNotice && (
+            <span role="status" data-testid="t47-edit-notice" className="ms-2">{editNotice}</span>
           )}
         </div>
       )}
@@ -203,12 +387,13 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       {tab === "audit" && (
         <div className="space-y-1.5" data-testid="t47-audit">
           <div className="flex flex-wrap items-center gap-2">
-            <input aria-label="t47-seq" className="w-28 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={seqInput} onChange={e => setSeqInput(e.target.value)} />
-            <input type="number" aria-label="t47-discount-base" className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={discountInput} onChange={e => setDiscountInput(e.target.value)} />
+            <input aria-label="t47-seq" placeholder={t("Belge")} className="w-28 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={seqInput} onChange={e => setSeqInput(e.target.value)} />
+            <input type="number" aria-label="t47-discount-base" placeholder={String(auditSummary.baseNum)} className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={discountInput} onChange={e => setDiscountInput(e.target.value)} />
+            <input aria-label="t47-discount-steps" placeholder="%" className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground" value={discountStepsInput} onChange={e => setDiscountStepsInput(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             <span data-testid="t47-seq-missing">{t("Fark")}: {auditSummary.seq.missing.join(",") || "—"}</span>
-            <span data-testid="t47-disc-final">{t("Toplam")}: {auditSummary.disc.finalAmount}</span>
+            <span data-testid="t47-disc-final">{t("Toplam")}: {auditSummary.hasData ? auditSummary.disc.finalAmount : "—"}</span>
             <span>{t("Satır")}: {auditSummary.voucher.endCount}</span>
           </div>
         </div>
@@ -216,21 +401,64 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
 
       {tab === "review" && (
         <div className="flex flex-wrap gap-x-3 gap-y-1" data-testid="t47-review">
-          <span>{t("Fark")}: {reviewSummary.tree.leafSum}</span>
+          <span>{t("Fark")}: {reviewSummary.hasData ? reviewSummary.tree.leafSum : "—"}</span>
           <span>{t("Kaynak")}: {reviewSummary.footnotes.footnotes.length}</span>
         </div>
       )}
 
       {tab === "backup" && (
-        <div className="flex flex-wrap items-center gap-2" data-testid="t47-backup">
-          <span data-testid="t47-audit-ok">{bundleAudit.ok ? t("Geçerli") : t("Fark")}</span>
-          <button
-            type="button"
-            className="rounded border border-border px-1.5 py-0.5 text-foreground"
-            onClick={() => downloadBlob(new Blob([recipeJson], { type: "application/json" }), "recipe.json")}
-          >
-            {t("İndir")}
-          </button>
+        <div className="space-y-1.5" data-testid="t47-backup">
+          <div className="flex flex-wrap items-center gap-2">
+            <span data-testid="t47-audit-ok">{bundleAudit.ok ? t("Geçerli") : t("Fark")}</span>
+            <label className="inline-flex items-center gap-1">
+              <input type="checkbox" checked={excludePrivateNote} onChange={e => setExcludePrivateNote(e.target.checked)} />
+              <span>{t("Kapsam özeti")}</span>
+            </label>
+            <button
+              type="button"
+              data-testid="t47-download-recipe"
+              className="rounded border border-border px-1.5 py-0.5 text-foreground"
+              onClick={() => handleDownload(recipeJson, "application/json", "recipe.json")}
+            >
+              recipe.json
+            </button>
+            <button
+              type="button"
+              data-testid="t47-download-csv"
+              className="rounded border border-border px-1.5 py-0.5 text-foreground"
+              onClick={() => handleDownload(cleanedTableCsv, "text/csv;charset=utf-8", "cleaned-table.csv")}
+            >
+              cleaned-table.csv
+            </button>
+            <button
+              type="button"
+              data-testid="t47-download-json"
+              className="rounded border border-border px-1.5 py-0.5 text-foreground"
+              onClick={() => handleDownload(cleanedTableJson, "application/json", "cleaned-table.json")}
+            >
+              cleaned-table.json
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              aria-label="t47-recipe-paste"
+              className="w-40 rounded border border-border bg-background px-1 py-0.5 text-foreground"
+              placeholder="recipe.json"
+              value={recipePaste}
+              onChange={e => setRecipePaste(e.target.value)}
+            />
+            <button
+              type="button"
+              data-testid="t47-restore-recipe"
+              className="rounded border border-border px-1.5 py-0.5 text-foreground"
+              onClick={handleRestoreRecipe}
+            >
+              {t("Yükle")}
+            </button>
+            {recipeStatus && <span data-testid="t47-recipe-status">{recipeStatus}</span>}
+            {lastExportCheck && <span data-testid="t47-export-check">{lastExportCheck}</span>}
+            {downloadError && <span data-testid="t47-download-error" role="alert">{downloadError}</span>}
+          </div>
         </div>
       )}
     </div>

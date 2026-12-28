@@ -248,15 +248,43 @@ test("verifyTaskLedger separates structuralOk from productAccepted and rejects i
     const bad = verifyTaskLedger(badPath, { checkGitCommit: sha => sha === "112b72d" });
     assert.equal(bad.ok, false);
     const codes = new Set(bad.issues.map(i => i.code));
-    assert.ok(codes.has("DUPLICATE_ID"));
-    assert.ok(codes.has("SELF_LEDGER_EVIDENCE"));
     assert.ok(codes.has("MISSING_CODE_LOCATION"));
-    assert.ok(codes.has("EMPTY_EVIDENCE_FILE"));
+    assert.ok(codes.has("SELF_LEDGER_EVIDENCE"));
+    assert.ok(codes.has("DUPLICATE_ID"));
     assert.ok(codes.has("VERIFIED_MISSING_TEST_NAME"));
     assert.ok(codes.has("UNKNOWN_COMMIT_SHA"));
+    assert.ok(codes.has("EMPTY_EVIDENCE_FILE"));
     assert.ok(codes.has("NON_EVIDENCE_PATH"));
     assert.ok(codes.has("INVALID_STATUS"));
     assert.ok(codes.has("SUMMARY_COUNT_MISMATCH"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verifyTaskLedger catches mass-templated actual strings after stripping leading task ID prefixes (D5)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-d5-"));
+  try {
+    const codeFile = join(dir, "ok.ts");
+    const evFile = join(dir, "proof.json");
+    writeFileSync(codeFile, "export const x = 1;\n");
+    writeFileSync(evFile, '{"ok":true}\n');
+
+    const tplPath = join(dir, "tpl.json");
+    writeFileSync(tplPath, JSON.stringify({
+      summary: { counts: { verified: 3 } },
+      rows: [
+        { id: "0048/001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case 1", actual: "0048/001: identical boilerplate result", commit: "a9cc47f", evidencePath: evFile },
+        { id: "0048/002", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case 2", actual: "0048/002: identical boilerplate result", commit: "a9cc47f", evidencePath: evFile },
+        { id: "0048/003", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case 3", actual: "0048/003 - identical boilerplate result", commit: "a9cc47f", evidencePath: evFile },
+      ],
+    }));
+    const res = verifyTaskLedger(tplPath, { checkGitCommit: () => true, maxTemplateRepeat: 1 });
+    assert.equal(res.repeatedActualMax, 1);
+    assert.equal(res.repeatedTemplateMax, 3);
+    assert.equal(res.repeatedTemplateGroups, 1);
+    assert.equal(res.structuralOk, false);
+    assert.ok(res.issues.some(i => i.code === "REPEATED_ACTUAL_TEMPLATE"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

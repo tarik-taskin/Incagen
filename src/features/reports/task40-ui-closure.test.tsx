@@ -1,7 +1,10 @@
-// TASK-0047/C6: Eski 0040 açıklarının arayüz, rapor kimliği, dönem farkı, RTL, odak dönüşü ve bütçe kapanışı.
-import { cleanup } from "@testing-library/react";
+// TASK-0047/C6 & TASK-0048/D4: Eski 0040 açıklarının arayüz, rapor kimliği, dönem farkı, RTL ve gerçek modal odak dönüşü kapanışı.
+import { useState } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { getLocale, setLocale } from "../../i18n/runtime";
+import { SourceDialog } from "./source-dialog";
 import {
   analysisResultRequestKey,
   classifyResultLoadError,
@@ -107,11 +110,58 @@ describe("TASK-0040 UI & report helper closure checks", () => {
     expect(negCmp.percentChange).toBeNull();
   });
 
-  it("0040/203, 205: sets RTL document direction for Arabic and restores LTR cleanly across locales", () => {
+  it("0040/203, 205: sets RTL document direction and restores focus to triggering button after SourceDialog close", async () => {
     setLocale("ar");
     expect(document.documentElement.dir).toBe("rtl");
     expect(getLocale()).toBe("ar");
     setLocale("tr");
     expect(document.documentElement.dir).toBe("ltr");
+
+    const user = userEvent.setup({ delay: null });
+    const sampleSource = {
+      sourceId: "src-focus-1",
+      fileName: "focus.csv",
+      sha256: "a".repeat(64),
+      chunks: [{
+        id: "c-1",
+        locator: { rowStart: 2, rowEnd: 2 },
+        table: { columns: ["Belge", "Tutar"], rows: [["F1", 100]] },
+      }],
+    };
+    const selection = {
+      title: "Odak testi",
+      evidence: [{ sourceId: "src-focus-1", sha256: "a".repeat(64), chunkId: "c-1", locator: { rowStart: 2, rowEnd: 2 } }],
+    };
+
+    function ModalHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <button type="button" data-testid="open-source-trigger" onClick={() => setOpen(true)}>
+            Kaynağı aç
+          </button>
+          {open && <SourceDialog selection={selection} sources={[sampleSource]} onClose={() => setOpen(false)} />}
+        </main>
+      );
+    }
+
+    const origShowModal = HTMLDialogElement.prototype.showModal;
+    const origClose = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+    try {
+      render(<ModalHarness />);
+      const trigger = screen.getByTestId("open-source-trigger");
+      trigger.focus();
+      await user.click(trigger);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Kaynak incelemesini kapat" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      HTMLDialogElement.prototype.showModal = origShowModal;
+      HTMLDialogElement.prototype.close = origClose;
+    }
   });
 });

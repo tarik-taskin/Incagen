@@ -305,6 +305,15 @@ export function compareLedgerTransitions(prevLedgerPath, nextLedgerPath) {
   };
 }
 
+// D5: Baştaki görev ID önekini ("0047/001: ..." vb.) soyarak gizli şablon tekrarlarını yakalar.
+export function normalizeActualTemplate(rawText) {
+  return String(rawText ?? "")
+    .trim()
+    .replace(/^\d{4}\/\d{3}(?:\s*[-–—:]\s*|\s+)/, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 // Bir defter JSON'ını doğrulayıp yapısal bütünlük ile ürün kabul sonuçlarını ayrı döndürür.
 export function verifyTaskLedger(
   ledgerPath,
@@ -314,6 +323,7 @@ export function verifyTaskLedger(
     expectedIds = null,
     checkGitCommit = null,
     checkReportContents = true,
+    maxTemplateRepeat = Infinity,
   } = {},
 ) {
   const raw = readFileSync(ledgerPath, "utf8");
@@ -323,6 +333,7 @@ export function verifyTaskLedger(
   const seenIds = new Set();
   const actualCounts = {};
   const actualTextCounts = new Map();
+  const templateCounts = new Map();
 
   if (!Array.isArray(rows) || rows.length === 0) {
     issues.push({ id: null, code: "EMPTY_LEDGER" });
@@ -377,6 +388,10 @@ export function verifyTaskLedger(
         issues.push({ id, code: "VERIFIED_MISSING_ACTUAL" });
       } else {
         actualTextCounts.set(actualText, (actualTextCounts.get(actualText) ?? 0) + 1);
+        const tpl = normalizeActualTemplate(actualText);
+        if (tpl.length > 0) {
+          templateCounts.set(tpl, (templateCounts.get(tpl) ?? 0) + 1);
+        }
       }
 
       // C5: Doğrulanmış satırda bekleyen/boş ortam etiketi kabul edilmez.
@@ -447,6 +462,16 @@ export function verifyTaskLedger(
 
   const repeatedActualMax = actualTextCounts.size > 0 ? Math.max(...actualTextCounts.values()) : 0;
   const repeatedActualGroups = [...actualTextCounts.values()].filter(c => c > 1).length;
+  const repeatedTemplateMax = templateCounts.size > 0 ? Math.max(...templateCounts.values()) : 0;
+  const repeatedTemplateGroups = [...templateCounts.values()].filter(c => c > 1).length;
+  if (Number.isFinite(maxTemplateRepeat) && repeatedTemplateMax > maxTemplateRepeat) {
+    issues.push({
+      id: null,
+      code: "REPEATED_ACTUAL_TEMPLATE",
+      repeatedTemplateMax,
+      maxTemplateRepeat,
+    });
+  }
   const structuralOk = issues.length === 0;
   const openCount = OPEN_STATUSES.reduce((sum, key) => sum + (actualCounts[key] ?? 0), 0);
   const productAccepted = structuralOk && (actualCounts.verified ?? 0) > 0 && openCount === 0;
@@ -462,6 +487,8 @@ export function verifyTaskLedger(
     summaryMatches,
     repeatedActualGroups,
     repeatedActualMax,
+    repeatedTemplateGroups,
+    repeatedTemplateMax,
     issues,
   };
 }
@@ -471,6 +498,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   let target = "";
   let expectedIdsPath = "";
   let diffFromPath = "";
+  let maxTemplateRepeat = Infinity;
   let requireAccepted = false;
   let noGitCheck = false;
 
@@ -482,6 +510,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     } else if (arg === "--diff-from") {
       diffFromPath = args[i + 1] ?? "";
       i += 1;
+    } else if (arg === "--max-template-repeat") {
+      const parsed = Number(args[i + 1]);
+      if (Number.isFinite(parsed) && parsed >= 1) maxTemplateRepeat = parsed;
+      i += 1;
     } else if (arg === "--require-accepted") {
       requireAccepted = true;
     } else if (arg === "--no-git-check") {
@@ -492,13 +524,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
 
   if (!target) {
-    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json> [--expected-ids <file>] [--diff-from <prev.json>] [--require-accepted] [--no-git-check]");
+    console.error("Usage: node scripts/verify-task-ledger.mjs <ledger.json> [--expected-ids <file>] [--diff-from <prev.json>] [--max-template-repeat <n>] [--require-accepted] [--no-git-check]");
     process.exit(2);
   }
 
   const expectedIds = expectedIdsPath ? loadExpectedIdsFile(expectedIdsPath) : null;
   const result = verifyTaskLedger(target, {
     expectedIds,
+    maxTemplateRepeat,
     checkGitCommit: noGitCheck ? null : defaultCheckGitCommit,
   });
   const diff = diffFromPath ? compareLedgerTransitions(diffFromPath, target) : null;
@@ -513,6 +546,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     summaryMatches: result.summaryMatches,
     repeatedActualGroups: result.repeatedActualGroups,
     repeatedActualMax: result.repeatedActualMax,
+    repeatedTemplateGroups: result.repeatedTemplateGroups,
+    repeatedTemplateMax: result.repeatedTemplateMax,
     issueCount: result.issues.length,
     ...(diff ? { diff } : {}),
   }, null, 2));
