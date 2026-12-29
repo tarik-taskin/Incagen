@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { buildAnalysisDetailPath, buildHistoryView, DEFAULT_HISTORY_VIEW, parseHistoryView, resolveBetaExpiryMs, serializeHistoryView, summarizeHistory, type HistoryPeriodFilter, type HistorySort, type HistoryStatusFilter, type HistoryViewOptions } from "../features/history/history-view";
 import { buildHistoryCsv } from "../features/history/history-csv";
 import { summarizeHistoryQuickFilters } from "../features/reports/task48-history-access";
+import { summarizeArchiveCollectionsAndRetention } from "../features/reports/task49-report-archive";
+import { classifyRetentionSchedule, decodeArchiveRoundTrip, encodeArchiveRoundTrip } from "../features/reports/task50-archive-resilience";
 import { downloadBlob } from "../features/reports/download-blob";
 import { useAnalyses } from "../hooks/use-analyses";
 import { tr } from "../i18n/tr";
@@ -101,6 +103,28 @@ export function HistoryPage() {
   const bulkDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const emptyActionRef = useRef<HTMLAnchorElement>(null);
   const clearFiltersButtonRef = useRef<HTMLButtonElement>(null);
+  const rowLinkRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
+  const LAST_OPENED_KEY = "incagen:history-last-opened";
+
+  // 0201-0300: Rapordan geçmişe dönüldüğünde son açılan analiz satırına odağı güvenli biçimde geri verir.
+  useEffect(() => {
+    if (loading || rows.length === 0) return;
+    let lastId: string | null = null;
+    try {
+      const decoded = decodeArchiveRoundTrip(sessionStorage.getItem(LAST_OPENED_KEY));
+      if (decoded) {
+        lastId = decoded.lastOpenedId;
+        sessionStorage.removeItem(LAST_OPENED_KEY);
+      }
+    } catch {
+      return;
+    }
+    if (!lastId) return;
+    const link = rowLinkRefs.current.get(lastId);
+    if (link && link.isConnected) {
+      link.focus();
+    }
+  }, [loading, rows.length]);
 
   // Lease ve seçili tarih aralığının bir sonraki sınırını tek hedefli zamanlayıcıyla yeniler.
   useEffect(() => {
@@ -159,6 +183,18 @@ export function HistoryPage() {
   const selectedRows = visibleRows.filter(row => selectedIds.has(row.id));
   const allSelected = visibleRows.length > 0 && selectedRows.length === visibleRows.length;
   const summary = summarizeHistory(rows, now);
+  const retentionSummary = summarizeArchiveCollectionsAndRetention(
+    rows.map(r => ({
+      id: r.id,
+      ownerUid: "",
+      collection: "default",
+      createdAt: r.createdAt,
+      betaExpiresAt: resolveBetaExpiryMs(r),
+      sourceSha256: "",
+    })),
+    "",
+    now,
+  );
   const quickFilters = summarizeHistoryQuickFilters(
     rows.map(r => {
       const state = analysisDisplayStatus(r, now).state;
@@ -258,7 +294,7 @@ export function HistoryPage() {
           {exportStatus === "failed" && <p role="alert" className="w-full text-sm text-red-700 dark:text-red-300">{t("Arşiv listesi indirilemedi. Yeniden deneyin.")}</p>}
         </div>}
       </div>
-      {!loading && !error && rows.length > 0 && <div className="relative mt-8 flex flex-wrap items-center gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground"><span className="inline-flex items-center gap-2"><Layers3 className="h-4 w-4" aria-hidden="true" /> {summary.total.toLocaleString(localeTag())}  {t("kayıt")}</span><span className="hidden h-1 w-1 rounded-full bg-primary/30 sm:block" aria-hidden="true" /><span>{t("Arama, filtreleme ve toplu yönetim bir arada")}</span></div>}
+      {!loading && !error && rows.length > 0 && <div className="relative mt-8 flex flex-wrap items-center gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground"><span className="inline-flex items-center gap-2"><Layers3 className="h-4 w-4" aria-hidden="true" /> {summary.total.toLocaleString(localeTag())}  {t("kayıt")}</span>{retentionSummary.expiringWithin7Days > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">{t("Yakında silinecek")}: {retentionSummary.expiringWithin7Days.toLocaleString(localeTag())}</span>}<span className="hidden h-1 w-1 rounded-full bg-primary/30 sm:block" aria-hidden="true" /><span>{t("Arama, filtreleme ve toplu yönetim bir arada")}</span></div>}
     </div>
 
     {!loading && !error && rows.length > 0 && <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Arşiv özeti")}>
@@ -368,9 +404,26 @@ export function HistoryPage() {
         <span className="min-w-0 flex-1"><span className="block break-words font-semibold"><bdi dir="auto">{analysis.title}</bdi></span><span className="mt-1 block text-xs text-muted-foreground"><bdi dir="auto">{analysis.business}</bdi> · {new Date(analysis.createdAt).toLocaleString(localeTag())}</span></span>
         <span className={"rounded-full border px-3 py-1 text-xs font-medium " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span>
       </label> : <div className="flex min-h-28 items-center gap-2 p-2 sm:gap-3">
-        <Link className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-5 sm:px-4" to={buildAnalysisDetailPath(analysis.id, view)}>
+        <Link
+          ref={el => {
+            if (el) rowLinkRefs.current.set(analysis.id, el);
+            else rowLinkRefs.current.delete(analysis.id);
+          }}
+          onClick={() => {
+            try {
+              sessionStorage.setItem(LAST_OPENED_KEY, encodeArchiveRoundTrip({
+                lastOpenedId: analysis.id,
+                query,
+                status: statusFilter,
+                scrollY: window.scrollY,
+              }));
+            } catch { /* depolama kapalı */ }
+          }}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-5 sm:px-4"
+          to={buildAnalysisDetailPath(analysis.id, view)}
+        >
           <span className="hidden h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-primary/[0.07] text-primary dark:bg-secondary/[0.08] dark:text-secondary sm:flex"><span className="text-lg font-bold leading-none">{new Date(analysis.createdAt).toLocaleDateString(localeTag(), { day: "2-digit" })}</span><span className="mt-1 text-[10px] font-semibold uppercase">{new Date(analysis.createdAt).toLocaleDateString(localeTag(), { month: "short" })}</span></span>
-          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold tracking-tight sm:text-base"><bdi dir="auto">{analysis.title}</bdi></span><span className="mt-1.5 block break-words text-xs text-muted-foreground"><bdi dir="auto">{analysis.business}</bdi> <span aria-hidden="true">·</span> {new Date(analysis.createdAt).toLocaleString(localeTag())}{(() => { const exp = resolveBetaExpiryMs(analysis); return exp !== null ? <span className="block text-[11px] text-amber-700 dark:text-amber-300">{t("Planlanan silinme: {0}", new Date(exp).toLocaleDateString(localeTag()))}</span> : null; })()}</span><span className={"mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium sm:hidden " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span></span>
+          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold tracking-tight sm:text-base"><bdi dir="auto">{analysis.title}</bdi></span><span className="mt-1.5 block break-words text-xs text-muted-foreground"><bdi dir="auto">{analysis.business}</bdi> <span aria-hidden="true">·</span> {new Date(analysis.createdAt).toLocaleString(localeTag())}{(() => { const exp = resolveBetaExpiryMs(analysis); const sched = classifyRetentionSchedule(exp, now); return exp !== null && sched.bucket !== "standard" ? <span className="block text-[11px] text-amber-700 dark:text-amber-300">{t("Planlanan silinme: {0}", new Date(exp).toLocaleDateString(localeTag()))}</span> : null; })()}</span><span className={"mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium sm:hidden " + statusTone(analysisDisplayStatus(analysis, now).state)}>{t(pendingIds.has(analysis.id) ? "Analiz siliniyor…" : analysisDisplayStatus(analysis, now).label)}</span></span>
           <ArrowUpRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" aria-hidden="true" />
         </Link>
         <div className="flex shrink-0 items-center gap-1 pe-1 sm:gap-2 sm:pe-2">

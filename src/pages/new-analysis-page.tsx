@@ -12,6 +12,7 @@ import { getPreparationState, type DraftField } from "../features/files/preparat
 import { Button } from "../components/ui/button";
 import { FREE_PLAN_FILE_LIMIT, formatFileSize, isTabularAnalysisCandidate } from "../features/files/file-rules";
 import { computeGuidedSteps, summarizeIntakeCart } from "../features/files/task48-guided-flow";
+import { groupUnreadableFiles } from "../features/files/task49-intake-prep";
 import { suggestAnalysisTitle } from "../features/files/title-suggestion";
 import salesCsvUrl from "../features/reports/originals/atlas-satis-2025.csv?url";
 import { useDailyQuota } from "../hooks/use-daily-quota";
@@ -58,6 +59,27 @@ export function NewAnalysisPage() {
       id: rej.id,
       fileName: rej.fileName,
       sizeBytes: 0,
+      accepted: false,
+      tabularCandidate: false,
+      rejectionReason: rej.reason,
+    })),
+  ]);
+  const rejectionGroups = groupUnreadableFiles([
+    ...files.map(item => ({
+      id: item.id,
+      fileName: item.file.name,
+      sizeBytes: item.file.size,
+      ext: item.file.name.split(".").pop() ?? "",
+      category: item.category,
+      accepted: true,
+      tabularCandidate: isTabularAnalysisCandidate(item.file),
+    })),
+    ...rejections.map(rej => ({
+      id: rej.id,
+      fileName: rej.fileName,
+      sizeBytes: 0,
+      ext: rej.fileName.split(".").pop() ?? "",
+      category: "Belge" as const,
       accepted: false,
       tabularCandidate: false,
       rejectionReason: rej.reason,
@@ -162,7 +184,14 @@ export function NewAnalysisPage() {
           </div>
         )}
         {rejections.length > 0 && <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm">
-          <h2 className="font-semibold">{t("Bazı dosyalar eklenemedi")}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">{t("Bazı dosyalar eklenemedi")}</h2>
+            {rejectionGroups.groupedReasons.length > 0 && (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {rejectionGroups.excludedIds.length} · {rejectionGroups.canContinueWithValid ? t("Hazır: {0}", rejectionGroups.validIds.length) : t("Dikkat istiyor")}
+              </span>
+            )}
+          </div>
           <ul className="mt-2 space-y-1">{rejections.map(r => (
             <li key={r.id} className="break-words">
               <bdi>{r.fileName}</bdi>: {t(r.reason)}

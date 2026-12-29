@@ -9,6 +9,8 @@ import { buildPreparationSummary, classifyReportRows, parseRegionalNumber } from
 import { findAndSuggestEdits, inspectAndCleanWhitespace } from "../files/task47-cleanup";
 import { auditDocumentSequence, buildValidationVoucher, evaluateDiscountChain } from "../files/task47-doc-audit";
 import { resolveLocaleDirection } from "./task48-ux-resilience";
+import { aggregateExplicitColumn, auditLocalExperimentExport, reconcileRefreshedSource } from "./task49-local-workbench-ops";
+import { buildLocalExportManifest, scrubLocalSensitiveFields } from "./task50-local-experiments";
 import {
   auditExportBundle,
   buildSourceFootnoteAppendix,
@@ -128,14 +130,19 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
   const gridRef = useRef<HTMLDivElement>(null);
 
   if (sourceSignature !== syncedSignature) {
+    const decision = reconcileRefreshedSource({
+      previousSignature: syncedSignature,
+      nextSignature: sourceSignature,
+      pendingEditCount: undoStack.length,
+    });
     setSyncedSignature(sourceSignature);
-    if (undoStack.length === 0) {
+    if (decision.action === "auto-refresh") {
       setEditedRows(cloneRows(table.sampleRows ?? []));
       setSourceStale(false);
       setRedoStack([]);
       const defaultCol = pickDefaultMeasureColumn(table.columns);
       if (measureColIdx >= table.columns.length) setMeasureColIdx(defaultCol);
-    } else {
+    } else if (decision.action === "require-review-or-reset") {
       setSourceStale(true);
     }
   }
@@ -199,6 +206,14 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       : editedRows.map(r => ({ raw: String(r.values[keyColIdx] ?? "").trim() })).filter(x => x.raw !== "");
     const seq = auditDocumentSequence(effectiveSeqTokens);
 
+    const agg = aggregateExplicitColumn(
+      editedRows.map(r => ({
+        row: r.row,
+        cells: r.values.map(v => (typeof v === "string" || typeof v === "number" || v === null ? v : String(v))),
+      })),
+      effectiveMeasureCol,
+      table.columns,
+    );
     let rowTotal = 0;
     let validMeasureCount = 0;
     let missingMeasureCount = 0;
@@ -213,6 +228,7 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
         missingMeasureCount += 1;
       }
     }
+    if (!agg.ok && missingMeasureCount === 0) missingMeasureCount = agg.missingCount;
     const hasCustomBase = discountInput.trim() !== "";
     const baseNum = hasCustomBase ? (Number(discountInput) || 0) : rowTotal;
 
@@ -244,7 +260,7 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       zeroMeasureCount,
       hasData: validMeasureCount > 0 || hasCustomBase,
     };
-  }, [discountInput, discountStepsInput, editedRows, effectiveMeasureCol, keyColIdx, originalRows.length, seqInput, undoStack.length]);
+  }, [discountInput, discountStepsInput, editedRows, effectiveMeasureCol, keyColIdx, originalRows.length, seqInput, table.columns, undoStack.length]);
 
   // D1 + E2: Sabit 30/-50/40 fark ağacı kaldırıldı; yalnız açık ölçü sütunundaki gerçek değerler kullanılır.
   const reviewSummary = useMemo(() => {
@@ -287,14 +303,28 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
     privateNotesIncluded: !excludePrivateNote,
   }, null, 2), [editedRows, excludePrivateNote, table.columns, table.sheet]);
 
-  const bundleAudit = useMemo(() => auditExportBundle(
-    ["recipe.json", "cleaned-table.json"],
-    [
-      { name: "recipe.json", content: recipeJson },
-      { name: "cleaned-table.json", content: cleanedTableJson },
-    ],
-    pool.map(tb => tb.fileName),
-  ), [cleanedTableJson, pool, recipeJson]);
+  const bundleAudit = useMemo(() => {
+    const base = auditExportBundle(
+      ["recipe.json", "cleaned-table.json"],
+      [
+        { name: "recipe.json", content: recipeJson },
+        { name: "cleaned-table.json", content: cleanedTableJson },
+      ],
+      pool.map(tb => tb.fileName),
+    );
+    const localAudit = auditLocalExperimentExport({
+      payload: cleanedTableJson,
+      forbiddenNames: pool.map(tb => tb.fileName),
+      sourceStale,
+    });
+    const scrubbed = scrubLocalSensitiveFields(cleanedTableJson, pool.map(tb => tb.fileName));
+    const manifest = buildLocalExportManifest({
+      files: ["recipe.json", "cleaned-table.json"],
+      sourceStale,
+      rowCount: editedRows.length,
+    });
+    return { ...base, localOk: localAudit.ok && !scrubbed.leaked && manifest.exportAllowed };
+  }, [cleanedTableJson, editedRows.length, pool, recipeJson, sourceStale]);
 
   // D2: Yalnız gerçek eşleşme varsa düzenleme uygulanır; 0 eşleşmede geçmiş artmaz ve durum bildirilir.
   const applyDemoEdit = () => {

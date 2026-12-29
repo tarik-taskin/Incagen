@@ -11,6 +11,8 @@ import { sourceCell } from "./report-format";
 import { matchesEvidence, sourceTables } from "./source-view";
 import { createSourceSearch, type SourceMatchRange } from "./source-search";
 import { validatePhysicalRowJump } from "./task48-finding-source";
+import { formatSourceCoordinate } from "./task49-report-archive";
+import { buildFindingInspectionState } from "./task50-analysis-reporting";
 import type { AiResult } from "../../../functions/src/analysis/result-contract";
 
 export type Evidence = AiResult["metrics"][number]["evidence"];
@@ -100,7 +102,12 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
   }, [onClose]);
   useOutsideDismiss(dialog, dismissByUser);
   const available = sources.filter(source => selection.evidence.some(item => matchesEvidence(source, item)));
-  const [sourceId, setSourceId] = useState(available[0]?.sourceId ?? "");
+  const inspectionState = buildFindingInspectionState({
+    findingId: selection.title,
+    anchor: available[0] ? { sourceId: available[0].sourceId } : null,
+    availableSourceIds: sources.map(s => s.sourceId),
+  });
+  const [sourceId, setSourceId] = useState(inspectionState.targetSourceId ?? "");
   const [query, setQuery] = useState("");
   const tableSearch = useRef<HTMLInputElement>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -211,9 +218,10 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
               }
               const target = check.targetRow;
               const idx = records.findIndex(r => r.row === target);
+              const coord = formatSourceCoordinate({ sheet: table?.label, row: target });
               setJumpError("");
               setHighlightedRow(target);
-              setJumpAnnouncement(t("Satır {0} görüntülendi.", target));
+              setJumpAnnouncement(coord.valid ? `${t("Satır {0} görüntülendi.", target)} (${coord.label})` : t("Satır {0} görüntülendi.", target));
               setAllRows(true);
               setQuery("");
               setPage(Math.floor(idx / PAGE_SIZE) + 1);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { localeTag, t, useLocale } from "../../i18n/runtime";
 import { ArrowDown, ArrowUp, File, FileSpreadsheet, FileText, Image, Presentation, RotateCcw, Trash2, X } from "lucide-react";
 import { LIMITS } from "../../../functions/src/contracts";
@@ -10,6 +10,8 @@ import type { SupportedEncoding } from "../../features/files/encoding-preview";
 import { computeFileSizeShares, type CartMoveDirection } from "../../features/files/upload-cart";
 import { groupImportItems } from "../../features/files/import-semantics";
 import { summarizeIntakeCart } from "../../features/files/task48-guided-flow";
+import { computeFilteredCartView, type CartFileRecord } from "../../features/files/task49-intake-prep";
+import { evaluateSelectionImpact } from "../../features/files/task50-intake-parsing";
 import type { DuplicateContentWarning } from "../../hooks/use-file-selection";
 
 interface SelectedFileListProps {
@@ -151,16 +153,44 @@ export function SelectedFileList({
   const [filterMode, setFilterMode] = useState<"all" | "tabular">("all");
   const [nameFilter, setNameFilter] = useState("");
   const [sortAsc, setSortAsc] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const clearBtnRef = useRef<HTMLButtonElement>(null);
+  const undoBtnRef = useRef<HTMLButtonElement>(null);
+  const removeBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusRef = useRef<{ targetId: string | null; fallback: boolean } | null>(null);
+
+  // P0-1: Dosya kaldırıldıktan sonra odağı komşu satırın kaldırma düğmesine veya güvenli geri dönüş hedefine taşır.
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    pendingFocusRef.current = null;
+    if (pending.targetId) {
+      const btn = removeBtnRefs.current.get(pending.targetId);
+      if (btn && btn.isConnected) {
+        btn.focus();
+        return;
+      }
+    }
+    if (pending.fallback) {
+      const firstVisibleBtn = [...removeBtnRefs.current.values()].find(el => el.isConnected);
+      const fallbackEl = firstVisibleBtn ?? undoBtnRef.current ?? clearBtnRef.current ?? headingRef.current;
+      fallbackEl?.focus();
+    }
+  }, [files]);
+
   if (files.length === 0 && !canUndoRemoval) return null;
-  const cartSummary = summarizeIntakeCart(
-    files.map(({ id, file }) => ({
-      id,
-      fileName: file.name,
-      sizeBytes: file.size,
-      accepted: true,
-      tabularCandidate: isTabularAnalysisCandidate(file),
-    })),
-  );
+  const activeLocale = localeTag();
+  const cartRecords: (CartFileRecord & { prepared: PreparedFile })[] = files.map(item => ({
+    id: item.id,
+    fileName: item.file.name,
+    sizeBytes: item.file.size,
+    ext: getFileExtension(item.file.name),
+    category: item.category,
+    accepted: true,
+    tabularCandidate: isTabularAnalysisCandidate(item.file),
+    prepared: item,
+  }));
+  const cartSummary = summarizeIntakeCart(cartRecords);
   const sizeShares = computeFileSizeShares(
     files.map(({ id, file }) => ({ id, name: file.name, size: file.size, sha256: "", ext: "" })),
     LIMITS.totalBytes,
@@ -169,28 +199,55 @@ export function SelectedFileList({
   const totalBytes = cartSummary.acceptedBytes;
   const tabularCount = cartSummary.tabularCount;
   const docOnlyCount = cartSummary.documentOnlyCount;
-  // E1: Tablo/belge ikiliği kalmadığında etkin filtre kendiliğinden "all" kapsamına döner; gizli dosya kalmaz.
-  const activeFilterMode: "all" | "tabular" = filterMode === "tabular" && tabularCount > 0 && docOnlyCount > 0 ? "tabular" : "all";
-  const query = nameFilter.trim().toLocaleLowerCase("tr");
-  const baseShownFiles = activeFilterMode === "tabular" ? files.filter(item => isTabularAnalysisCandidate(item.file)) : files;
-  const filteredByName = query ? baseShownFiles.filter(item => item.file.name.toLocaleLowerCase("tr").includes(query)) : baseShownFiles;
-  const shownFiles = sortAsc
-    ? [...filteredByName].sort((a, b) => a.file.name.localeCompare(b.file.name, "tr") || files.indexOf(a) - files.indexOf(b))
-    : filteredByName;
-  const hiddenCount = Math.max(0, files.length - shownFiles.length);
-  const shownBytes = shownFiles.reduce((sum, item) => sum + item.file.size, 0);
-  const pct = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 });
+  // P0-1: Arama kontrolü gizlendiğinde (<= 2 dosya) eski sorgu sonuçları saklayamaz; dil etkin localeTag() ile eşlenir.
+  const searchVisible = files.length > 2;
+  const filteredView = computeFilteredCartView(cartRecords, {
+    tab: filterMode,
+    query: searchVisible ? nameFilter : "",
+    sortAsc,
+    locale: activeLocale,
+  });
+  const activeFilterMode = filteredView.effectiveTab;
+  const shownFiles = filteredView.visible.map(item => item.prepared);
+  const hiddenCount = filteredView.hiddenCount;
+  const shownBytes = filteredView.visibleBytes;
+  const pct = new Intl.NumberFormat(activeLocale, { style: "percent", maximumFractionDigits: 0 });
   const duplicateIds = new Set(duplicateWarnings.flatMap(item => item.ids));
   const importBuckets = groupImportItems(
     files.map(({ id, file }) => ({ id, name: file.name, requiresDecision: duplicateIds.has(id) })),
   );
 
+  // P0-1: Kaldırma sonrası geçersiz filtre/aramayı kalıcı sıfırlar ve odağı komşu öğeye aktarır.
+  function handleRemove(id: string) {
+    const remainingRecords = cartRecords.filter(item => item.id !== id);
+    const impact = evaluateSelectionImpact(cartRecords, remainingRecords, nameFilter.trim().length > 0, filterMode);
+    if (impact.shouldResetSearch) {
+      setNameFilter("");
+    }
+    if (impact.shouldResetTab) {
+      setFilterMode("all");
+    }
+    const idxInShown = shownFiles.findIndex(item => item.id === id);
+    const nextInShown = idxInShown >= 0 ? shownFiles[idxInShown + 1] ?? shownFiles[idxInShown - 1] : undefined;
+    const nextFallback = nextInShown?.id ?? remainingRecords[0]?.id ?? null;
+    pendingFocusRef.current = { targetId: nextFallback, fallback: true };
+    onRemove(id);
+  }
+
+  // P0-1: Tümünü temizleme sonrası filtre ve aramayı sıfırlar.
+  function handleClear() {
+    setFilterMode("all");
+    setNameFilter("");
+    pendingFocusRef.current = { targetId: null, fallback: true };
+    onClear();
+  }
+
   return (
     <section className="rounded-3xl border border-border/70 bg-card/75 shadow-sm" aria-labelledby="selected-files-title">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-6">
         <div>
-          <h2 id="selected-files-title" className="font-semibold">{t("Seçilen dosyalar")}</h2>
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <h2 ref={headingRef} tabIndex={-1} id="selected-files-title" className="font-semibold focus:outline-none">{t("Seçilen dosyalar")}</h2>
+          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
             <span>{t("{0}/{1} dosya seçildi", files.length, limit)}</span>
             {files.length > 0 && <span className="tabular-nums">· {formatFileSize(totalBytes)}</span>}
             {hiddenCount > 0 && (
@@ -198,7 +255,7 @@ export function SelectedFileList({
                 type="button"
                 data-testid="file-filter-hidden-reset"
                 onClick={() => { setFilterMode("all"); setNameFilter(""); }}
-                className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-900 underline-offset-2 hover:underline dark:text-amber-100"
+                className="inline-flex min-h-8 items-center rounded-md bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-900 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-amber-100"
               >
                 {t("Filtreler")}: {shownFiles.length}/{files.length} ({formatFileSize(shownBytes)})
               </button>
@@ -213,13 +270,13 @@ export function SelectedFileList({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {tabularCount > 0 && docOnlyCount > 0 && (
-            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]" role="group" aria-label={t("Filtreler")}>
+            <div className="inline-flex flex-wrap rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]" role="group" aria-label={t("Filtreler")}>
               <button
                 type="button"
                 aria-pressed={activeFilterMode === "all"}
                 data-testid="file-filter-all"
                 onClick={() => setFilterMode("all")}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${activeFilterMode === "all" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`min-h-8 rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${activeFilterMode === "all" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("Tüm durumlar")} ({files.length})
               </button>
@@ -228,7 +285,7 @@ export function SelectedFileList({
                 aria-pressed={activeFilterMode === "tabular"}
                 data-testid="file-filter-tabular"
                 onClick={() => setFilterMode("tabular")}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${activeFilterMode === "tabular" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`min-h-8 rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${activeFilterMode === "tabular" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("Tablo analizi adayı")} ({tabularCount})
               </button>
@@ -240,12 +297,12 @@ export function SelectedFileList({
               aria-pressed={sortAsc}
               data-testid="file-sort-toggle"
               onClick={() => setSortAsc(v => !v)}
-              className="rounded-lg border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+              className="min-h-8 rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-pressed:bg-card aria-pressed:text-foreground"
             >
               A–Z
             </button>
           )}
-          {files.length > 2 && (
+          {searchVisible && (
             <input
               type="search"
               aria-label={t("Filtreler")}
@@ -257,15 +314,22 @@ export function SelectedFileList({
             />
           )}
           {canUndoRemoval && onUndoRemoval && (
-            <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" onClick={onUndoRemoval}>
+            <Button ref={undoBtnRef} type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" onClick={onUndoRemoval}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {t("Son kaldırılanı geri al")}
             </Button>
           )}
           {files.length > 0 && (
-            <Button type="button" variant="ghost" className="h-9 gap-2 px-3 text-muted-foreground hover:text-foreground" onClick={onClear}>
+            <Button
+              ref={clearBtnRef}
+              type="button"
+              variant="ghost"
+              className="h-9 gap-2 px-3 text-muted-foreground hover:text-foreground"
+              aria-label={hiddenCount > 0 ? `${t("Tümünü temizle")} (${files.length})` : undefined}
+              onClick={handleClear}
+            >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              {t("Tümünü temizle")}
+              <span>{t("Tümünü temizle")}{hiddenCount > 0 ? ` (${files.length})` : ""}</span>
             </Button>
           )}
         </div>
@@ -340,12 +404,16 @@ export function SelectedFileList({
                       </>
                     )}
                     <Button
+                      ref={el => {
+                        if (el) removeBtnRefs.current.set(id, el);
+                        else removeBtnRefs.current.delete(id);
+                      }}
                       type="button"
                       variant="ghost"
                       size="icon"
                       className="shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
                       aria-label={t("{0} dosyasını kaldır", file.name)}
-                      onClick={() => onRemove(id)}
+                      onClick={() => handleRemove(id)}
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </Button>

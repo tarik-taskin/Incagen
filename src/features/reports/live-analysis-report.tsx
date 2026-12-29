@@ -16,6 +16,7 @@ import { DownloadError, verifySourceIntegrity } from "./source-integrity";
 import { createReportMarkdown } from "./report-markdown";
 import { compareReportGroups } from "./group-compare";
 import { searchReportFindings, type ReportFindingKindFilter } from "./report-search";
+import { buildReadableReportSummary } from "./task49-report-archive";
 
 // Kaydedilmiş raporu aynı oturuma ve analiz adresine bağlı indirme ve pano kopyalama eylemleriyle sunar.
 function ReportMarkdownActions({
@@ -291,8 +292,20 @@ export default function LiveAnalysisReport({
     ? t("{0} boş satır hesaplama dışında bırakıldı", numberFormatter.format(scope.emptyRows))
     : t("0 boş satır; tüm satırlar kapsama dahil edildi");
   const auditMetric = artifact.result.metrics.find(metric => metric.id === "aggregate") ?? artifact.result.metrics[0];
+  const readableSummary = useMemo(() => buildReadableReportSummary({
+    title: sourceLabel,
+    metrics: artifact.result.metrics.map(m => ({
+      id: m.id,
+      label: m.label,
+      value: typeof m.value === "number" ? m.value : null,
+      unit: m.unit,
+      sourceId: m.evidence[0]?.sourceId ?? "",
+    })),
+    findingCount: artifact.result.findings.length,
+    sourceCount: artifact.sources.length,
+  }), [artifact.result.findings.length, artifact.result.metrics, artifact.sources.length, sourceLabel]);
 
-  return <section aria-label={t("Analiz raporu")}><div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex flex-wrap items-center gap-2"><p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-300"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("Hesaplar ve kaynak bağlantıları doğrulandı")}</p><p className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-2 tabular-nums text-muted-foreground" data-testid="report-opening-counts">{t("Kaynak")}: {artifact.sources.length} · {t("Ölçüm")}: {artifact.result.metrics.length} · {t("Bulgu")}: {artifact.result.findings.length}</p></div><span className="text-muted-foreground">{t("Rapor dili: {0}", t(language))}</span></div>
+  return <section aria-label={t("Analiz raporu")}><div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex flex-wrap items-center gap-2"><p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-300"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("Hesaplar ve kaynak bağlantıları doğrulandı")}</p><p className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-2 tabular-nums text-muted-foreground" data-testid="report-opening-counts">{t("Kaynak")}: {readableSummary.sourceCount} · {t("Ölçüm")}: {artifact.result.metrics.length} · {t("Bulgu")}: {readableSummary.findingCount}</p></div><span className="text-muted-foreground">{t("Rapor dili: {0}", t(language))}</span></div>
     <p className="mb-5 flex items-start gap-2 text-xs leading-6 text-muted-foreground"><FileCheck2 className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span><bdi dir="auto">{sourceLabel}</bdi><span className="mx-2" aria-hidden="true">·</span>{t("{0} kayıt", scope.rows)}{scope.measure ? <> · <bdi dir="auto">{scope.measure}</bdi></> : ""}{scope.group ? <> · <bdi dir="auto">{scope.group}</bdi></> : ""}</span></p>
     <AdaptiveReport
       result={artifact.result}
