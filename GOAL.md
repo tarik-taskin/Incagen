@@ -7,16 +7,24 @@ Durumlar: [ ] başlanmadı, [~] devam ediyor, [x] doğrulandı, [!] engelli.
 
 ## Aktif milestone: M3 — İlk kaynaklı tablo analizi
 
+### 2026-12-29 — Furkan / Antigravity: TASK-0049, E1–E6 düzeltmeleri, 1500 yeni görev (50 paket) ve 6160 satırlık defter
+
+- [x] Sahip: Furkan — **E1 · `SelectedFileList` sekme/filtrede son CSV kaldırılınca PDF kaybolması.** `activeFilterMode` geçerli kapsama kendiliğinden dönüyor; gizli adet reset düğmesi, görünür boyut ve A–Z/ada göre süzme doğrulandı (`filter.cjs` 375/1280px `visible: true, rows: 1`).
+- [x] Sahip: Furkan — **E2–E3 · `Task47LocalWorkbench` açık ölçü eşlemesi (1026 yerine 25) ve aynı kaynak güncellenince bayat toplam (30 yerine 90).** Sütun 0'a sessiz düşüş kaldırıldı, `missingMeasureCount` ayrı izlendi, `sourceSignature` değişiminde düzenlemesizken taze veri yüklendi, düzenleme varken sıfırlama/uyarı gösterildi (`amounts.cjs` `25 -> 90` ve `30 -> 90`, `check-workbench.cjs` 6/6).
+- [x] Sahip: Furkan — **E4 · `task48-*` yardımcılarının gerçek bileşenlere bağlanması ve derin kabul testleri.** `summarizeIntakeCart`, `computeGuidedSteps`, `profileColumnsForPrep`, `validatePhysicalRowJump`, `summarizeHistoryQuickFilters` ve `resolveLocaleDirection` gerçek ekranlara bağlandı (`task48-acceptance.test.tsx`).
+- [x] Sahip: Furkan — **E5 · 4 haneli ID ve beklenen-tekrar (echo) duyarlı defter denetçisi.** `verify-task-ledger.mjs` hem `\d{4}/\d{3,4}` soyuyor hem `expected` metnini `actual` içinden çıkararak kalıp tekrarını yakalıyor (`verify-task-ledger.test.mjs`, `test:scripts` `158/158`; `0040/075` dış GCP IAM engeli `[!]` korundu).
+- [x] Sahip: Furkan — **E6 & `0049/0001–1500` · 50 paket (500 uygulama, 500 sınır durumu, 500 bağımsız kabul), canlı teslim ve 6160 satırlık defter.** `task49-intake-prep`, `task49-report-archive`, `task49-local-workbench-ops`, `task49-acceptance.test.tsx`, tüm yerel paketler (`web 603/603`, `functions 395/395`, `scripts 158/158`, `python 10/10 + pytest`, `integration`, `test:local 122+1=123/11/0`, flagged `8/8`) ve `report.spec.ts:124` soğuk yönlendirme zaman aşımı doğrulandı.
+
 ### 2026-12-28 — Furkan / Antigravity: TASK-0048, D1–D6 düzeltmeleri, görünür canlı davetli beta iyileştirmeleri, 500 yeni iş ve 4660 satırlık defter
 
-- [x] Sahip: Furkan — **D1–D3 · `Task47LocalWorkbench` sabit değerleri kaldırma, gerçek geri alınabilir düzenleme ve yedek/çıktı ayrımı.** `A009,A011`, `100`, iki sabit `%10` ve `30/-50/40` kaldırıldı; `editedRows` katmanı, `${sourceId}::${sheet}` anahtarı, gerçek `uygula`/`geri al`/`yinele`, 0 eşleşmede geçmiş artırmama ve `recipe.json` / `cleaned-table.csv` / `cleaned-table.json` ayrımı doğrulandı (`check-workbench.cjs` 6/6, `task47-local-workbench.test.tsx`).
+- [x] Sahip: Furkan — **D1–D3 · `Task47LocalWorkbench` sabit değerleri kaldırma, gerçek geri alınabilir düzenleme ve yedek/çıktı ayrımı.** `A009,A011`, `100`, iki sabit `%10` ve `30/-50/40` kaldırıldı; `editedRows` katmanı, `${sourceId}::${sheet}` anahtarı, gerçek `uygula`/`geri al`/`yinele`, 0 eşleşmede geçmiş artırmama ve `recipe.json` / `cleaned-table.csv` / `cleaned-table.json` ayrımı doğrulandı (`check-workbench.cjs` 6/6, `task47-local-workbench.test.tsx`). *(E2–E3 `TASK-0049` altında kapatıldı.)*
 - [x] Sahip: Furkan — **D4 · Eski `0040` yüzeysel kanıtların derinleştirilmesi (`0040/205`, `0040/232`).** Gerçek `SourceDialog` odak dönüşü (`task40-ui-closure.test.tsx`) ve sahte kısmi dağıtım/geri dönüş sırası (`task40-ops-closure.test.mjs`) doğrulandı; `0040/075` dış GCP IAM engeli `[!]` korundu.
-- [x] Sahip: Furkan — **D5 · Defter şablon tekrarı denetimi ve bayraklı emülatör tarayıcı kabulü.** `verify-task-ledger.mjs` ID öneki soyularak tekrarlı şablonları yakalıyor (`verify-task-ledger.test.mjs`, `test:scripts` `157/157`); `e2e/task47-workbench.spec.ts` bayraklı masaüstü ve mobilde geçti (`8/8`).
-- [x] Sahip: Furkan — **D6 · Gerçek davetli beta ekranlarında görünür ilerleme (`0048/001–100`).** Numaralı kaynak listesi, kabul toplam bayt ve tablo adayı filtresi (`selected-file-list.tsx`), 3 adımlı çubuk ve ön başlatma özeti (`new-analysis-page.tsx`), sütun harf rozetleri ve tür etiketi (`tabular-analysis-panel.tsx`), Geçmiş hızlı durum çipleri (`history-page.tsx`) ve rapor açılış sayıları (`live-analysis-report.tsx`) canlı arayüze bağlandı (5 dil `runtime.test.ts` yeşil, `cloud-preview` `360.708 / 409.600` gzip bayt, `0` deney parçası).
-- [x] Sahip: Furkan — **`0048/101–200` · Bulgudan kaynağa bağlama ve satır inceleme yardımcıları.** `task48-finding-source.{ts,test.ts}`.
-- [x] Sahip: Furkan — **`0048/201–300` · Geçmiş, yeniden açma ve erişim sürekliliği.** `task48-history-access.{ts,test.ts}`.
-- [x] Sahip: Furkan — **`0048/301–400` · Kullanılabilirlik, erişilebilirlik, RTL, çevrimdışı dayanıklılık ve bütçe.** `task48-ux-resilience.{ts,test.ts}`.
-- [x] Sahip: Furkan — **`0048/401–500` · Gerçek kabul, 4660 satırlık defter muhasebesi, sürüm notları, GitHub CI ve Netlify teslimi.** `task48-acceptance.test.tsx`, tüm yerel paketler ve sıkı defter doğrulaması geçti.
+- [x] Sahip: Furkan — **D5 · Defter şablon tekrarı denetimi ve bayraklı emülatör tarayıcı kabulü.** *(E5 ile 4 haneli ID ve beklenen metin echo soyma eklendi; `test:scripts` `158/158`.)*
+- [x] Sahip: Furkan — **D6 · Gerçek davetli beta ekranlarında görünür ilerleme (`0048/001–100`).** *(E1 ile son CSV kaldırıldığında PDF'nin kaybolması hatası `TASK-0049` altında kapatıldı.)*
+- [x] Sahip: Furkan — **`0048/101–200` · Bulgudan kaynağa bağlama ve satır inceleme yardımcıları.** *(`source-dialog.tsx` → `validatePhysicalRowJump` bağlantısı tamamlandı.)*
+- [x] Sahip: Furkan — **`0048/201–300` · Geçmiş, yeniden açma ve erişim sürekliliği.** *(`history-page.tsx` → `summarizeHistoryQuickFilters` bağlantısı tamamlandı.)*
+- [x] Sahip: Furkan — **`0048/301–400` · Kullanılabilirlik, erişilebilirlik, RTL, çevrimdışı dayanıklılık ve bütçe.** *(`task47-local-workbench.tsx` → `resolveLocaleDirection` bağlantısı tamamlandı.)*
+- [x] Sahip: Furkan — **`0048/401–500` · Gerçek kabul, 4660 satırlık defter muhasebesi, sürüm notları, GitHub CI ve Netlify teslimi.** *(`task48-acceptance.test.tsx` E1 ve A–Z/arama akışlarıyla derinleştirildi.)*
 
 ### 2026-12-28 — Furkan / Antigravity: TASK-0047, C1–C6 düzeltmeleri, 166 eski 0040 açığı, 4160 satırlık defter ve 500 yeni iş
 
