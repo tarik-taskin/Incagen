@@ -314,12 +314,23 @@ export function normalizeActualTemplate(rawText) {
     .toLowerCase();
 }
 
-// E5: actual metninden hem ID önekini hem de aynen kopyalanan expected görev metnini çıkararak kalıp tekrarını yakalar.
+// E5 & P0-4: actual metninden ID önekini, aynen kopyalanan expected metnini ve paket/vaka/sıra kalıplarını çıkarır.
 export function normalizeActualWithoutExpected(rawActual, rawExpected) {
-  const normActual = normalizeActualTemplate(rawActual);
+  let normActual = normalizeActualTemplate(rawActual);
   const normExpected = String(rawExpected ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-  if (!normExpected || normExpected.length < 6) return normActual;
-  return normActual.split(normExpected).join("<expected>").replace(/\s+/g, " ").trim();
+  if (normExpected && normExpected.length >= 6) {
+    normActual = normActual.split(normExpected).join("<expected>");
+  }
+  return normActual
+    .replace(/\bpaket\s+\d+\b/gi, "paket <n>")
+    .replace(/\bvaka\s+[a-z0-9_-]+\b/gi, "vaka <c>")
+    .replace(/\b(?:senaryo|örnek|ornek|tur|dalga|adim|adım|case|run|step|batch)\s+#?\d+\b/gi, "<seq>")
+    .replace(/#\d+\b/g, "#<n>")
+    .replace(/\bv\d+\b/gi, "v<n>")
+    .replace(/\(\s*(?:uygulama|sınır(?:\s+durumu)?|sinir(?:\s+durumu)?|doğrulama|dogrulama|kabul|kalite|regresyon|edge|verify)\s*,\s*vaka\s+<c>\s*,\s*#<n>\s*\)/gi, "(<role>, vaka <c>, #<n>)")
+    .replace(/\b\d{4}\/\d{3,4}\b/g, "<id>")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // Bir defter JSON'ını doğrulayıp yapısal bütünlük ile ürün kabul sonuçlarını ayrı döndürür.

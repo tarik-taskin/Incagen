@@ -8,9 +8,10 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
     environment: "jsdom",
+    maxWorkers: 2,
     include: ["src/**/*.test.{ts,tsx}"],
     globals: false,
     setupFiles: "./src/test/setup.ts",
-    css: true,
+    css: false,
   },
 });

@@ -24,10 +24,11 @@ export interface DecisionLogEntry {
 }
 
 // 0049/0001-0030: Filtreye göre görünür/gizli sayıları, uzantı dağılımını ve 0 bayt korumasını hesaplar.
-export function computeFilteredCartView(
-  items: readonly CartFileRecord[],
-  opts: { tab: "all" | "tabular"; query?: string; sortAsc?: boolean; extFilter?: string | null },
+export function computeFilteredCartView<T extends CartFileRecord>(
+  items: readonly T[],
+  opts: { tab: "all" | "tabular"; query?: string; sortAsc?: boolean; extFilter?: string | null; locale?: string },
 ) {
+  const locale = opts.locale ?? "tr";
   const accepted = items.filter(i => i.accepted);
   const tabularCount = accepted.filter(i => i.tabularCandidate).length;
   const docOnlyCount = accepted.length - tabularCount;
@@ -39,17 +40,17 @@ export function computeFilteredCartView(
     extCounts[key] = (extCounts[key] ?? 0) + 1;
   }
   const effectiveExt = opts.extFilter && extCounts[opts.extFilter.toLowerCase()] ? opts.extFilter.toLowerCase() : null;
-  const q = (opts.query ?? "").trim().toLocaleLowerCase("tr");
+  const q = (opts.query ?? "").trim().toLocaleLowerCase(locale);
 
   let visible = accepted.filter(item => {
     if (effectiveTab === "tabular" && !item.tabularCandidate) return false;
     if (effectiveExt && item.ext.toLowerCase() !== effectiveExt) return false;
-    if (q && !item.fileName.toLocaleLowerCase("tr").includes(q) && !(item.alias ?? "").toLocaleLowerCase("tr").includes(q)) return false;
+    if (q && !item.fileName.toLocaleLowerCase(locale).includes(q) && !(item.alias ?? "").toLocaleLowerCase(locale).includes(q)) return false;
     return true;
   });
 
   if (opts.sortAsc) {
-    visible = [...visible].sort((a, b) => a.fileName.localeCompare(b.fileName, "tr") || accepted.indexOf(a) - accepted.indexOf(b));
+    visible = [...visible].sort((a, b) => a.fileName.localeCompare(b.fileName, locale) || accepted.indexOf(a) - accepted.indexOf(b));
   }
 
   return {

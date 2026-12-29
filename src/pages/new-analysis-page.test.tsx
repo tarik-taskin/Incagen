@@ -12,9 +12,9 @@ function renderPage() {
   return render(<MemoryRouter><WorkspaceProvider><NewAnalysisPage /></WorkspaceProvider></MemoryRouter>);
 }
 
-// Test kullanıcısını dosya seçicinin accept filtresini uygulamadan gerçek etkileşim davranışıyla başlatır.
+// Test kullanıcısını dosya seçicinin accept filtresini uygulamadan ve yapay yazma gecikmesi olmadan başlatır.
 function setupUser() {
-  return userEvent.setup({ applyAccept: false });
+  return userEvent.setup({ applyAccept: false, delay: null });
 }
 
 afterEach(() => act(() => setLocale("tr")));

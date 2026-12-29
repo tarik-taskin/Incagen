@@ -317,3 +317,30 @@ test("verifyTaskLedger catches 4-digit task IDs and echoed expected boilerplate 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("verifyTaskLedger rejects package/case/sequence boilerplate differing only by counters (P0-4)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-p04-"));
+  try {
+    const codeFile = join(dir, "ok.ts");
+    const evFile = join(dir, "proof.json");
+    writeFileSync(codeFile, "export const x = 1;\n");
+    writeFileSync(evFile, '{"ok":true}\n');
+
+    const seqPath = join(dir, "seq.json");
+    writeFileSync(seqPath, JSON.stringify({
+      summary: { counts: { verified: 3 } },
+      rows: [
+        { id: "0049/0001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case alpha behavior", actual: "0049/0001: Paket 1 (uygulama, vaka A, #1): Case alpha behavior — başarıyla geçti.", commit: "fbdd044", evidencePath: evFile },
+        { id: "0049/0002", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case beta behavior", actual: "0049/0002: Paket 1 (uygulama, vaka B, #2): Case beta behavior — başarıyla geçti.", commit: "fbdd044", evidencePath: evFile },
+        { id: "0049/0003", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Case gamma behavior", actual: "0049/0003: Paket 2 (sınır durumu, vaka C, #3): Case gamma behavior — başarıyla geçti.", commit: "fbdd044", evidencePath: evFile },
+      ],
+    }));
+    const res = verifyTaskLedger(seqPath, { checkGitCommit: () => true, maxStrippedTemplateRepeat: 1 });
+    assert.equal(res.repeatedStrippedTemplateMax, 3);
+    assert.equal(res.repeatedStrippedTemplateGroups, 1);
+    assert.equal(res.structuralOk, false);
+    assert.ok(res.issues.some(i => i.code === "REPEATED_STRIPPED_TEMPLATE"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

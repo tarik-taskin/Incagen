@@ -1,12 +1,16 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
+import { setLocale } from "../i18n/runtime";
 
 // jsdom kaydırma düzeni hesaplamaz; gerçek viewport davranışı tarayıcı testlerinde sınanır.
 window.scrollTo = () => undefined;
 
-// Her bileşen testinden sonra oluşturulan DOM ağacını temizler.
-afterEach(() => cleanup());
+// Her bileşen testinden sonra oluşturulan DOM ağacını ve etkin dili temizler.
+afterEach(() => {
+  cleanup();
+  setLocale("tr");
+});
 
 // jsdom File.text eksikliğini tarayıcı FileReader davranışıyla tamamlar.
 if (!File.prototype.text) {

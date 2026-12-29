@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ThemeProvider } from "./components/theme-provider";
 const authState = vi.hoisted(() => ({
@@ -25,6 +25,16 @@ function renderApp(initialPath: string) {
 }
 
 describe("App routes", () => {
+  // Soğuk lazy modül derlemesinin paralel test yükünde 1000ms findByRole sınırını aşmasını önler.
+  beforeAll(async () => {
+    await Promise.all([
+      import("./components/require-auth"),
+      import("./components/layout/app-shell"),
+      import("./pages/new-analysis-page"),
+      import("./pages/history-page"),
+    ]);
+  });
+
   beforeEach(() => {
     authState.current = { user: { uid: "test-user", email: "test@example.test" }, loading: false, error: "" };
   });
