@@ -11,6 +11,7 @@ import { DraftReadiness, SelectionScopeNotice, SelectionSummary } from "../compo
 import { getPreparationState, type DraftField } from "../features/files/preparation-state";
 import { Button } from "../components/ui/button";
 import { FREE_PLAN_FILE_LIMIT, formatFileSize, isTabularAnalysisCandidate } from "../features/files/file-rules";
+import { computeGuidedSteps, summarizeIntakeCart } from "../features/files/task48-guided-flow";
 import { suggestAnalysisTitle } from "../features/files/title-suggestion";
 import salesCsvUrl from "../features/reports/originals/atlas-satis-2025.csv?url";
 import { useDailyQuota } from "../hooks/use-daily-quota";
@@ -45,10 +46,34 @@ export function NewAnalysisPage() {
       detail: t("Yeni belge eklemek için seçili dosyalardan birini kaldırın."),
     } : undefined;
   const localError = attempted ? preparation.firstInvalidField?.message : undefined;
-  const acceptedBytes = files.reduce((sum, item) => sum + item.file.size, 0);
-  const tabularCandidateCount = files.filter(item => isTabularAnalysisCandidate(item.file)).length;
-  const docOnlyCount = files.length - tabularCandidateCount;
+  const intakeCart = summarizeIntakeCart([
+    ...files.map(item => ({
+      id: item.id,
+      fileName: item.file.name,
+      sizeBytes: item.file.size,
+      accepted: true,
+      tabularCandidate: isTabularAnalysisCandidate(item.file),
+    })),
+    ...rejections.map(rej => ({
+      id: rej.id,
+      fileName: rej.fileName,
+      sizeBytes: 0,
+      accepted: false,
+      tabularCandidate: false,
+      rejectionReason: rej.reason,
+    })),
+  ]);
+  const acceptedBytes = intakeCart.acceptedBytes;
+  const tabularCandidateCount = intakeCart.tabularCount;
+  const docOnlyCount = intakeCart.documentOnlyCount;
   const allFieldsValid = preparation.fields.every(field => field.valid);
+  const guided = computeGuidedSteps({
+    acceptedCount: intakeCart.accepted.length,
+    fieldsValid: allFieldsValid,
+    busy,
+    hasScope: intakeCart.accepted.length > 0 && allFieldsValid && !busy,
+    hasReport: false,
+  });
   const suggestedTitle = files.length > 0 ? suggestAnalysisTitle(files[0].file.name) : "";
   const showSuggestion = Boolean(suggestedTitle && draft.title.trim() !== suggestedTitle && !busy);
   // Kapalı çalışma alanı özetini gerektiğinde açar ve ilk eksik alana odağı taşır.
@@ -89,9 +114,9 @@ export function NewAnalysisPage() {
     <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{t("Belgelerinizi, tablolarınızı, sunumlarınızı, veri dosyalarınızı ve görsellerinizi tek analiz alanında bir araya getirin.")}</p>
     <ol className="mt-5 flex flex-wrap items-center gap-2 text-xs" aria-label={t("Kapsam özeti")} data-testid="new-analysis-steps">
       {[
-        { num: 1, label: t("Seçilen dosyalar"), done: files.length > 0 },
-        { num: 2, label: t("Çalışma ayrıntıları"), done: allFieldsValid },
-        { num: 3, label: t("Analize başla"), done: files.length > 0 && allFieldsValid && !busy },
+        { num: 1, label: t("Seçilen dosyalar"), done: guided.steps[0].done },
+        { num: 2, label: t("Çalışma ayrıntıları"), done: guided.steps[1].done },
+        { num: 3, label: t("Analize başla"), done: guided.steps[2].done },
       ].map(step => (
         <li key={step.num} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium ${step.done ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-border bg-card text-muted-foreground"}`}>
           <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-background/80 text-[10px] font-bold tabular-nums">{step.done ? <Check className="h-3 w-3" aria-hidden="true" /> : step.num}</span>

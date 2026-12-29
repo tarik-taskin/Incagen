@@ -10,6 +10,7 @@ import { SourceDownload } from "./source-download";
 import { sourceCell } from "./report-format";
 import { matchesEvidence, sourceTables } from "./source-view";
 import { createSourceSearch, type SourceMatchRange } from "./source-search";
+import { validatePhysicalRowJump } from "./task48-finding-source";
 import type { AiResult } from "../../../functions/src/analysis/result-contract";
 
 export type Evidence = AiResult["metrics"][number]["evidence"];
@@ -201,22 +202,15 @@ function SourceSession({ selection, sources, onClose, translateContent = true, o
             <div className="relative min-w-[12rem] flex-1"><Search className="pointer-events-none absolute start-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" /><input ref={tableSearch} aria-label={t("Kaynak satırlarında ara")} value={query} onChange={event => updateTableQuery(event.target.value)} placeholder={!translateContent ? t("Kaynak satırlarında ara") : columns.includes("feedback_id") ? t("Yorum kimliği, tarih veya yorum metni ara…") : t("Kayıt kimliği, dönem, kanal veya kategori ara…")} className="h-10 w-full rounded-xl border border-border bg-background ps-10 pe-10 text-base outline-none sm:text-xs focus-visible:ring-2 focus-visible:ring-primary" />{query && <button aria-label={t("Kaynak aramasını temizle")} onClick={() => { updateTableQuery(""); tableSearch.current?.focus(); }} className="absolute end-2 top-2 rounded p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><X className="h-4 w-4" aria-hidden="true" /></button>}</div>
             <form className="flex items-center gap-1.5" onSubmit={event => {
               event.preventDefault();
-              const trimmed = jumpRow.trim();
-              // 101: Bilimsel gösterim (1e2) veya ondalık girdi satır 1 olarak yorumlanmaz.
-              if (!/^[1-9]\d*$/.test(trimmed)) {
-                setJumpError(t("Geçerli bir satır numarası girin."));
+              const check = validatePhysicalRowJump(jumpRow, records.map(r => r.row));
+              if (!check.ok || check.targetRow === null) {
+                setJumpError(check.reason === "row-not-found"
+                  ? t("Satır {0} bu kaynakta bulunmuyor.", Number(jumpRow.trim()))
+                  : t("Geçerli bir satır numarası girin."));
                 return;
               }
-              const target = Number(trimmed);
-              if (!Number.isSafeInteger(target) || target <= 0) {
-                setJumpError(t("Geçerli bir satır numarası girin."));
-                return;
-              }
+              const target = check.targetRow;
               const idx = records.findIndex(r => r.row === target);
-              if (idx < 0) {
-                setJumpError(t("Satır {0} bu kaynakta bulunmuyor.", target));
-                return;
-              }
               setJumpError("");
               setHighlightedRow(target);
               setJumpAnnouncement(t("Satır {0} görüntülendi.", target));

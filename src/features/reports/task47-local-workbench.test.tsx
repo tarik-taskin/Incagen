@@ -140,4 +140,83 @@ describe("Task47LocalWorkbench (D1-D3 real data & reversible edits)", () => {
     await user.click(screen.getByTestId("t47-restore-recipe"));
     expect(screen.getByTestId("t47-recipe-status")).toHaveTextContent("restored");
   });
+
+  it("E2: uses explicit measure column mapping so numeric IDs are never summed when Tutar is null (25, not 1026)", async () => {
+    const user = userEvent.setup({ delay: null });
+    const idWithMissingAmount: AnalysisTable = {
+      sourceId: "e2-1",
+      fileName: "kimlik.csv",
+      sheet: "A",
+      columns: ["Belge", "Tutar"],
+      rows: 2,
+      sampleRows: [
+        { row: 2, values: [1001, null] },
+        { row: 3, values: [1002, 25] },
+      ],
+    };
+    render(<Task47LocalWorkbench table={idWithMissingAmount} />);
+    await user.selectOptions(screen.getByTestId("t47-tab"), "audit");
+    expect(screen.getByTestId("t47-disc-final")).toHaveTextContent("Toplam: 25");
+    expect(screen.getByTestId("t47-missing-count")).toHaveTextContent("Boş: 1");
+
+    // Ölçü sütunu ve kod sütunu yer değiştirdiğinde de doğru başlığı ("Tutar") seçer.
+    const swapped: AnalysisTable = {
+      sourceId: "e2-swapped",
+      fileName: "ters.csv",
+      sheet: "A",
+      columns: ["Tutar", "Belge"],
+      rows: 2,
+      sampleRows: [
+        { row: 2, values: [0, 1001] },
+        { row: 3, values: [25, 1002] },
+      ],
+    };
+    const { unmount } = render(<Task47LocalWorkbench table={swapped} />);
+    const allAudits = screen.getAllByTestId("t47-tab");
+    await user.selectOptions(allAudits[1], "audit");
+    expect(screen.getAllByTestId("t47-disc-final")[1]).toHaveTextContent("Toplam: 25");
+    expect(screen.getAllByTestId("t47-missing-count")[1]).toHaveTextContent("Boş: 0");
+    unmount();
+  });
+
+  it("E3: refreshes totals cleanly when same sourceId::sheet updates with no local edits, and flags stale state when edits exist", async () => {
+    const user = userEvent.setup({ delay: null });
+    const v1: AnalysisTable = {
+      sourceId: "e3-1",
+      fileName: "aynisi.csv",
+      sheet: "A",
+      columns: ["Belge", "Tutar"],
+      rows: 2,
+      sampleRows: [
+        { row: 2, values: ["F1", 10] },
+        { row: 3, values: ["F2", 20] },
+      ],
+    };
+    const v2: AnalysisTable = {
+      ...v1,
+      sampleRows: [
+        { row: 2, values: ["F1", 40] },
+        { row: 3, values: ["F2", 50] },
+      ],
+    };
+    const { rerender } = render(<Task47LocalWorkbench table={v1} />);
+    await user.selectOptions(screen.getByTestId("t47-tab"), "audit");
+    expect(screen.getByTestId("t47-disc-final")).toHaveTextContent("Toplam: 30");
+
+    // Düzenleme yokken kaynak yenilenirse toplam doğrudan 90 olur.
+    rerender(<Task47LocalWorkbench table={v2} />);
+    expect(screen.getByTestId("t47-disc-final")).toHaveTextContent("Toplam: 90");
+
+    // Düzenleme varken kaynak değişirse kullanıcı uyarılır ve sıfırlayınca yeni veri yüklenir.
+    await user.selectOptions(screen.getByTestId("t47-tab"), "cleanup");
+    fireEvent.change(screen.getByLabelText("t47-find"), { target: { value: "F1" } });
+    fireEvent.change(screen.getByLabelText("t47-replace"), { target: { value: "Yeni" } });
+    await user.click(screen.getByTestId("t47-apply"));
+    const v3: AnalysisTable = { ...v2, sampleRows: [{ row: 2, values: ["F1", 100] }, { row: 3, values: ["F2", 200] }] };
+    rerender(<Task47LocalWorkbench table={v3} />);
+    expect(screen.getByTestId("t47-source-stale")).toBeInTheDocument();
+    await user.click(screen.getByTestId("t47-reset-source"));
+    await user.selectOptions(screen.getByTestId("t47-tab"), "audit");
+    expect(screen.getByTestId("t47-disc-final")).toHaveTextContent("Toplam: 300");
+  });
 });

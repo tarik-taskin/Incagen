@@ -9,6 +9,7 @@ import type { DelimiterCandidate } from "../../features/files/delimiter-inspecto
 import type { SupportedEncoding } from "../../features/files/encoding-preview";
 import { computeFileSizeShares, type CartMoveDirection } from "../../features/files/upload-cart";
 import { groupImportItems } from "../../features/files/import-semantics";
+import { summarizeIntakeCart } from "../../features/files/task48-guided-flow";
 import type { DuplicateContentWarning } from "../../hooks/use-file-selection";
 
 interface SelectedFileListProps {
@@ -148,16 +149,36 @@ export function SelectedFileList({
 }: SelectedFileListProps) {
   useLocale();
   const [filterMode, setFilterMode] = useState<"all" | "tabular">("all");
+  const [nameFilter, setNameFilter] = useState("");
+  const [sortAsc, setSortAsc] = useState(false);
   if (files.length === 0 && !canUndoRemoval) return null;
+  const cartSummary = summarizeIntakeCart(
+    files.map(({ id, file }) => ({
+      id,
+      fileName: file.name,
+      sizeBytes: file.size,
+      accepted: true,
+      tabularCandidate: isTabularAnalysisCandidate(file),
+    })),
+  );
   const sizeShares = computeFileSizeShares(
     files.map(({ id, file }) => ({ id, name: file.name, size: file.size, sha256: "", ext: "" })),
     LIMITS.totalBytes,
   );
   const shareById = new Map(sizeShares.map(item => [item.id, item.shareOfLimit]));
-  const totalBytes = files.reduce((sum, item) => sum + item.file.size, 0);
-  const tabularCount = files.filter(item => isTabularAnalysisCandidate(item.file)).length;
-  const docOnlyCount = files.length - tabularCount;
-  const shownFiles = filterMode === "tabular" ? files.filter(item => isTabularAnalysisCandidate(item.file)) : files;
+  const totalBytes = cartSummary.acceptedBytes;
+  const tabularCount = cartSummary.tabularCount;
+  const docOnlyCount = cartSummary.documentOnlyCount;
+  // E1: Tablo/belge ikiliği kalmadığında etkin filtre kendiliğinden "all" kapsamına döner; gizli dosya kalmaz.
+  const activeFilterMode: "all" | "tabular" = filterMode === "tabular" && tabularCount > 0 && docOnlyCount > 0 ? "tabular" : "all";
+  const query = nameFilter.trim().toLocaleLowerCase("tr");
+  const baseShownFiles = activeFilterMode === "tabular" ? files.filter(item => isTabularAnalysisCandidate(item.file)) : files;
+  const filteredByName = query ? baseShownFiles.filter(item => item.file.name.toLocaleLowerCase("tr").includes(query)) : baseShownFiles;
+  const shownFiles = sortAsc
+    ? [...filteredByName].sort((a, b) => a.file.name.localeCompare(b.file.name, "tr") || files.indexOf(a) - files.indexOf(b))
+    : filteredByName;
+  const hiddenCount = Math.max(0, files.length - shownFiles.length);
+  const shownBytes = shownFiles.reduce((sum, item) => sum + item.file.size, 0);
   const pct = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 });
   const duplicateIds = new Set(duplicateWarnings.flatMap(item => item.ids));
   const importBuckets = groupImportItems(
@@ -172,6 +193,16 @@ export function SelectedFileList({
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span>{t("{0}/{1} dosya seçildi", files.length, limit)}</span>
             {files.length > 0 && <span className="tabular-nums">· {formatFileSize(totalBytes)}</span>}
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                data-testid="file-filter-hidden-reset"
+                onClick={() => { setFilterMode("all"); setNameFilter(""); }}
+                className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-900 underline-offset-2 hover:underline dark:text-amber-100"
+              >
+                {t("Filtreler")}: {shownFiles.length}/{files.length} ({formatFileSize(shownBytes)})
+              </button>
+            )}
           </p>
           {files.length > 0 && (
             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -185,23 +216,45 @@ export function SelectedFileList({
             <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]" role="group" aria-label={t("Filtreler")}>
               <button
                 type="button"
-                aria-pressed={filterMode === "all"}
+                aria-pressed={activeFilterMode === "all"}
                 data-testid="file-filter-all"
                 onClick={() => setFilterMode("all")}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${filterMode === "all" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${activeFilterMode === "all" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("Tüm durumlar")} ({files.length})
               </button>
               <button
                 type="button"
-                aria-pressed={filterMode === "tabular"}
+                aria-pressed={activeFilterMode === "tabular"}
                 data-testid="file-filter-tabular"
                 onClick={() => setFilterMode("tabular")}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${filterMode === "tabular" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${activeFilterMode === "tabular" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("Tablo analizi adayı")} ({tabularCount})
               </button>
             </div>
+          )}
+          {files.length > 1 && (
+            <button
+              type="button"
+              aria-pressed={sortAsc}
+              data-testid="file-sort-toggle"
+              onClick={() => setSortAsc(v => !v)}
+              className="rounded-lg border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+            >
+              A–Z
+            </button>
+          )}
+          {files.length > 2 && (
+            <input
+              type="search"
+              aria-label={t("Filtreler")}
+              data-testid="file-name-filter"
+              placeholder="…"
+              value={nameFilter}
+              onChange={e => setNameFilter(e.target.value)}
+              className="h-8 w-28 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
+            />
           )}
           {canUndoRemoval && onUndoRemoval && (
             <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" onClick={onUndoRemoval}>

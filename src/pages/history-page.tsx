@@ -12,6 +12,7 @@ import { Checkbox } from "../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { buildAnalysisDetailPath, buildHistoryView, DEFAULT_HISTORY_VIEW, parseHistoryView, resolveBetaExpiryMs, serializeHistoryView, summarizeHistory, type HistoryPeriodFilter, type HistorySort, type HistoryStatusFilter, type HistoryViewOptions } from "../features/history/history-view";
 import { buildHistoryCsv } from "../features/history/history-csv";
+import { summarizeHistoryQuickFilters } from "../features/reports/task48-history-access";
 import { downloadBlob } from "../features/reports/download-blob";
 import { useAnalyses } from "../hooks/use-analyses";
 import { tr } from "../i18n/tr";
@@ -158,7 +159,15 @@ export function HistoryPage() {
   const selectedRows = visibleRows.filter(row => selectedIds.has(row.id));
   const allSelected = visibleRows.length > 0 && selectedRows.length === visibleRows.length;
   const summary = summarizeHistory(rows, now);
-  const hasFilters = query.trim() !== "" || statusFilter !== "all" || periodFilter !== "all" || sort !== "newest";
+  const quickFilters = summarizeHistoryQuickFilters(
+    rows.map(r => {
+      const state = analysisDisplayStatus(r, now).state;
+      const mapped = state === "completed" ? "completed" : state === "failed" ? "failed" : state === "uploading" ? "uploading" : "active";
+      return { id: r.id, ownerUid: "", title: r.title, status: mapped, createdAt: r.createdAt };
+    }),
+    { query, status: statusFilter, period: periodFilter, sort },
+  );
+  const hasFilters = quickFilters.activeFilterCount > 0;
   const advancedCount = Number(statusFilter !== "all") + Number(periodFilter !== "all") + Number(sort !== "newest");
   const [filtersOpen, setFiltersOpen] = useState(advancedCount > 0);
   const interactionLocked = accountPending || progress !== null || deleteTarget !== null;

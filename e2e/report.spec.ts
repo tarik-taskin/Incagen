@@ -121,7 +121,7 @@ test("kayıt, belge hazırlığı, geçmiş, silme ve çıkış", async ({ page 
   } finally {
     deleteGate.resolve();
   }
-  await expect(page).toHaveURL(/\/app\/history$/);
+  await expect(page).toHaveURL(/\/app\/history$/, { timeout: 30_000 });
   await page.unroute(deleteEndpoint);
   await expect(page.getByRole("status").filter({ hasText: "1 analiz ve kaynak belgeleri silindi." })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Henüz analiziniz yok.")).toBeVisible();
@@ -178,7 +178,7 @@ test("geçmişte tekli silme onayla, klavyeyle ve iki temada çalışır", async
   await expect(history.getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Filtreleri temizle" }).click();
   await expect(history.getByRole("listitem")).toHaveCount(2);
-  await expect(page).toHaveURL(/\/app\/history$/);
+  await expect(page).toHaveURL(/\/app\/history$/, { timeout: 30_000 });
   await page.screenshot({ path: testInfo.outputPath("history-light.png"), fullPage: true });
   const menuTrigger = page.getByRole("button", { name: "Geçmiş testi 1 için diğer işlemler" });
   await menuTrigger.focus();

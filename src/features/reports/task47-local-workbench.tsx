@@ -8,6 +8,7 @@ import { downloadBlob } from "./download-blob";
 import { buildPreparationSummary, classifyReportRows, parseRegionalNumber } from "../files/task47-prep";
 import { findAndSuggestEdits, inspectAndCleanWhitespace } from "../files/task47-cleanup";
 import { auditDocumentSequence, buildValidationVoucher, evaluateDiscountChain } from "../files/task47-doc-audit";
+import { resolveLocaleDirection } from "./task48-ux-resilience";
 import {
   auditExportBundle,
   buildSourceFootnoteAppendix,
@@ -37,22 +38,36 @@ function cloneRows(rows: readonly TableRow[]): TableRow[] {
   return rows.map(r => ({ row: r.row, values: [...r.values] }));
 }
 
-// Bir satırdaki ilk gerçek sayısal hücre değerini döndürür (yoksa null).
-function extractRowNumber(values: readonly unknown[]): number | null {
-  if (typeof values[1] === "number" && Number.isFinite(values[1])) return values[1];
-  const raw = values[1];
-  if (typeof raw === "string" && raw.trim() !== "") {
+// E2: Açıkça seçilen ölçü sütunundaki değeri okur; boş/geçersiz hücrede başka sütuna (ör. kimlik/Belge) sessizce düşmez.
+function readMeasureCell(values: readonly unknown[], measureColIdx: number): { status: "valid"; value: number } | { status: "missing" | "invalid"; value: null } {
+  if (measureColIdx < 0 || measureColIdx >= values.length) return { status: "missing", value: null };
+  const raw = values[measureColIdx];
+  if (raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "")) {
+    return { status: "missing", value: null };
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return { status: "valid", value: raw };
+  }
+  if (typeof raw === "string") {
     const parsed = parseRegionalNumber(raw, { locale: "tr" });
     if (parsed.ok && typeof parsed.value === "number" && Number.isFinite(parsed.value)) {
-      return parsed.value;
+      return { status: "valid", value: parsed.value };
     }
   }
-  for (let i = 0; i < values.length; i += 1) {
-    if (i === 1) continue;
-    const v = values[i];
-    if (typeof v === "number" && Number.isFinite(v)) return v;
-  }
-  return null;
+  return { status: "invalid", value: null };
+}
+
+// E2: Başlığa göre varsayılan ölçü sütununu belirler; tutar/amount/net başlığı önceliklidir, yoksa 1. indeks (sütun >= 2) seçilir.
+function pickDefaultMeasureColumn(columns: readonly string[]): number {
+  const amountIdx = columns.findIndex(col => /tutar|amount|net|fiyat|price|total|toplam|gelir|revenue/i.test(col));
+  if (amountIdx >= 0) return amountIdx;
+  if (columns.length >= 2) return 1;
+  return 0;
+}
+
+// E3: Kaynak içeriği ve şeması değiştiğinde deterministik imza üretir.
+function computeSourceSignature(table: AnalysisTable): string {
+  return JSON.stringify([table.sourceId, table.sheet ?? "", table.columns, table.rows, table.sampleRows ?? []]);
 }
 
 // Yalnız yerel/emülatör kipinde yüklenen ve özgün tabloyu değiştirmeyen 5 sekmeli çalışma alanı.
@@ -99,24 +114,48 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
   const [lastExportCheck, setLastExportCheck] = useState<string>("");
   const [editNotice, setEditNotice] = useState<string>("");
   const [activeCell, setActiveCell] = useState({ row: 0, col: 0 });
+  const [measureColIdx, setMeasureColIdx] = useState(() => pickDefaultMeasureColumn(table.columns));
 
-  // D2: Özgün kaynak satırları salt okunur kalır; düzenlemeler ayrı katmanda tutulur.
+  // D2 + E3: Özgün kaynak satırları salt okunur kalır; düzenleme yokken kaynak yenilenirse editedRows güncellenir,
+  // düzenleme varken kaynak değişirse bayat uyarı çıkar ve dışa aktarım kilitlenir.
+  const sourceSignature = useMemo(() => computeSourceSignature(table), [table]);
+  const [syncedSignature, setSyncedSignature] = useState(sourceSignature);
+  const [sourceStale, setSourceStale] = useState(false);
   const originalRows = useMemo(() => cloneRows(table.sampleRows ?? []), [table.sampleRows]);
   const [editedRows, setEditedRows] = useState<TableRow[]>(() => cloneRows(table.sampleRows ?? []));
   const [undoStack, setUndoStack] = useState<EditSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<EditSnapshot[]>([]);
   const gridRef = useRef<HTMLDivElement>(null);
 
+  if (sourceSignature !== syncedSignature) {
+    setSyncedSignature(sourceSignature);
+    if (undoStack.length === 0) {
+      setEditedRows(cloneRows(table.sampleRows ?? []));
+      setSourceStale(false);
+      setRedoStack([]);
+      const defaultCol = pickDefaultMeasureColumn(table.columns);
+      if (measureColIdx >= table.columns.length) setMeasureColIdx(defaultCol);
+    } else {
+      setSourceStale(true);
+    }
+  }
+
+  const effectiveMeasureCol = measureColIdx < table.columns.length ? measureColIdx : pickDefaultMeasureColumn(table.columns);
+  const keyColIdx = effectiveMeasureCol === 0 && table.columns.length >= 2 ? 1 : 0;
+
   const prepSummary = useMemo(() => {
     const classified = classifyReportRows(
-      editedRows.map(r => ({
-        id: String(r.row),
-        text: String(r.values[0] ?? ""),
-        amount: extractRowNumber(r.values),
-      })),
+      editedRows.map(r => {
+        const read = readMeasureCell(r.values, effectiveMeasureCol);
+        return {
+          id: String(r.row),
+          text: String(r.values[keyColIdx] ?? ""),
+          amount: read.status === "valid" ? read.value : null,
+        };
+      }),
     );
     const regionalCheck = editedRows.length > 0
-      ? parseRegionalNumber(String(editedRows[0].values[1] ?? ""), { locale: "tr" })
+      ? parseRegionalNumber(String(editedRows[0].values[effectiveMeasureCol] ?? ""), { locale: "tr" })
       : null;
     const summary = buildPreparationSummary({
       steps: pool.map(tb => ({
@@ -132,11 +171,11 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       recentChanges: undoStack.map(s => s.cell),
     });
     return { classified, regionalCheck, summary };
-  }, [editedRows, pool, table.sheet, table.sourceId, undoStack]);
+  }, [editedRows, effectiveMeasureCol, keyColIdx, pool, table.sheet, table.sourceId, undoStack]);
 
   const cleanupPreview = useMemo(() => {
     const clean = inspectAndCleanWhitespace(
-      editedRows.map(r => ({ key: String(r.row), value: String(r.values[0] ?? "") })),
+      editedRows.map(r => ({ key: String(r.row), value: String(r.values[keyColIdx] ?? "") })),
     );
     const find = findText
       ? findAndSuggestEdits(
@@ -151,16 +190,29 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       )
       : null;
     return { clean, find };
-  }, [editedRows, findText, replaceText, table.columns]);
+  }, [editedRows, findText, keyColIdx, replaceText, table.columns]);
 
-  // D1: Sabit A009/A011, 100 ve %10 yerine gerçek satırlardan veya kullanıcı girdisinden hesaplanır.
+  // D1 + E2: Sabit varsayılanlar yok; yalnız açık ölçü sütunundan hesaplanır, eksik/sıfır ayrı sayılır.
   const auditSummary = useMemo(() => {
     const effectiveSeqTokens = seqInput.trim() !== ""
       ? seqInput.split(",").map(s => s.trim()).filter(Boolean).map(raw => ({ raw }))
-      : editedRows.map(r => ({ raw: String(r.values[0] ?? "").trim() })).filter(x => x.raw !== "");
+      : editedRows.map(r => ({ raw: String(r.values[keyColIdx] ?? "").trim() })).filter(x => x.raw !== "");
     const seq = auditDocumentSequence(effectiveSeqTokens);
 
-    const rowTotal = editedRows.reduce((acc, r) => acc + (extractRowNumber(r.values) ?? 0), 0);
+    let rowTotal = 0;
+    let validMeasureCount = 0;
+    let missingMeasureCount = 0;
+    let zeroMeasureCount = 0;
+    for (const r of editedRows) {
+      const read = readMeasureCell(r.values, effectiveMeasureCol);
+      if (read.status === "valid") {
+        rowTotal += read.value;
+        validMeasureCount += 1;
+        if (read.value === 0) zeroMeasureCount += 1;
+      } else {
+        missingMeasureCount += 1;
+      }
+    }
     const hasCustomBase = discountInput.trim() !== "";
     const baseNum = hasCustomBase ? (Number(discountInput) || 0) : rowTotal;
 
@@ -176,36 +228,45 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
       startCount: originalRows.length,
       addedCount: Math.max(0, editedRows.length - originalRows.length),
       removedCount: Math.max(0, originalRows.length - editedRows.length),
-      exclusionsByReason: {},
+      exclusionsByReason: missingMeasureCount > 0 ? { missingMeasure: missingMeasureCount } : {},
       balancesByCurrency: {},
       unexplainedDiff: 0,
       filters: {},
       version: `v${1 + undoStack.length}`,
     });
-    return { seq, disc, voucher, baseNum, hasData: editedRows.length > 0 || hasCustomBase };
-  }, [discountInput, discountStepsInput, editedRows, originalRows.length, seqInput, undoStack.length]);
+    return {
+      seq,
+      disc,
+      voucher,
+      baseNum,
+      validMeasureCount,
+      missingMeasureCount,
+      zeroMeasureCount,
+      hasData: validMeasureCount > 0 || hasCustomBase,
+    };
+  }, [discountInput, discountStepsInput, editedRows, effectiveMeasureCol, keyColIdx, originalRows.length, seqInput, undoStack.length]);
 
-  // D1: Sabit 30/-50/40 fark ağacı kaldırıldı; gerçek satır değerleri kullanılır.
+  // D1 + E2: Sabit 30/-50/40 fark ağacı kaldırıldı; yalnız açık ölçü sütunundaki gerçek değerler kullanılır.
   const reviewSummary = useMemo(() => {
     const causes = editedRows
       .map(r => {
-        const amount = extractRowNumber(r.values);
-        if (amount === null) return null;
-        const label = String(r.values[0] ?? "").trim() || `${t("Satır")} ${r.row}`;
-        return { id: `r-${r.row}`, label, amount, count: 1 };
+        const read = readMeasureCell(r.values, effectiveMeasureCol);
+        if (read.status !== "valid") return null;
+        const label = String(r.values[keyColIdx] ?? "").trim() || `${t("Satır")} ${r.row}`;
+        return { id: `r-${r.row}`, label, amount: read.value, count: 1 };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
     const total = Number(causes.reduce((s, c) => s + c.amount, 0).toFixed(2));
     const tree = buildVarianceTree(total, causes);
     const footnotes = buildSourceFootnoteAppendix(
       editedRows.slice(0, 3).map((r, i) => ({
-        text: `${t("Satır")} ${r.row}: ${String(r.values[0] ?? "")}`,
+        text: `${t("Satır")} ${r.row}: ${String(r.values[keyColIdx] ?? "")}`,
         sourceAlias: `${t("Kaynak")} ${i + 1}`,
         coords: `R${r.row}`,
       })),
     );
     return { tree, footnotes, hasData: causes.length > 0 };
-  }, [editedRows]);
+  }, [editedRows, effectiveMeasureCol, keyColIdx]);
 
   const recipeJson = useMemo(() => exportWorkspaceRecipe({
     version: 1,
@@ -300,6 +361,10 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
   };
 
   const handleDownload = (content: string, mime: string, fileName: string) => {
+    if (sourceStale) {
+      setDownloadError("stale-source");
+      return;
+    }
     setDownloadError("");
     try {
       downloadBlob(new Blob([content], { type: mime }), fileName);
@@ -317,7 +382,8 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
     const allowed = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Enter", "Escape"] as const;
     if (!allowed.includes(e.key as typeof allowed[number])) return;
     e.preventDefault();
-    const isRtl = typeof document !== "undefined" && document.documentElement.dir === "rtl";
+    const dir = typeof document !== "undefined" ? document.documentElement.dir : "ltr";
+    const isRtl = resolveLocaleDirection(dir === "rtl" ? "ar" : "tr") === "rtl";
     const next = nextGridCell(activeCell, e.key as typeof allowed[number], {
       rows: Math.max(1, editedRows.length),
       cols: Math.max(1, table.columns.length),
@@ -352,6 +418,41 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
           </select>
         </label>
         <span>{t("Kaynak")}: {pool.length}</span>
+        {table.columns.length > 0 && (
+          <label className="inline-flex items-center gap-1">
+            <span>{t("Ölçüm")}</span>
+            <select
+              aria-label="t47-measure-col"
+              data-testid="t47-measure-col"
+              className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] text-foreground"
+              value={effectiveMeasureCol}
+              onChange={e => setMeasureColIdx(Number(e.target.value))}
+            >
+              {table.columns.map((col, idx) => (
+                <option key={`${idx}-${col}`} value={idx}>{col}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {sourceStale && (
+          <span role="alert" data-testid="t47-source-stale" className="inline-flex items-center gap-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-900 dark:text-amber-100">
+            <span>{t("Dikkat istiyor")}</span>
+            <button
+              type="button"
+              data-testid="t47-reset-source"
+              className="underline"
+              onClick={() => {
+                setEditedRows(cloneRows(table.sampleRows ?? []));
+                setUndoStack([]);
+                setRedoStack([]);
+                setSourceStale(false);
+                setEditNotice("reset-to-fresh");
+              }}
+            >
+              {t("Geri al")}
+            </button>
+          </span>
+        )}
       </div>
 
       {tab === "prep" && (
@@ -394,6 +495,7 @@ function Task47LocalWorkbenchInner({ table, pool }: { table: AnalysisTable; pool
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             <span data-testid="t47-seq-missing">{t("Fark")}: {auditSummary.seq.missing.join(",") || "—"}</span>
             <span data-testid="t47-disc-final">{t("Toplam")}: {auditSummary.hasData ? auditSummary.disc.finalAmount : "—"}</span>
+            <span data-testid="t47-missing-count">{t("Boş")}: {auditSummary.missingMeasureCount}</span>
             <span>{t("Satır")}: {auditSummary.voucher.endCount}</span>
           </div>
         </div>

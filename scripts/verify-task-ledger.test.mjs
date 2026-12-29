@@ -289,3 +289,31 @@ test("verifyTaskLedger catches mass-templated actual strings after stripping lea
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("verifyTaskLedger catches 4-digit task IDs and echoed expected boilerplate in actual (E5)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "incagen-ledger-e5-"));
+  try {
+    const codeFile = join(dir, "ok.ts");
+    const evFile = join(dir, "proof.json");
+    writeFileSync(codeFile, "export const x = 1;\n");
+    writeFileSync(evFile, '{"ok":true}\n');
+
+    const echoPath = join(dir, "echo.json");
+    writeFileSync(echoPath, JSON.stringify({
+      summary: { counts: { verified: 3 } },
+      rows: [
+        { id: "0049/0001", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "First distinct expectation text", actual: "0049/0001: Doğrulandı — First distinct expectation text (genel not).", commit: "230933a", evidencePath: evFile },
+        { id: "0049/0002", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Second distinct expectation text", actual: "0049/0002: Doğrulandı — Second distinct expectation text (genel not).", commit: "230933a", evidencePath: evFile },
+        { id: "0049/0003", status: "verified", env: "local-vitest", codeLocation: codeFile, testName: "ok.test.ts passes", expected: "Third distinct expectation text", actual: "0049/0003 - Doğrulandı — Third distinct expectation text (genel not).", commit: "230933a", evidencePath: evFile },
+      ],
+    }));
+    const res = verifyTaskLedger(echoPath, { checkGitCommit: () => true, maxStrippedTemplateRepeat: 1 });
+    assert.equal(res.repeatedTemplateMax, 1);
+    assert.equal(res.repeatedStrippedTemplateMax, 3);
+    assert.equal(res.repeatedStrippedTemplateGroups, 1);
+    assert.equal(res.structuralOk, false);
+    assert.ok(res.issues.some(i => i.code === "REPEATED_STRIPPED_TEMPLATE"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
